@@ -13,7 +13,7 @@
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{min-height:100%;background:var(--sable)}
 body{font-family:var(--texte);color:var(--encre);-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
-button,input{font:inherit;color:inherit}
+button,input,select{font:inherit;color:inherit}
 button{background:none;border:0;cursor:pointer;touch-action:manipulation}
 button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--magie);outline-offset:3px;border-radius:12px}
 [hidden]{display:none!important}
@@ -54,7 +54,7 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(-
 .ligne .nom{flex:1;min-width:0}
 .ligne .nom small{display:block;color:var(--gris);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gris{color:var(--gris)}
-.retour{color:var(--gris);text-align:left;font-size:15px;align-self:flex-start;padding:6px 0}
+.retour{color:var(--gris);text-align:left;font-size:15px;align-self:flex-start;padding:10px 14px 10px 0;margin:-6px 0 6px;min-height:44px}
 .erreur{color:var(--alerte);font-size:14px;margin-top:10px;min-height:1.2em}
 
 /* réglage : grand chiffre modifiable + curseur */
@@ -164,3 +164,23 @@ dialog.feuille a{color:var(--magie-txt)}
 .retirer{color:var(--alerte);font-size:13px;padding:6px 10px;border-radius:14px;background:var(--sable-2)}
 .champ-code{margin-top:18px}
 .semaine-ligne .barre{display:block;height:4px;border-radius:2px;background:var(--encre);margin-top:6px}
+
+/* ---- lot web v2 : connexion, mes infos, export ---- */
+.bouton-google{display:flex;justify-content:center;min-height:44px}
+.ouverture .erreur{color:#ffd6d6}
+.ouverture .phrase.petit{font-size:13px;margin-top:6px}
+.sous-titre{font-size:12.5px;letter-spacing:1px;text-transform:uppercase;color:var(--gris);margin:22px 0 8px;font-weight:600}
+.pastilles{display:flex;flex-wrap:wrap}
+.dates{display:flex;gap:14px;font-size:14px;color:var(--gris)}
+.dates label{flex:1}
+.dates input{display:block;width:100%;margin-top:4px;border:0;border-radius:14px;background:#fff;padding:9px 12px;font-size:16px;color:var(--encre)}
+.champ-simple{width:100%;height:48px;border-radius:24px;border:0;background:#fff;padding:0 18px;font-size:16px}
+.case{display:flex;align-items:center;gap:10px;margin-top:18px;font-size:15px}
+.case input{width:22px;height:22px;accent-color:var(--magie)}
+.infos{margin-top:14px}
+.infos select{border:0;background:transparent;font-weight:700;font-size:16px;color:var(--encre);text-align:right;max-width:58%}
+.cible-infos{margin-top:6px;border-bottom:0}
+.pesees{list-style:none;margin-top:4px}
+.pesees li{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--sable-3);font-size:15px}
+.pesees li:last-child{border-bottom:0}
+#moi-compte .pastille{margin:0}

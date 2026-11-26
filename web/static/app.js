@@ -1,11 +1,26 @@
 /* Merlin — web app (PWA). Aucune bibliothèque : DOM, fetch, service worker.
-   Les textes venus du catalogue (noms de produits) passent toujours par textContent. */
+   Les textes venus du catalogue (noms de produits) passent toujours par textContent.
+   Navigation : une entrée d'historique par écran (pushState/popstate), donc le retour du système,
+   le bouton « ‹ Retour » et le balayage depuis le bord gauche suivent le même chemin. */
 "use strict";
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const REPAS = ["matin", "midi", "soir", "collation"];
   const NOMS_REPAS = { matin: "Matin", midi: "Midi", soir: "Soir", collation: "Collation" };
+  const ETAPES = ["poids", "taille", "activite", "objectif", "cible"];
+  const RACINES = ["ouverture", "connexion", "jour", "semaine", "moi", "horsligne"];
+  const BORNES = { poids_kg: [30, 300], taille_cm: [120, 230], age: [18, 100], poids_vise_kg: [30, 300] };
+  const TYPES_EXPORT = { csv: "text/csv", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
+  const RAISONS = {
+    jeton: "Google n'a pas pu confirmer ton identité (jeton refusé).",
+    expire: "La connexion a expiré : recommence.",
+    email: "Ton adresse e-mail n'est pas vérifiée par Google.",
+    compte: "Ce compte Google n'est pas autorisé sur ce Merlin.",
+    cles: "Les clés de Google sont injoignables pour l'instant : réessaie.",
+    nonce: "Cette connexion a déjà servi ou vient d'une autre page : recommence.",
+    csrf: "La connexion n'est pas partie de Merlin : recommence depuis le bouton.",
+  };
   const CIRC = 704;
   const reduit = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const nf0 = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 });
@@ -19,9 +34,11 @@
     const t = String(input.value || "").replace(/\s/g, "").replace(",", ".");
     return /^\d+(\.\d+)?$/.test(t) ? parseFloat(t) : NaN;
   };
-  const ecrit = (input, v) => { input.value = String(v).replace(".", ","); };
+  const ecrit = (input, v) => { input.value = v == null ? "" : String(v).replace(".", ","); };
+  const dansBornes = (cle, v) => Number.isFinite(v) && v >= BORNES[cle][0] && v <= BORNES[cle][1];
 
   const etat = {
+    session: { mode: "sans_compte", connecte: true },
     profil: null,
     reglage: { poids_kg: 80, taille_cm: 175, age: 35, sexe: "homme", activite: null, objectif: null, poids_vise_kg: null },
     apercu: null, // calcul affiché avant enregistrement
@@ -34,14 +51,17 @@
     derniere: null,
     animerDe: null,
     repasOuvert: null,
-    pile: [],
     ecran: null,
+    sortieGoogle: false,
+    exportPret: false,
+    fichier: null,
   };
 
   // ---------- outils
   const deuxChiffres = (n) => String(n).padStart(2, "0");
   const local = (d = new Date()) => `${d.getFullYear()}-${deuxChiffres(d.getMonth() + 1)}-${deuxChiffres(d.getDate())}`;
   const aujourdhui = () => local();
+  const ilYa = (jours) => { const d = new Date(); d.setDate(d.getDate() - jours); return local(d); };
   const dateFr = (iso, opts) => new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", opts);
   const majuscule = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const el = (tag, attrs = {}, ...enfants) => {
@@ -58,8 +78,9 @@
   const erreur = (nom, texte) => { const e = $(`[data-erreur="${nom}"]`); if (e) e.textContent = texte || ""; };
 
   class HorsLigne extends Error {}
+  class NonConnecte extends Error {}
 
-  async function api(methode, chemin, corps, signal) {
+  async function requete(methode, chemin, corps, signal) {
     const opts = { method: methode, headers: { Accept: "application/json" }, cache: "no-store", signal };
     if (corps !== undefined) {
       opts.headers["Content-Type"] = "application/json";
@@ -72,6 +93,11 @@
       if (e.name === "AbortError") throw e;
       throw new HorsLigne("réseau");
     }
+    if (r.status === 401) { etat.session.connecte = false; throw new NonConnecte("connexion requise"); }
+    return r;
+  }
+  async function api(methode, chemin, corps, signal) {
+    const r = await requete(methode, chemin, corps, signal);
     let data = null;
     try { data = await r.json(); } catch { /* corps vide */ }
     if (!r.ok) {
@@ -82,39 +108,118 @@
     return data;
   }
 
-  // Exécute une action ; réseau absent → écran hors ligne ; autre erreur → message dans l'écran.
+  // Exécute une action ; réseau absent → écran hors ligne ; session perdue → connexion ;
+  // autre erreur → message dans l'écran.
   const action = (fn, zone) => async (...a) => {
     try {
       if (zone) erreur(zone, "");
       await fn(...a);
     } catch (e) {
       if (e instanceof HorsLigne) montre("horsligne");
+      else if (e instanceof NonConnecte) demarre();
       else if (e.name !== "AbortError" && zone) erreur(zone, e.message);
     }
   };
 
-  // ---------- navigation
+  // ---------- navigation : une entrée d'historique par écran
   const ENTREES = {};
-  function montre(id, { pousser = true } = {}) {
-    if (etat.ecran && pousser && etat.ecran !== id) {
-      etat.pile.push(etat.ecran);
-      if (etat.pile.length > 30) etat.pile.shift();
-    }
+  const nav = { pos: 0, attendu: null };
+  const entree = (id) => ({ merlin: 1, pos: nav.pos, ecran: id });
+  const racine = () => {
+    if (etat.session.mode === "google" && !etat.session.connecte) return "connexion";
+    return etat.profil ? "jour" : "ouverture";
+  };
+  // Écran qu'on peut vraiment montrer (après un rechargement, le contexte en mémoire a disparu).
+  function ecranValide(id) {
+    if (!$(`.screen[data-id="${id}"]`) || id === "horsligne") return racine();
+    if (etat.session.mode === "google" && !etat.session.connecte) return "connexion";
+    if (id === "connexion" || id === "ouverture") return racine();
+    if (ETAPES.includes(id)) return id;
+    if (!etat.profil) return racine();
+    if (id === "portion" && !etat.aliment) return "ajout";
+    if (id === "ajoute" && !etat.derniere) return "jour";
+    if (id === "repas" && !etat.repasOuvert) return "jour";
+    return id;
+  }
+  function afficher(id) {
     for (const s of $$(".screen")) {
       const on = s.dataset.id === id;
       s.classList.toggle("on", on);
+      s.style.transform = "";
       if (on && s.dataset.id === "calcul") { s.classList.remove("calcul"); void s.offsetWidth; s.classList.add("calcul"); }
     }
     etat.ecran = id;
-    if (["jour", "semaine", "moi", "ouverture"].includes(id)) etat.pile = [];
     if (id !== "scan") arreteCamera();
+    if (ETAPES.includes(id)) noteBrouillon();
     window.scrollTo(0, 0);
     const t = $(`.screen[data-id="${id}"] [tabindex="-1"]`);
     if (t) t.focus({ preventScroll: true });
-    const entree = ENTREES[id];
-    if (entree) action(entree, id)();
+    const fn = ENTREES[id];
+    if (fn) action(fn, id)();
   }
-  const retour = () => montre(etat.pile.pop() || "jour", { pousser: false });
+  // mode : « pousser » (nouvelle entrée), « remplacer » (même entrée)
+  function montre(id, { mode = "pousser" } = {}) {
+    if (mode === "pousser" && etat.ecran === id) return afficher(id);
+    if (mode === "pousser" && etat.ecran && RACINES.includes(id) && RACINES.includes(etat.ecran) && nav.pos === 0) {
+      mode = "remplacer"; // d'un onglet à l'autre : pas d'empilement
+    }
+    if (mode === "pousser" && etat.ecran) {
+      nav.pos += 1;
+      history.pushState(entree(id), "");
+    } else {
+      history.replaceState(entree(id), "", location.pathname === "/" ? undefined : "/");
+    }
+    afficher(id);
+  }
+  // Revient au fond de la pile (onglet) en effaçant les écrans traversés.
+  function versRacine(id) {
+    if (nav.pos <= 0) { nav.pos = 0; return montre(id, { mode: "remplacer" }); }
+    nav.attendu = id;
+    history.go(-nav.pos);
+  }
+  function retour() {
+    if (nav.pos > 0) history.back();
+    else if (!RACINES.includes(etat.ecran)) montre(racine(), { mode: "remplacer" });
+  }
+  window.addEventListener("popstate", (e) => {
+    const s = e.state && e.state.merlin ? e.state : null;
+    nav.pos = s ? s.pos : 0;
+    if (nav.attendu) {
+      const id = nav.attendu;
+      nav.attendu = null;
+      return montre(ecranValide(id), { mode: "remplacer" });
+    }
+    const id = ecranValide(s ? s.ecran : racine());
+    if (s && id !== s.ecran) history.replaceState(entree(id), "");
+    afficher(id);
+  });
+
+  // Balayage depuis le bord gauche (la PWA plein écran d'iOS n'a pas de bouton retour).
+  let geste = null;
+  const BORD = 24, SEUIL = 70;
+  document.addEventListener("touchstart", (e) => {
+    const t = e.touches[0];
+    geste = e.touches.length === 1 && t.clientX <= BORD && !RACINES.includes(etat.ecran) && !$("#infobulle").open
+      ? { x: t.clientX, y: t.clientY, dx: 0, dy: 0, pos: nav.pos } : null;
+  }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (!geste) return;
+    const t = e.touches[0];
+    geste.dx = t.clientX - geste.x;
+    geste.dy = t.clientY - geste.y;
+    const ecran = $(".screen.on");
+    if (Math.abs(geste.dy) > 60 && Math.abs(geste.dy) > geste.dx) { geste = null; if (ecran) ecran.style.transform = ""; return; }
+    if (ecran && !reduit() && geste.dx > 0) ecran.style.transform = `translateX(${Math.min(geste.dx, 160) * 0.4}px)`;
+  }, { passive: true });
+  const finGeste = (valide) => () => {
+    const g = geste;
+    geste = null;
+    const ecran = $(".screen.on");
+    if (ecran) ecran.style.transform = "";
+    if (valide && g && g.dx > SEUIL && Math.abs(g.dy) < 60 && g.pos === nav.pos) retour();
+  };
+  document.addEventListener("touchend", finGeste(true), { passive: true });
+  document.addEventListener("touchcancel", finGeste(false), { passive: true });
 
   // ---------- magie
   function poussiere() {
@@ -160,17 +265,37 @@
     requestAnimationFrame(pas);
   }
 
-  // ---------- réglage (5 questions)
+  // ---------- réglage (5 questions) ; le brouillon est écrit côté serveur à chaque changement
+  let minuteBrouillon = null;
+  function noteBrouillon() {
+    clearTimeout(minuteBrouillon);
+    minuteBrouillon = setTimeout(async () => {
+      const reglage = {};
+      for (const [k, v] of Object.entries(etat.reglage)) {
+        if (v == null) continue;
+        if (k in BORNES ? dansBornes(k, v) : true) reglage[k] = v;
+      }
+      const etape = ETAPES.includes(etat.ecran) ? etat.ecran : null;
+      try {
+        await api("PUT", "/api/brouillon", { reglage, etape });
+      } catch { /* réseau coupé : réécrit au prochain changement, le réglage continue */ }
+    }, 250);
+  }
   function lieGrand(idNombre, idCurseur, cle) {
     const n = $(idNombre), c = $(idCurseur);
     n.addEventListener("input", () => {
       const v = lire(n);
-      if (Number.isFinite(v)) { etat.reglage[cle] = v; c.value = String(v); if (cle === "poids_vise_kg") apercuDiffere(); }
+      if (Number.isFinite(v)) {
+        c.value = String(v);
+        if (dansBornes(cle, v)) { etat.reglage[cle] = v; noteBrouillon(); }
+        if (cle === "poids_vise_kg") apercuDiffere();
+      }
     });
     c.addEventListener("input", () => {
       const v = c.valueAsNumber;
       etat.reglage[cle] = v;
       ecrit(n, v);
+      noteBrouillon();
       if (cle === "poids_vise_kg") apercuDiffere();
     });
   }
@@ -192,6 +317,9 @@
     ecrit($("#vise"), r.poids_vise_kg);
     $("#vise-curseur").value = String(r.poids_vise_kg);
     await apercu();
+  };
+  ENTREES.calcul = () => {
+    if (etat.profil) $("#calcul-kcal").textContent = ent(etat.profil.calcul.cible_kcal);
   };
 
   function valideNombre(v, lo, hi, texte) {
@@ -230,6 +358,7 @@
   }
 
   async function enregistre() {
+    clearTimeout(minuteBrouillon); // le réglage terminé remplace le brouillon (effacé par le serveur)
     const r = await api("PUT", "/api/profil", etat.reglage);
     etat.profil = r.profil;
     $("#calcul-kcal").textContent = ent(r.profil.calcul.cible_kcal);
@@ -404,7 +533,7 @@
       if (reste == null) p.textContent = "Fais le réglage pour voir ce qu'il te reste.";
       else if (reste >= 0) p.append("Il te reste ", el("b", { class: "num", texte: ent(reste) }), " calories.");
       else p.append("Tu as dépassé de ", el("b", { class: "num", texte: ent(-reste) }), " calories.");
-      montre("ajoute", { pousser: false });
+      montre("ajoute", { mode: "remplacer" }); // le retour ne repasse pas par la quantité déjà notée
     } finally {
       b.disabled = false;
     }
@@ -511,7 +640,209 @@
 
   // ---------- moi
   ENTREES.moi = () => {
-    $("#moi-objectif").textContent = etat.profil ? `${ent(etat.profil.cible_kcal)} kcal` : "—";
+    const p = etat.profil;
+    $("#moi-objectif").textContent = p ? `${ent(p.cible_kcal)} kcal` : "—";
+    $("#moi-poids").textContent = p ? `${dec(p.reglage.poids_kg)} kg` : "—";
+    const s = etat.session;
+    $("#moi-compte").hidden = !(s.mode === "google" && s.connecte);
+    $("#moi-email").textContent = (s.utilisateur && (s.utilisateur.email || s.utilisateur.nom)) || "";
+  };
+
+  // ---------- mes infos : chaque changement est écrit côté serveur, la cible se recalcule
+  const INFOS = { taille_cm: "#infos-taille", age: "#infos-age", poids_vise_kg: "#infos-vise" };
+  function remplitInfos(p, poidsAffiche) {
+    const r = p.reglage;
+    ecrit($("#infos-poids"), poidsAffiche != null ? poidsAffiche : r.poids_kg);
+    ecrit($("#infos-taille"), r.taille_cm);
+    ecrit($("#infos-age"), r.age);
+    ecrit($("#infos-vise"), r.objectif === "garder" ? null : r.poids_vise_kg);
+    for (const b of $$("[data-infos-sexe]")) b.setAttribute("aria-pressed", String(b.dataset.infosSexe === r.sexe));
+    $("#infos-activite").value = r.activite;
+    $("#infos-objectif").value = r.objectif;
+    $("#ligne-vise").hidden = r.objectif === "garder";
+    $("#infos-cible").textContent = ent(p.cible_kcal);
+  }
+  function rendPesees(liste) {
+    const z = $("#pesees");
+    z.textContent = "";
+    for (const p of [...liste].reverse().slice(0, 60)) {
+      const h = new Date(p.cree_le);
+      const quand = `${dateFr(p.jour, { day: "numeric", month: "short", year: "numeric" })} · ${deuxChiffres(h.getHours())}:${deuxChiffres(h.getMinutes())}`;
+      z.append(el("li", {}, el("span", { class: "gris", texte: quand }), el("b", { class: "num", texte: `${dec(p.poids_kg)} kg` })));
+    }
+    if (!liste.length) z.append(el("li", { class: "gris", texte: "Aucune pesée pour l'instant." }));
+  }
+  ENTREES.infos = async () => {
+    const [p, ps] = await Promise.all([api("GET", "/api/profil"), api("GET", "/api/pesees")]);
+    etat.profil = p.profil;
+    if (!p.profil) return versRacine(racine());
+    remplitInfos(p.profil);
+    rendPesees(ps.pesees);
+    $("#infos-etat").textContent = "";
+  };
+  function lireInfos() {
+    const r = { ...etat.profil.reglage };
+    const champs = { poids_kg: "#infos-poids", ...INFOS };
+    const noms = { poids_kg: "Poids", taille_cm: "Taille", age: "Âge", poids_vise_kg: "Poids visé" };
+    r.activite = $("#infos-activite").value;
+    r.objectif = $("#infos-objectif").value;
+    const b = $("[data-infos-sexe][aria-pressed=true]");
+    if (b) r.sexe = b.dataset.infosSexe;
+    for (const [cle, sel] of Object.entries(champs)) {
+      if (cle === "poids_vise_kg" && r.objectif === "garder") { r.poids_vise_kg = null; continue; }
+      const v = lire($(sel));
+      if (cle === "poids_vise_kg") {
+        // objectif changé : un poids visé du mauvais côté est remplacé par une proposition raisonnable
+        const incoherent = r.objectif === "perdre" ? !(v < r.poids_kg) : !(v > r.poids_kg);
+        if (!Number.isFinite(v) || (r.objectif !== etat.profil.reglage.objectif && incoherent)) {
+          r.poids_vise_kg = r.objectif === "perdre" ? Math.round(r.poids_kg * 0.9) : Math.round(r.poids_kg + 3);
+          continue;
+        }
+      }
+      r[cle] = valideNombre(v, BORNES[cle][0], BORNES[cle][1], noms[cle]);
+    }
+    return r;
+  }
+  async function sauveInfos(champ) {
+    if (!etat.profil) return;
+    const r = lireInfos();
+    const info = $("#infos-etat");
+    info.textContent = "Enregistrement…";
+    if (champ === "poids") {
+      if (r.poids_kg === etat.profil.reglage.poids_kg) { info.textContent = ""; return; }
+      const x = await api("POST", "/api/pesees", { poids_kg: r.poids_kg });
+      if (x.profil) etat.profil = x.profil;
+      remplitInfos(etat.profil, x.alerte ? r.poids_kg : null);
+      rendPesees((await api("GET", "/api/pesees")).pesees);
+      info.textContent = x.alerte || "Enregistré";
+      return;
+    }
+    const x = await api("PUT", "/api/profil", r);
+    etat.profil = x.profil;
+    remplitInfos(etat.profil);
+    rendPesees((await api("GET", "/api/pesees")).pesees);
+    info.textContent = "Enregistré";
+  }
+  const sauve = (champ) => action(async () => {
+    try { await sauveInfos(champ); } catch (e) { $("#infos-etat").textContent = ""; throw e; }
+  }, "infos");
+
+  // ---------- exporter (filtres, CSV pour Excel ou classeur Excel, feuille de partage)
+  const presses = (attr) => $$(`[${attr}][aria-pressed=true]`).map((b) => b.getAttribute(attr));
+  function parametresExport(format) {
+    const p = new URLSearchParams({ format });
+    const du = $("#export-du").value, au = $("#export-au").value;
+    if (du) p.set("du", du);
+    if (au) p.set("au", au);
+    const repas = presses("data-export-repas"), sources = presses("data-export-source");
+    if (repas.length < 4) p.set("repas", repas.join(","));
+    if (sources.length < 3) p.set("source", sources.join(","));
+    const texte = $("#export-texte").value.trim();
+    if (texte) p.set("texte", texte.slice(0, 80));
+    if ($("#export-totaux").checked) p.set("totaux", "1");
+    return p;
+  }
+  const formatExport = () => presses("data-format")[0] || "xlsx";
+  function periode(code) {
+    for (const b of $$("[data-periode]")) b.setAttribute("aria-pressed", String(b.dataset.periode === code));
+    $("#export-du").value = code === "tout" ? "" : ilYa(Number(code) - 1);
+    $("#export-au").value = code === "tout" ? "" : aujourdhui();
+  }
+  function exportImpossible() {
+    if (!presses("data-export-repas").length) return "Choisis au moins un repas.";
+    if (!presses("data-export-source").length) return "Choisis au moins une source.";
+    const du = $("#export-du").value, au = $("#export-au").value;
+    if (du && au && du > au) return "La date « du » est après la date « au ».";
+    return "";
+  }
+  let minuteExport = null;
+  const apercuExportDiffere = () => { clearTimeout(minuteExport); minuteExport = setTimeout(action(apercuExport, "export"), 250); };
+  async function apercuExport() {
+    $("#partager").hidden = true;
+    const z = $("#export-apercu");
+    const non = exportImpossible();
+    $("#exporter").disabled = !!non;
+    if (non) { z.textContent = non; return; }
+    const r = await api("GET", "/api/export?" + parametresExport("apercu"));
+    const n = r.lignes, m = r.pesees;
+    let t = `${n} ligne${n > 1 ? "s" : ""} de journal`;
+    if (formatExport() === "xlsx") t += ` · ${m} pesée${m > 1 ? "s" : ""}`;
+    z.textContent = t;
+  }
+  ENTREES.export = () => {
+    if (!etat.exportPret) { periode("30"); etat.exportPret = true; }
+    return apercuExport();
+  };
+  function telecharge(fichier) {
+    const u = URL.createObjectURL(fichier);
+    const a = el("a", { href: u, download: fichier.name, hidden: "" });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 30000);
+  }
+  async function partage(fichier) {
+    await navigator.share({ files: [fichier], title: "Merlin : export" });
+  }
+  async function exporte() {
+    const non = exportImpossible();
+    if (non) throw new Error(non);
+    const format = formatExport();
+    const b = $("#exporter");
+    b.disabled = true;
+    try {
+      const r = await requete("GET", "/api/export?" + parametresExport(format));
+      if (!r.ok) {
+        let m = `erreur ${r.status}`;
+        try { m = (await r.json()).erreur || m; } catch { /* corps vide */ }
+        throw new Error(m);
+      }
+      const nom = (/filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "") || [])[1] || `merlin.${format}`;
+      const fichier = new File([await r.blob()], nom, { type: TYPES_EXPORT[format] });
+      etat.fichier = fichier;
+      if (navigator.canShare && navigator.share && navigator.canShare({ files: [fichier] })) {
+        try {
+          await partage(fichier); // iPhone : feuille de partage (Fichiers, Mail…)
+        } catch (e) {
+          if (e.name !== "AbortError") $("#partager").hidden = false; // geste expiré : un second toucher partage
+        }
+        return;
+      }
+      telecharge(fichier);
+    } finally {
+      b.disabled = false;
+    }
+  }
+
+  // ---------- compte Google (Google Identity Services, bouton officiel, mode redirect)
+  let gis = null;
+  function chargeGoogle() {
+    if (window.google && window.google.accounts && window.google.accounts.id) return Promise.resolve();
+    if (!gis) {
+      gis = new Promise((ok, ko) => {
+        const s = document.createElement("script");
+        s.src = "https://accounts.google.com/gsi/client";
+        s.async = true;
+        s.onload = () => ok();
+        s.onerror = () => { gis = null; ko(new Error("Le bouton Google ne se charge pas : vérifie le réseau et réessaie.")); };
+        document.head.append(s);
+      });
+    }
+    return gis;
+  }
+  ENTREES.connexion = async () => {
+    const s = etat.session;
+    if (s.mode !== "google" || s.connecte) return;
+    await chargeGoogle();
+    const id = window.google.accounts.id;
+    if (etat.sortieGoogle) { id.disableAutoSelect(); etat.sortieGoogle = false; }
+    // mode redirect : Google poste le jeton sur /connexion/google (le popup ne revient pas dans une PWA iOS)
+    id.initialize({ client_id: s.google_client_id, ux_mode: "redirect", login_uri: `${location.origin}/connexion/google`,
+      nonce: s.nonce, auto_select: false, context: "signin" });
+    const zone = $("#bouton-google");
+    zone.textContent = "";
+    id.renderButton(zone, { type: "standard", theme: "outline", size: "large", text: "continue_with", shape: "pill",
+      logo_alignment: "left", locale: "fr", width: Math.min(320, Math.max(220, zone.clientWidth || 300)) });
   };
 
   // ---------- infobulle « Comment Merlin calcule » (fermée par défaut)
@@ -536,15 +867,23 @@
     const b = e.target.closest("[data-go],[data-retour],[data-onglet]");
     if (!b) return;
     if (b.hasAttribute("data-retour")) return retour();
-    if (b.dataset.onglet) { if (b.dataset.onglet === "jour") etat.date = aujourdhui(); return montre(b.dataset.onglet); }
+    if (b.dataset.onglet) {
+      if (b.dataset.onglet === "jour") etat.date = aujourdhui();
+      return montre(b.dataset.onglet, { mode: nav.pos === 0 ? "remplacer" : "pousser" });
+    }
     if (b.dataset.go === "ajout") { etat.repasForce = null; videRecherche(); }
+    if (RACINES.includes(b.dataset.go)) return versRacine(b.dataset.go); // « C'est parti » : la pile repart du jour
     montre(b.dataset.go);
   });
   for (const [cle, fn] of Object.entries(suivants)) $(`[data-suivant="${cle}"]`).addEventListener("click", action(fn, cle));
   for (const b of $$("[data-sexe]")) b.addEventListener("click", () => {
     etat.reglage.sexe = b.dataset.sexe;
     for (const x of $$("[data-sexe]")) x.setAttribute("aria-pressed", String(x === b));
+    noteBrouillon();
   });
+  for (const [sel, cle] of [["#taille", "taille_cm"], ["#age", "age"]]) {
+    $(sel).addEventListener("input", () => { const v = lire($(sel)); if (dansBornes(cle, v)) { etat.reglage[cle] = v; noteBrouillon(); } });
+  }
   for (const b of $$("[data-activite]")) b.addEventListener("click", () => { etat.reglage.activite = b.dataset.activite; montre("objectif"); });
   for (const b of $$("[data-objectif]")) b.addEventListener("click", action(async () => {
     etat.reglage.objectif = b.dataset.objectif;
@@ -574,7 +913,7 @@
     for (const x of $$("[data-repas]")) x.setAttribute("aria-pressed", String(x === b));
   });
   $("#ajouter").addEventListener("click", action(ajoute, "portion"));
-  $("#apres-ajout").addEventListener("click", () => montre("jour", { pousser: false }));
+  $("#apres-ajout").addEventListener("click", () => versRacine("jour"));
   $("#annuler-ajout").addEventListener("click", action(async () => {
     if (etat.derniere) {
       const r = await api("DELETE", `/api/journal/${etat.derniere.id}`);
@@ -582,34 +921,111 @@
       etat.jour = r.jour;
       etat.animerDe = null;
     }
-    montre("jour", { pousser: false });
+    versRacine("jour");
   }));
   $("#ajouter-au-repas").addEventListener("click", () => { etat.repasForce = etat.repasOuvert; videRecherche(); montre("ajout"); });
   $("#vers-aujourdhui").addEventListener("click", action(async () => { etat.date = aujourdhui(); await ENTREES.jour(); }, "jour"));
   $("#form-code").addEventListener("submit", (e) => { e.preventDefault(); action(() => chercheCode($("#code").value), "scan")(); });
-  $("#refaire").addEventListener("click", () => { if (etat.profil) Object.assign(etat.reglage, etat.profil.reglage); montre("poids"); });
+  $("#refaire").addEventListener("click", action(async () => {
+    if (etat.profil) Object.assign(etat.reglage, etat.profil.reglage);
+    const b = (await api("GET", "/api/brouillon")).brouillon; // réglage refait puis interrompu : on le reprend
+    if (b && etat.profil && b.maj > etat.profil.maj) Object.assign(etat.reglage, b.reglage);
+    montre("poids");
+  }, "moi"));
   $("#reessayer").addEventListener("click", () => demarre());
+  // mes infos
+  for (const [sel, champ] of [["#infos-poids", "poids"], ["#infos-taille", "taille"], ["#infos-age", "age"], ["#infos-vise", "vise"]]) {
+    $(sel).addEventListener("change", sauve(champ));
+    $(sel).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
+  }
+  for (const sel of ["#infos-activite", "#infos-objectif"]) $(sel).addEventListener("change", sauve(sel));
+  for (const b of $$("[data-infos-sexe]")) b.addEventListener("click", () => {
+    for (const x of $$("[data-infos-sexe]")) x.setAttribute("aria-pressed", String(x === b));
+    sauve("sexe")();
+  });
+  // exporter
+  for (const b of $$("[data-periode]")) b.addEventListener("click", () => { periode(b.dataset.periode); apercuExportDiffere(); });
+  for (const sel of ["#export-du", "#export-au"]) $(sel).addEventListener("change", () => {
+    for (const b of $$("[data-periode]")) b.setAttribute("aria-pressed", "false");
+    apercuExportDiffere();
+  });
+  for (const attr of ["data-export-repas", "data-export-source"]) {
+    for (const b of $$(`[${attr}]`)) b.addEventListener("click", () => {
+      b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
+      apercuExportDiffere();
+    });
+  }
+  for (const b of $$("[data-format]")) b.addEventListener("click", () => {
+    for (const x of $$("[data-format]")) x.setAttribute("aria-pressed", String(x === b));
+    apercuExportDiffere();
+  });
+  $("#export-texte").addEventListener("input", apercuExportDiffere);
+  $("#export-totaux").addEventListener("change", apercuExportDiffere);
+  $("#exporter").addEventListener("click", action(exporte, "export"));
+  $("#partager").addEventListener("click", action(async () => {
+    if (etat.fichier) await partage(etat.fichier);
+    $("#partager").hidden = true;
+  }, "export"));
+  // compte
+  $("#deconnexion").addEventListener("click", action(async () => {
+    await api("POST", "/api/deconnexion", {});
+    Object.assign(etat, { profil: null, jour: null, derniere: null, aliment: null, repasOuvert: null, sortieGoogle: true });
+    etat.session = await api("GET", "/api/session");
+    versRacine("connexion");
+  }, "moi"));
   document.addEventListener("visibilitychange", () => {
     // retour sur l'appli un autre jour : « aujourd'hui » avance
-    if (document.visibilityState === "visible" && etat.ecran === "jour" && etat.jour && etat.jour.date !== aujourdhui() && etat.pile.length === 0) {
+    if (document.visibilityState === "visible" && etat.ecran === "jour" && etat.jour && etat.jour.date !== aujourdhui() && nav.pos === 0) {
       etat.date = aujourdhui();
       action(ENTREES.jour, "jour")();
     }
   });
 
+  // ---------- lancement : session, profil et brouillon relus côté serveur
   async function demarre() {
+    const avant = history.state && history.state.merlin ? history.state : null;
+    const q = new URLSearchParams(location.search);
+    const refus = q.get("connexion") === "refusee" ? (RAISONS[q.get("raison")] || RAISONS.jeton) : "";
+    if (location.search) history.replaceState(avant, "", "/"); // adresse nettoyée
     try {
-      const r = await api("GET", "/api/profil");
-      etat.profil = r.profil;
-      etat.pile = [];
+      etat.session = await api("GET", "/api/session");
+      if (etat.session.mode === "google" && !etat.session.connecte) {
+        etat.profil = null;
+        nav.pos = 0;
+        etat.ecran = null;
+        montre("connexion", { mode: "remplacer" });
+        erreur("connexion", refus);
+        return;
+      }
+      const [p, b] = await Promise.all([api("GET", "/api/profil"), api("GET", "/api/brouillon")]);
+      etat.profil = p.profil;
+      const brouillon = b.brouillon;
+      if (p.profil) Object.assign(etat.reglage, p.profil.reglage);
+      if (brouillon && (!p.profil || brouillon.maj > p.profil.maj)) Object.assign(etat.reglage, brouillon.reglage);
+      etat.date = aujourdhui();
       etat.ecran = null;
-      if (r.profil) {
-        Object.assign(etat.reglage, r.profil.reglage);
-        etat.date = aujourdhui();
-        montre("jour", { pousser: false });
-      } else montre("ouverture", { pousser: false });
-    } catch {
-      montre("horsligne", { pousser: false });
+      if (avant && ETAPES.includes(avant.ecran) && (brouillon || !p.profil)) {
+        // rechargement au milieu du réglage : même écran, même pile
+        nav.pos = avant.pos;
+        montre(avant.ecran, { mode: "remplacer" });
+      } else if (avant && avant.pos > 0) {
+        nav.pos = avant.pos;
+        etat.ecran = racine();
+        versRacine(racine());
+      } else if (!p.profil && brouillon && ETAPES.includes(brouillon.etape)) {
+        // appli relancée : on reprend le réglage là où il s'était arrêté, questions précédentes dans la pile
+        nav.pos = 0;
+        montre("ouverture", { mode: "remplacer" });
+        for (const e of ETAPES.slice(0, ETAPES.indexOf(brouillon.etape) + 1)) montre(e);
+      } else {
+        nav.pos = 0;
+        montre(racine(), { mode: "remplacer" });
+      }
+    } catch (e) {
+      if (e instanceof NonConnecte) { etat.ecran = null; nav.pos = 0; return demarre(); }
+      etat.ecran = null;
+      nav.pos = 0;
+      montre("horsligne", { mode: "remplacer" });
     }
   }
 

@@ -1,34 +1,43 @@
-"""Serveur HTTP de la web app (bibliothèque standard seulement).
+"""Serveur HTTP de la web app (bibliothèque standard ; PyJWT seulement pour le compte Google).
 
 - Écoute sur la boucle locale ; l'accès depuis l'iPhone passe par Tailscale
   (`tailscale serve` renvoie https://<nœud>.ts.net vers http://127.0.0.1:8740).
-- Pas de compte : un seul utilisateur (`user_id` 1). Garde-fous contre les
-  requêtes venues d'un autre site : hôtes autorisés (contre le rebinding DNS),
-  en-tête Origin vérifié et JSON obligatoire pour toute écriture.
+- Deux modes : sans compte (un seul utilisateur, `user_id` 1, protégé par le réseau privé),
+  ou compte Google si un identifiant client est configuré : bouton officiel de Google Identity
+  Services en mode redirect, ID token posté par Google sur /connexion/google, session par cookie
+  `__Host-merlin` (HttpOnly, Secure, SameSite=Lax), toute l'API exige la session.
+- Garde-fous contre les requêtes venues d'un autre site : hôtes autorisés (contre le rebinding
+  DNS), en-tête Origin vérifié et JSON obligatoire pour toute écriture ; /connexion/google accepte
+  l'origine de Google mais exige le double cookie `g_csrf_token` (doc de Google) et un nonce émis ici.
 - Fichiers servis : liste fermée construite au démarrage (pas de chemin libre) ;
   le logo est lu tel quel dans `design/Merlin_Logo.svg`, jamais copié.
 """
 from __future__ import annotations
 
+import hmac
 import json
 import re
 import sys
 import traceback
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Iterable, Optional
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
-from . import RACINE_DEPOT, calcul
-from .donnees import UTILISATEUR_DEFAUT, Donnees, EntreeInvalide
+from . import RACINE_DEPOT, calcul, export
+from .comptes import ConnexionRefusee, Nonces
+from .donnees import DUREE_SESSION, UTILISATEUR_DEFAUT, Donnees, EntreeInvalide
 from .recherche import Catalogue
 
 STATIQUE = Path(__file__).resolve().parents[1] / "static"
 LOGO = RACINE_DEPOT / "design" / "Merlin_Logo.svg"
 CORPS_MAX = 16 * 1024
+COOKIE_SESSION = "__Host-merlin"
+ORIGINE_GOOGLE = "https://accounts.google.com"
+GIS = "https://accounts.google.com/gsi/"
 TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -39,11 +48,21 @@ TYPES = {
     ".woff2": "font/woff2",
     ".json": "application/json",
 }
-CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; "
-       "connect-src 'self'; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; "
-       "form-action 'self'; frame-ancestors 'none'; object-src 'none'")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _LIGNE = re.compile(r"^/api/journal/(\d{1,12})$")
+
+
+def construire_csp(google: bool) -> str:
+    """CSP stricte ; avec Google, les seules sources que demande Google Identity Services (doc « Setup »,
+    section Content Security Policy) : script gsi/client, feuille gsi/style, cadres et appels sous gsi/."""
+    def plus(source: str) -> str:
+        return f" {source}" if google else ""
+
+    cadres = GIS if google else "'none'"
+    return (f"default-src 'self'; script-src 'self'{plus(GIS + 'client')}; style-src 'self'{plus(GIS + 'style')}; "
+            f"img-src 'self' data: blob:; font-src 'self'; connect-src 'self'{plus(GIS)}; frame-src {cadres}; "
+            "media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; "
+            f"form-action 'self'{plus(ORIGINE_GOOGLE)}; frame-ancestors 'none'; object-src 'none'")
 
 
 class ErreurHttp(Exception):
@@ -73,6 +92,18 @@ def _jour(valeur: Optional[str], fuseau: ZoneInfo) -> date:
         raise ErreurHttp(400, "date : AAAA-MM-JJ") from None
 
 
+def _jour_optionnel(valeur: Optional[str], fuseau: ZoneInfo) -> Optional[date]:
+    return None if valeur in (None, "") else _jour(valeur, fuseau)
+
+
+def cookie_session(jeton: str, duree: timedelta = DUREE_SESSION) -> str:
+    return (f"{COOKIE_SESSION}={jeton}; Path=/; Max-Age={int(duree.total_seconds())}; HttpOnly; Secure; "
+            "SameSite=Lax")
+
+
+COOKIE_EFFACE = f"{COOKIE_SESSION}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+
+
 class Gestionnaire(BaseHTTPRequestHandler):
     server: "ServeurMerlin"  # pyright: ignore[reportIncompatibleVariableOverride]
     server_version = "Merlin"
@@ -90,11 +121,16 @@ class Gestionnaire(BaseHTTPRequestHandler):
     def log_message(self, format, *args):  # noqa: A002 - signature imposée
         sys.stderr.write(f"{self.log_date_time_string()} {format % args}\n")
 
+    def _note(self, texte: str) -> None:
+        if self.server.journal:
+            sys.stderr.write(f"{self.log_date_time_string()} {texte}\n")
+
     # --- réponses
     def _entetes_communs(self, api: bool):
-        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Content-Security-Policy", self.server.csp)
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
+        # doc Google (Setup) : strict-origin-when-cross-origin pour charger gsi/client
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.send_header("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cache-Control", "no-store" if api else "no-cache")
@@ -116,6 +152,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
         corps = json.dumps(objet, ensure_ascii=False).encode("utf-8")
         self._envoyer(statut, corps, "application/json; charset=utf-8", api=True, extra=extra)
 
+    def _rediriger(self, ou: str, extra: Iterable[tuple] = ()):
+        self._envoyer(303, b"", "text/plain; charset=utf-8", api=True, extra=[("Location", ou), *extra])
+
     # --- garde-fous
     def _hote_autorise(self) -> bool:
         hote = (self.headers.get("Host") or "").strip().lower()
@@ -131,10 +170,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return False
         return netloc in self.server.hotes
 
-    def _corps(self) -> dict:
-        type_ = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-        if type_ != "application/json":
-            raise ErreurHttp(415, "JSON attendu")
+    def _longueur(self) -> int:
         try:
             n = int(self.headers.get("Content-Length") or "-1")
         except ValueError:
@@ -143,6 +179,15 @@ class Gestionnaire(BaseHTTPRequestHandler):
             raise ErreurHttp(411, "longueur attendue")
         if n > CORPS_MAX:
             raise ErreurHttp(413, "corps trop gros")
+        return n
+
+    def _type(self) -> str:
+        return (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+
+    def _corps(self) -> dict:
+        if self._type() != "application/json":
+            raise ErreurHttp(415, "JSON attendu")
+        n = self._longueur()
         try:
             obj = json.loads(self.rfile.read(n) or b"null")
         except (ValueError, UnicodeDecodeError):
@@ -150,6 +195,29 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if not isinstance(obj, dict):
             raise ErreurHttp(400, "objet JSON attendu")
         return obj
+
+    def _formulaire(self) -> dict:
+        if self._type() != "application/x-www-form-urlencoded":
+            raise ErreurHttp(415, "formulaire attendu")
+        n = self._longueur()
+        try:
+            champs = parse_qs(self.rfile.read(n).decode("ascii"), max_num_fields=10)
+        except (ValueError, UnicodeDecodeError):
+            raise ErreurHttp(400, "formulaire illisible") from None
+        return {k: v[0] for k, v in champs.items()}
+
+    def _cookies(self) -> dict:
+        out: dict[str, str] = {}
+        for morceau in (self.headers.get("Cookie") or "").split(";"):
+            nom, egal, valeur = morceau.strip().partition("=")
+            if egal and nom and nom not in out:
+                out[nom] = valeur.strip()
+        return out
+
+    def _uid(self) -> Optional[int]:
+        if self.server.google is None:
+            return UTILISATEUR_DEFAUT
+        return self.server.donnees.utilisateur_de_session(self._cookies().get(COOKIE_SESSION))
 
     # --- aiguillage
     def _traiter(self):
@@ -159,13 +227,16 @@ class Gestionnaire(BaseHTTPRequestHandler):
             self.close_connection = True  # corps éventuel non lu : on ne relit pas la connexion
             self._json(421, {"erreur": "hôte non autorisé"})
             return
-        if self.command not in ("GET", "HEAD") and not self._origine_autorisee():
+        url = urlsplit(self.path)
+        connexion = url.path == "/connexion/google" and self.command == "POST"
+        if self.command not in ("GET", "HEAD") and not connexion and not self._origine_autorisee():
             self.close_connection = True
             self._json(403, {"erreur": "origine non autorisée"})
             return
-        url = urlsplit(self.path)
         try:
-            if url.path.startswith("/api/"):
+            if connexion:
+                self._connexion_google()
+            elif url.path.startswith("/api/"):
                 try:
                     qs = parse_qs(url.query, max_num_fields=10)
                 except ValueError:
@@ -192,9 +263,60 @@ class Gestionnaire(BaseHTTPRequestHandler):
         extra = [("Service-Worker-Allowed", "/")] if chemin == "/sw.js" else []
         self._envoyer(200, p.read_bytes(), TYPES[p.suffix], api=False, extra=extra)
 
+    # --- compte Google : Google poste l'ID token ici (mode redirect de Google Identity Services)
+    def _connexion_google(self):
+        srv = self.server
+        if srv.google is None:
+            raise ErreurHttp(404, "route inconnue")
+        origine = self.headers.get("Origin")
+        if origine not in (None, "null", ORIGINE_GOOGLE) and not self._origine_autorisee():
+            self.close_connection = True
+            self._json(403, {"erreur": "origine non autorisée"})
+            return
+        champs = self._formulaire()
+        # double cookie de Google : la valeur du cookie posé sur notre domaine = celle du corps
+        cookie, champ = self._cookies().get("g_csrf_token", ""), champs.get("g_csrf_token", "")
+        if not cookie or not champ or not hmac.compare_digest(cookie.encode(), champ.encode()):
+            return self._refus("csrf")
+        try:
+            c = srv.google.verifier(champs.get("credential"))
+        except ConnexionRefusee as e:
+            self._note(f"connexion Google refusée : {e}")
+            return self._refus(e.code)
+        if c["nonce"] is not None and not srv.nonces.consommer(c["nonce"]):
+            return self._refus("nonce")
+        uid = srv.donnees.utilisateur_google(c["sub"], c["email"], c["nom"])
+        jeton = srv.donnees.creer_session(uid)
+        self._rediriger("/", [("Set-Cookie", cookie_session(jeton))])
+
+    def _refus(self, code: str):
+        self._note(f"connexion Google : refus « {code} »")
+        self._rediriger("/?" + urlencode({"connexion": "refusee", "raison": code}))
+
+    # --- API
+    def _session(self) -> dict:
+        srv = self.server
+        if srv.google is None:
+            return {"mode": "sans_compte", "connecte": True}
+        uid = self._uid()
+        base = {"mode": "google", "google_client_id": srv.google.client_id}
+        if uid is None:
+            return {**base, "connecte": False, "nonce": srv.nonces.emettre()}
+        u = srv.donnees.utilisateur(uid) or {}
+        return {**base, "connecte": True, "utilisateur": {"email": u.get("email"), "nom": u.get("nom")}}
+
     def _api(self, chemin: str, qs: dict):
-        srv, m, uid = self.server, self.command, UTILISATEUR_DEFAUT
+        srv, m = self.server, self.command
         q = {k: v[0] for k, v in qs.items()}
+        if chemin == "/api/session" and m == "GET":
+            return self._json(200, self._session())
+        if chemin == "/api/deconnexion" and m == "POST":
+            self._corps()
+            srv.donnees.fermer_session(self._cookies().get(COOKIE_SESSION))
+            return self._json(200, {"connecte": False}, extra=[("Set-Cookie", COOKIE_EFFACE)])
+        uid = self._uid()
+        if uid is None:
+            raise ErreurHttp(401, "connexion requise")
         if chemin == "/api/profil" and m == "GET":
             return self._json(200, {"profil": srv.donnees.lire_profil(uid)})
         if chemin in ("/api/calcul", "/api/profil") and m in ("POST", "PUT"):
@@ -206,7 +328,20 @@ class Gestionnaire(BaseHTTPRequestHandler):
             if chemin == "/api/calcul" and m == "POST":
                 return self._json(200, {"calcul": res})
             if chemin == "/api/profil" and m == "PUT":
-                return self._json(200, {"profil": srv.donnees.ecrire_profil(uid, r, res)})
+                return self._json(200, {"profil": srv.donnees.ecrire_profil(uid, r, res, jour=srv.aujourdhui())})
+        if chemin == "/api/brouillon" and m == "GET":
+            return self._json(200, {"brouillon": srv.donnees.lire_brouillon(uid)})
+        if chemin == "/api/brouillon" and m == "PUT":
+            try:
+                reglage, etape = calcul.valider_brouillon(self._corps())
+            except calcul.ReglageInvalide as e:
+                raise ErreurHttp(400, str(e)) from None
+            return self._json(200, {"brouillon": srv.donnees.ecrire_brouillon(uid, reglage, etape)})
+        if chemin == "/api/pesees" and m == "GET":
+            du, au = _jour_optionnel(q.get("du"), srv.fuseau), _jour_optionnel(q.get("au"), srv.fuseau)
+            return self._json(200, {"pesees": srv.donnees.pesees(uid, du, au)})
+        if chemin == "/api/pesees" and m == "POST":
+            return self._pesee(uid)
         if chemin == "/api/chercher" and m == "GET":
             try:
                 limite = int(q.get("limite", "30"))
@@ -248,20 +383,73 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if chemin == "/api/recents" and m == "GET":
             return self._json(200, {"recents": srv.donnees.recents(uid)})
         if chemin == "/api/export" and m == "GET":
+            return self._export(uid, q)
+        raise ErreurHttp(404 if m in ("GET", "HEAD") else 405, "route inconnue")
+
+    def _pesee(self, uid: int):
+        """Pesée historisée (date, heure) ; si c'est la plus récente, le profil prend ce poids et la
+        cible se recalcule. Un poids qui rend l'objectif impossible est noté quand même, avec une alerte."""
+        srv, corps = self.server, self._corps()
+        try:
+            poids = calcul.valider_poids(corps.get("poids_kg"))
+        except calcul.ReglageInvalide as e:
+            raise ErreurHttp(400, str(e)) from None
+        jour = _jour(corps.get("jour"), srv.fuseau)
+        if jour > srv.aujourdhui():
+            raise ErreurHttp(400, "date : pas dans le futur")
+        pesee = srv.donnees.ajouter_pesee(uid, poids, jour)
+        profil, alerte = srv.donnees.lire_profil(uid), None
+        derniere = srv.donnees.derniere_pesee(uid)
+        if profil and derniere and derniere["id"] == pesee["id"]:
+            try:
+                r = calcul.valider_reglage({**profil["reglage"], "poids_kg": poids})
+                profil = srv.donnees.ecrire_profil(uid, r, calcul.calculer(r, srv.aujourdhui()), jour=jour)
+            except calcul.ReglageInvalide as e:
+                alerte = f"Pesée notée. Ton objectif est à revoir ({e})."
+        return self._json(201, {"pesee": pesee, "profil": profil, "alerte": alerte})
+
+    def _export(self, uid: int, q: dict):
+        srv = self.server
+        fmt = q.get("format", "json")
+        try:
+            f = export.lire_filtres(q)
+        except ValueError as e:
+            raise ErreurHttp(400, str(e)) from None
+        if fmt == "json" and len(q) == 0:
             nom = f"merlin_export_{srv.aujourdhui().isoformat()}.json"
             return self._json(200, srv.donnees.exporter(uid),
                               extra=[("Content-Disposition", f'attachment; filename="{nom}"')])
-        raise ErreurHttp(404 if m in ("GET", "HEAD") else 405, "route inconnue")
+        lignes = srv.donnees.journal_periode(uid, f.du, f.au)
+        pesees = srv.donnees.pesees(uid, f.du, f.au)
+        if fmt == "apercu":
+            return self._json(200, {"lignes": len(export.filtrer(lignes, f)), "pesees": len(pesees)})
+        if fmt == "json":
+            return self._json(200, {"journal": export.filtrer(lignes, f), "pesees": pesees})
+        quoi = q.get("quoi", "journal")
+        if quoi not in ("journal", "pesees"):
+            raise ErreurHttp(400, "quoi : journal ou pesees")
+        if fmt == "csv":
+            corps = export.vers_csv(lignes, f, srv.fuseau) if quoi == "journal" else export.pesees_csv(pesees, srv.fuseau)
+            nom, type_ = f.nom_fichier(quoi, "csv"), "text/csv; charset=utf-8"
+        elif fmt == "xlsx":
+            corps, nom, type_ = export.vers_xlsx(lignes, pesees, f, srv.fuseau), f.nom_fichier("journal", "xlsx"), \
+                export.TYPE_XLSX
+        else:
+            raise ErreurHttp(400, "format : csv, xlsx, json ou apercu")
+        self._envoyer(200, corps, type_, api=True, extra=[("Content-Disposition", f'attachment; filename="{nom}"')])
 
 
 class ServeurMerlin(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, adresse, catalogue: Catalogue, donnees: Donnees, *, hotes=(), fuseau="Europe/Paris",
-                 journal: bool = True):
+                 journal: bool = True, google=None):
         super().__init__(adresse, Gestionnaire)
         self.journal = journal
         self.catalogue, self.donnees = catalogue, donnees
+        self.google = google  # VerificateurGoogle, ou None : mode sans compte
+        self.nonces = Nonces()
+        self.csp = construire_csp(google is not None)
         self.fuseau = ZoneInfo(fuseau)
         self.fichiers = fichiers_statiques()
         port = self.server_address[1]
@@ -277,5 +465,5 @@ class ServeurMerlin(ThreadingHTTPServer):
 
 
 def creer_serveur(hote: str, port: int, catalogue: Catalogue, donnees: Donnees, *, hotes=(),
-                  fuseau: str = "Europe/Paris", journal: bool = True) -> ServeurMerlin:
-    return ServeurMerlin((hote, port), catalogue, donnees, hotes=hotes, fuseau=fuseau, journal=journal)
+                  fuseau: str = "Europe/Paris", journal: bool = True, google=None) -> ServeurMerlin:
+    return ServeurMerlin((hote, port), catalogue, donnees, hotes=hotes, fuseau=fuseau, journal=journal, google=google)

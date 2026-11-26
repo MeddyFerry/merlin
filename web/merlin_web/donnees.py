@@ -1,14 +1,18 @@
 """Données de l'utilisateur : base SQLite séparée du catalogue (mode WAL, délai d'attente).
 
-Un seul utilisateur pour l'instant (Meddy, `user_id` 1), mais chaque table porte
-`user_id` pour la suite. Une ligne de journal copie les valeurs de l'aliment au
-moment de l'ajout (nom, source, licence, version, valeurs pour 100 g) : un
-rechargement du catalogue ne réécrit pas le passé.
+Chaque table porte `user_id`. Sans compte, un seul utilisateur (`user_id` 1) ; avec Google,
+un utilisateur par compte (`google_sub`), le premier compte reprenant l'utilisateur 1.
+Une ligne de journal copie les valeurs de l'aliment au moment de l'ajout (nom, source,
+licence, version, valeurs pour 100 g) : un rechargement du catalogue ne réécrit pas le passé.
+Chaque pesée est gardée avec sa date et son heure ; le réglage en cours (brouillon) vit
+côté serveur, pas seulement dans la page.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import secrets
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -23,6 +27,7 @@ REPAS = ("matin", "midi", "soir", "collation")
 QUANTITE_MAX = 5000.0
 DELAI_S = 30.0
 UTILISATEUR_DEFAUT = 1
+DUREE_SESSION = timedelta(days=90)
 
 _COLS_100 = [f"{n}_100g" for n in NUTRIMENTS_PRINCIPAUX]
 
@@ -59,7 +64,33 @@ CREATE TABLE IF NOT EXISTS journal (
   cree_le TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS journal_user_jour ON journal(user_id, jour);
+CREATE TABLE IF NOT EXISTS pesee (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES utilisateur(id),
+  jour TEXT NOT NULL,
+  poids_kg REAL NOT NULL CHECK (poids_kg > 0),
+  cree_le TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pesee_user_jour ON pesee(user_id, jour);
+CREATE TABLE IF NOT EXISTS brouillon (
+  user_id INTEGER PRIMARY KEY REFERENCES utilisateur(id),
+  reglage TEXT NOT NULL,
+  etape TEXT,
+  maj TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS session (
+  jeton_sha256 TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES utilisateur(id),
+  cree_le TEXT NOT NULL,
+  expire_le TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS session_user ON session(user_id);
 """
+# colonnes ajoutées après le lot web : la base de Meddy existe déjà, on la complète
+_COLONNES_AJOUTEES = {"utilisateur": (("google_sub", "TEXT"), ("email", "TEXT"))}
+_INDEX_AJOUTES = ("CREATE UNIQUE INDEX IF NOT EXISTS utilisateur_google ON utilisateur(google_sub) "
+                  "WHERE google_sub IS NOT NULL",)
+VERSION_SCHEMA = 2
 
 
 class EntreeInvalide(ValueError):
@@ -74,6 +105,10 @@ def _somme(valeurs) -> float:
     return sum(v for v in valeurs if v is not None)
 
 
+def _empreinte(jeton: str) -> str:
+    return hashlib.sha256(jeton.encode("utf-8")).hexdigest()
+
+
 class Donnees:
     def __init__(self, chemin: Path | str, *, delai_s: float = DELAI_S):
         self.chemin = str(chemin)
@@ -81,9 +116,21 @@ class Donnees:
         self.reserve = Reserve(self._ouvrir)
         with self.reserve.connexion() as cx:
             cx.executescript(SCHEMA)
+            self._migrer(cx)
             cx.execute("INSERT OR IGNORE INTO utilisateur(id, nom, cree_le) VALUES (?, ?, ?)",
                        (UTILISATEUR_DEFAUT, "Meddy", _maintenant()))
             cx.commit()
+
+    @staticmethod
+    def _migrer(cx: sqlite3.Connection) -> None:
+        for table, colonnes in _COLONNES_AJOUTEES.items():
+            presentes = {r[1] for r in cx.execute(f"PRAGMA table_info({table})")}
+            for nom, type_ in colonnes:
+                if nom not in presentes:
+                    cx.execute(f"ALTER TABLE {table} ADD COLUMN {nom} {type_}")
+        for sql in _INDEX_AJOUTES:
+            cx.execute(sql)
+        cx.execute(f"PRAGMA user_version = {VERSION_SCHEMA}")
 
     # --- connexions : prêtées par la réserve le temps d'une opération
     def _ouvrir(self) -> sqlite3.Connection:
@@ -103,7 +150,10 @@ class Donnees:
                    (user_id, f"utilisateur {user_id}", _maintenant()))
 
     # --- profil et cible
-    def ecrire_profil(self, user_id: int, reglage: Reglage, calcul: dict) -> dict:
+    def ecrire_profil(self, user_id: int, reglage: Reglage, calcul: dict, *, jour: Optional[date] = None) -> dict:
+        """Écrit le réglage et sa cible ; un poids différent de la dernière pesée devient une pesée
+        du jour ; le brouillon du réglage, devenu inutile, est effacé."""
+        jour = jour or date.today()
         with self.reserve.connexion() as cx, cx:
             self._utilisateur(cx, user_id)
             cx.execute(
@@ -114,7 +164,12 @@ class Donnees:
                      maj = excluded.maj""",
                 (user_id, json.dumps(reglage.vers_dict()), json.dumps(calcul), calcul["cible_kcal"],
                  calcul["proteines_g"], _maintenant()))
-        return self.lire_profil(user_id)
+            derniere = self._derniere_pesee(cx, user_id)
+            if derniere is None or not math.isclose(derniere["poids_kg"], reglage.poids_kg, abs_tol=1e-9):
+                cx.execute("INSERT INTO pesee(user_id, jour, poids_kg, cree_le) VALUES (?, ?, ?, ?)",
+                           (user_id, jour.isoformat(), reglage.poids_kg, _maintenant()))
+            cx.execute("DELETE FROM brouillon WHERE user_id = ?", (user_id,))
+        return self.lire_profil(user_id)  # type: ignore[return-value]
 
     def lire_profil(self, user_id: int) -> Optional[dict]:
         with self.reserve.connexion() as cx:
@@ -124,9 +179,55 @@ class Donnees:
         return {"reglage": json.loads(r["reglage"]), "calcul": json.loads(r["calcul"]),
                 "cible_kcal": r["cible_kcal"], "cible_proteines_g": r["cible_proteines_g"], "maj": r["maj"]}
 
+    # --- brouillon du réglage (questions en cours)
+    def ecrire_brouillon(self, user_id: int, reglage: dict, etape: Optional[str]) -> dict:
+        with self.reserve.connexion() as cx, cx:
+            self._utilisateur(cx, user_id)
+            cx.execute("""INSERT INTO brouillon(user_id, reglage, etape, maj) VALUES (?, ?, ?, ?)
+                          ON CONFLICT(user_id) DO UPDATE SET reglage = excluded.reglage, etape = excluded.etape,
+                            maj = excluded.maj""", (user_id, json.dumps(reglage), etape, _maintenant()))
+        return self.lire_brouillon(user_id)  # type: ignore[return-value]
+
+    def lire_brouillon(self, user_id: int) -> Optional[dict]:
+        with self.reserve.connexion() as cx:
+            r = cx.execute("SELECT * FROM brouillon WHERE user_id = ?", (user_id,)).fetchone()
+        if r is None:
+            return None
+        return {"reglage": json.loads(r["reglage"]), "etape": r["etape"], "maj": r["maj"]}
+
+    # --- pesées
+    @staticmethod
+    def _derniere_pesee(cx: sqlite3.Connection, user_id: int) -> Optional[sqlite3.Row]:
+        return cx.execute("SELECT * FROM pesee WHERE user_id = ? ORDER BY jour DESC, cree_le DESC, id DESC LIMIT 1",
+                          (user_id,)).fetchone()
+
+    def ajouter_pesee(self, user_id: int, poids_kg: float, jour: date, *, cree_le: Optional[str] = None) -> dict:
+        with self.reserve.connexion() as cx:
+            with cx:
+                self._utilisateur(cx, user_id)
+                cur = cx.execute("INSERT INTO pesee(user_id, jour, poids_kg, cree_le) VALUES (?, ?, ?, ?)",
+                                 (user_id, jour.isoformat(), float(poids_kg), cree_le or _maintenant()))
+            r = cx.execute("SELECT * FROM pesee WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return dict(r)
+
+    def derniere_pesee(self, user_id: int) -> Optional[dict]:
+        with self.reserve.connexion() as cx:
+            r = self._derniere_pesee(cx, user_id)
+        return dict(r) if r else None
+
+    def pesees(self, user_id: int, du: Optional[date], au: Optional[date]) -> list[dict]:
+        """Pesées de la période (bornes comprises, absentes = sans limite), dans l'ordre chronologique."""
+        sql, args = "SELECT id, jour, poids_kg, cree_le FROM pesee WHERE user_id = ?", [user_id]
+        if du:
+            sql, args = sql + " AND jour >= ?", args + [du.isoformat()]
+        if au:
+            sql, args = sql + " AND jour <= ?", args + [au.isoformat()]
+        with self.reserve.connexion() as cx:
+            return [dict(r) for r in cx.execute(sql + " ORDER BY jour, cree_le, id", args)]
+
     # --- journal
     def ajouter(self, user_id: int, aliment: dict, quantite, repas: str, jour: date,
-                origine: str = "web") -> dict:
+                origine: str = "web", *, cree_le: Optional[str] = None) -> dict:
         if not aliment or not aliment.get("cle"):
             raise EntreeInvalide("aliment inconnu")
         if isinstance(quantite, bool) or not isinstance(quantite, (int, float)) or not math.isfinite(quantite):
@@ -142,7 +243,7 @@ class Donnees:
         vals = [user_id, jour.isoformat(), repas, aliment["cle"], aliment["nom"], aliment.get("marque"),
                 aliment["source"], aliment.get("lot"), aliment.get("licence"), aliment.get("version_source"),
                 aliment.get("unite") or "g", float(quantite),
-                *(aliment.get(n) for n in NUTRIMENTS_PRINCIPAUX), origine, _maintenant()]
+                *(aliment.get(n) for n in NUTRIMENTS_PRINCIPAUX), origine, cree_le or _maintenant()]
         with self.reserve.connexion() as cx:
             with cx:
                 self._utilisateur(cx, user_id)
@@ -195,6 +296,16 @@ class Donnees:
             "repas": repas,
         }
 
+    def journal_periode(self, user_id: int, du: Optional[date], au: Optional[date]) -> list[dict]:
+        """Lignes de la période (bornes comprises, absentes = sans limite), par jour puis heure d'ajout."""
+        sql, args = "SELECT * FROM journal WHERE user_id = ?", [user_id]
+        if du:
+            sql, args = sql + " AND jour >= ?", args + [du.isoformat()]
+        if au:
+            sql, args = sql + " AND jour <= ?", args + [au.isoformat()]
+        with self.reserve.connexion() as cx:
+            return [self._ligne(r) for r in cx.execute(sql + " ORDER BY jour, cree_le, id", args)]
+
     def semaine(self, user_id: int, fin: date, n: int = 7) -> list[dict]:
         debut = fin - timedelta(days=n - 1)
         with self.reserve.connexion() as cx:
@@ -225,7 +336,60 @@ class Donnees:
         return [dict(r) for r in rows]
 
     def exporter(self, user_id: int) -> dict:
+        return {"exporte_le": _maintenant(), "profil": self.lire_profil(user_id),
+                "journal": self.journal_periode(user_id, None, None), "pesees": self.pesees(user_id, None, None)}
+
+    # --- comptes Google et sessions
+    def utilisateur(self, user_id: int) -> Optional[dict]:
         with self.reserve.connexion() as cx:
-            lignes = [self._ligne(r) for r in cx.execute(
-                "SELECT * FROM journal WHERE user_id = ? ORDER BY jour, id", (user_id,))]
-        return {"exporte_le": _maintenant(), "profil": self.lire_profil(user_id), "journal": lignes}
+            r = cx.execute("SELECT id, nom, email FROM utilisateur WHERE id = ?", (user_id,)).fetchone()
+        return dict(r) if r else None
+
+    def utilisateur_google(self, sub: str, email: Optional[str], nom: Optional[str]) -> int:
+        """Utilisateur du compte Google `sub` ; le premier compte connecté reprend l'utilisateur 1
+        (données saisies sans compte), les suivants naissent vides."""
+        with self.reserve.connexion() as cx:
+            cx.execute("BEGIN IMMEDIATE")  # deux premières connexions simultanées : une seule reprend l'utilisateur 1
+            try:
+                r = cx.execute("SELECT id FROM utilisateur WHERE google_sub = ?", (sub,)).fetchone()
+                if r:
+                    uid = r["id"]
+                    cx.execute("UPDATE utilisateur SET email = ? WHERE id = ?", (email, uid))
+                elif cx.execute("SELECT COUNT(*) FROM utilisateur WHERE google_sub IS NOT NULL").fetchone()[0] == 0:
+                    self._utilisateur(cx, UTILISATEUR_DEFAUT)
+                    cx.execute("UPDATE utilisateur SET google_sub = ?, email = ? WHERE id = ?",
+                               (sub, email, UTILISATEUR_DEFAUT))
+                    uid = UTILISATEUR_DEFAUT
+                else:
+                    uid = cx.execute("INSERT INTO utilisateur(nom, cree_le, google_sub, email) VALUES (?, ?, ?, ?)",
+                                     ((nom or email or "compte Google")[:120], _maintenant(), sub, email)).lastrowid
+                cx.commit()
+            except BaseException:
+                cx.rollback()
+                raise
+        return int(uid)  # type: ignore[arg-type]
+
+    def creer_session(self, user_id: int, *, duree: timedelta = DUREE_SESSION) -> str:
+        """Rend un jeton de session ; la base n'en garde que l'empreinte SHA-256."""
+        jeton = secrets.token_urlsafe(32)
+        maintenant = datetime.now(timezone.utc)
+        with self.reserve.connexion() as cx, cx:
+            cx.execute("DELETE FROM session WHERE expire_le <= ?", (maintenant.isoformat(timespec="seconds"),))
+            cx.execute("INSERT INTO session(jeton_sha256, user_id, cree_le, expire_le) VALUES (?, ?, ?, ?)",
+                       (_empreinte(jeton), user_id, maintenant.isoformat(timespec="seconds"),
+                        (maintenant + duree).isoformat(timespec="seconds")))
+        return jeton
+
+    def utilisateur_de_session(self, jeton: Optional[str]) -> Optional[int]:
+        if not jeton or len(jeton) > 200:
+            return None
+        with self.reserve.connexion() as cx:
+            r = cx.execute("SELECT user_id FROM session WHERE jeton_sha256 = ? AND expire_le > ?",
+                           (_empreinte(jeton), _maintenant())).fetchone()
+        return r["user_id"] if r else None
+
+    def fermer_session(self, jeton: Optional[str]) -> None:
+        if not jeton:
+            return
+        with self.reserve.connexion() as cx, cx:
+            cx.execute("DELETE FROM session WHERE jeton_sha256 = ?", (_empreinte(jeton),))

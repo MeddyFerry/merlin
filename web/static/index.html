@@ -31,6 +31,7 @@
 
   <!-- 1 POIDS -->
   <section class="screen" data-id="poids" aria-labelledby="t-poids">
+    <button class="retour" data-retour>‹ Retour</button>
     <div class="progres" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i><i></i></div>
     <h1 class="titre" id="t-poids" tabindex="-1">Tu pèses combien&nbsp;?</h1>
     <div class="saisie-grande"><input id="poids" class="num" type="text" inputmode="decimal" autocomplete="off" aria-label="Poids en kilos"><span>kg</span></div>
@@ -41,6 +42,7 @@
 
   <!-- 2 TAILLE, ÂGE, SEXE -->
   <section class="screen" data-id="taille" aria-labelledby="t-taille">
+    <button class="retour" data-retour>‹ Retour</button>
     <div class="progres" aria-hidden="true"><i></i><i class="on"></i><i></i><i></i><i></i></div>
     <h1 class="titre" id="t-taille" tabindex="-1">Et pour le reste&nbsp;?</h1>
     <div class="champs">
@@ -55,6 +57,7 @@
 
   <!-- 3 ACTIVITÉ (consigne de Meddy du 26/11) -->
   <section class="screen" data-id="activite" aria-labelledby="t-activite">
+    <button class="retour" data-retour>‹ Retour</button>
     <div class="progres" aria-hidden="true"><i></i><i></i><i class="on"></i><i></i><i></i></div>
     <h1 class="titre" id="t-activite" tabindex="-1">Ton activité&nbsp;?</h1>
     <div class="choix">
@@ -68,6 +71,7 @@
 
   <!-- 4 OBJECTIF -->
   <section class="screen" data-id="objectif" aria-labelledby="t-objectif">
+    <button class="retour" data-retour>‹ Retour</button>
     <div class="progres" aria-hidden="true"><i></i><i></i><i></i><i class="on"></i><i></i></div>
     <h1 class="titre" id="t-objectif" tabindex="-1">Ton objectif&nbsp;?</h1>
     <div class="choix">
@@ -80,6 +84,7 @@
 
   <!-- 5 POIDS VISÉ -->
   <section class="screen" data-id="cible" aria-labelledby="t-cible">
+    <button class="retour" data-retour>‹ Retour</button>
     <div class="progres" aria-hidden="true"><i></i><i></i><i></i><i></i><i class="on"></i></div>
     <div class="titre-info"><h1 class="titre" id="t-cible" tabindex="-1">Jusqu'à combien&nbsp;?</h1>
       <button class="info" data-info aria-haspopup="dialog" aria-label="Comment Merlin calcule">i</button></div>
@@ -92,6 +97,7 @@
 
   <!-- CALCUL MAGIQUE -->
   <section class="screen calcul" data-id="calcul" aria-labelledby="t-calcul">
+    <button class="retour" data-retour>‹ Retour</button>
     <div class="poussiere" data-poussiere="34"></div>
     <div class="centre-calcul">
       <p class="attente doux">Merlin fait ses calculs…</p>
@@ -135,7 +141,7 @@
 
   <!-- AJOUTER -->
   <section class="screen" data-id="ajout" aria-labelledby="t-ajout">
-    <button class="retour" data-go="jour">Fermer</button>
+    <button class="retour" data-retour>‹ Retour</button>
     <h1 class="titre" id="t-ajout" tabindex="-1">Qu'as-tu mangé&nbsp;?</h1>
     <div class="champ">
       <input id="recherche" type="search" placeholder="saumon…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Chercher un aliment">
@@ -181,6 +187,7 @@
 
   <!-- C'EST NOTÉ -->
   <section class="screen centre-texte" data-id="ajoute" aria-labelledby="t-ajoute">
+    <button class="retour" data-retour>‹ Retour</button>
     <h1 class="titre haut" id="t-ajoute" tabindex="-1">C'est noté.</h1>
     <p class="doux" id="ajoute-texte">&nbsp;</p>
     <div class="bas"><button class="bouton plein" id="apres-ajout">Retour</button><button class="bouton lien" id="annuler-ajout">Annuler</button></div>
@@ -188,7 +195,7 @@
 
   <!-- DÉTAIL D'UN REPAS -->
   <section class="screen" data-id="repas" aria-labelledby="t-repas">
-    <button class="retour" data-go="jour">‹ Retour</button>
+    <button class="retour" data-retour>‹ Retour</button>
     <h1 class="titre titre-moyen" id="t-repas" tabindex="-1">&nbsp;</h1>
     <div id="repas-lignes" class="liste-repas"></div>
     <p class="erreur" data-erreur="repas" role="alert"></p>
@@ -212,14 +219,85 @@
   <section class="screen" data-id="moi" aria-labelledby="t-moi">
     <h1 class="titre titre-moyen" id="t-moi" tabindex="-1">Moi</h1>
     <div class="moi-liste">
+      <button class="ligne" data-go="infos"><span>Mes infos</span><span class="gris num" id="moi-poids">—</span></button>
       <button class="ligne" data-go="calculdetail"><span>Objectif</span><span class="gris num" id="moi-objectif">—</span></button>
       <button class="ligne" id="refaire"><span>Refaire le réglage</span><span class="gris">›</span></button>
-      <a class="ligne" href="/api/export" download><span>Exporter mes données</span><span class="gris">›</span></a>
+      <button class="ligne" data-go="export"><span>Exporter (Excel, CSV)</span><span class="gris">›</span></button>
       <button class="ligne" data-info aria-haspopup="dialog"><span>Comment Merlin calcule</span><span class="gris">›</span></button>
+      <div class="ligne" id="moi-compte" hidden><span class="nom">Compte Google<small id="moi-email"></small></span>
+        <button class="pastille" id="deconnexion">Se déconnecter</button></div>
     </div>
+    <p class="erreur" data-erreur="moi" role="alert"></p>
     <p class="doux petit">Aliments : Anses Ciqual 2025 (Etalab 2.0), USDA FoodData Central (CC0), Open Food Facts (ODbL).</p>
     <div class="bas">
       <nav class="onglets" aria-label="Onglets"><button data-onglet="jour">Jour</button><button data-onglet="semaine">Semaine</button><button class="on" data-onglet="moi">Moi</button></nav>
+    </div>
+  </section>
+
+  <!-- MES INFOS : tout se modifie à tout moment, chaque changement est écrit côté serveur -->
+  <section class="screen" data-id="infos" aria-labelledby="t-infos">
+    <button class="retour" data-retour>‹ Retour</button>
+    <h1 class="titre titre-moyen" id="t-infos" tabindex="-1">Mes infos</h1>
+    <div class="champs infos">
+      <div class="ligne"><label for="infos-poids">Poids</label><input id="infos-poids" class="num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"><span class="gris">kg</span></div>
+      <div class="ligne"><label for="infos-taille">Taille</label><input id="infos-taille" class="num" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done"><span class="gris">cm</span></div>
+      <div class="ligne"><label for="infos-age">Âge</label><input id="infos-age" class="num" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done"><span class="gris">ans</span></div>
+      <div class="ligne"><span id="l-infos-sexe">Sexe</span><span class="bascule2" role="group" aria-labelledby="l-infos-sexe">
+        <button type="button" data-infos-sexe="homme" aria-pressed="false">Homme</button><button type="button" data-infos-sexe="femme" aria-pressed="false">Femme</button></span></div>
+      <div class="ligne"><label for="infos-activite">Activité</label><select id="infos-activite">
+        <option value="sedentaire">Sédentaire</option><option value="leger">Légèrement actif</option><option value="modere">Modérément actif</option>
+        <option value="tres">Très actif</option><option value="extreme">Extrêmement actif</option></select></div>
+      <div class="ligne"><label for="infos-objectif">Objectif</label><select id="infos-objectif">
+        <option value="perdre">Perdre du poids</option><option value="garder">Garder mon poids</option><option value="muscle">Prendre du muscle</option></select></div>
+      <div class="ligne" id="ligne-vise"><label for="infos-vise">Poids visé</label><input id="infos-vise" class="num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"><span class="gris">kg</span></div>
+    </div>
+    <button class="ligne cible-infos" data-go="calculdetail"><span>Ta cible</span><span class="num"><b id="infos-cible">—</b> kcal par jour ›</span></button>
+    <p class="petit doux" id="infos-etat" aria-live="polite"></p>
+    <p class="erreur" data-erreur="infos" role="alert"></p>
+    <h2 class="sous-titre">Pesées</h2>
+    <p class="petit doux">Chaque nouveau poids est gardé avec sa date.</p>
+    <ol class="pesees" id="pesees"></ol>
+  </section>
+
+  <!-- EXPORTER : filtres, CSV pour Excel ou classeur Excel, feuille de partage sur iPhone -->
+  <section class="screen" data-id="export" aria-labelledby="t-export">
+    <button class="retour" data-retour>‹ Retour</button>
+    <h1 class="titre titre-moyen" id="t-export" tabindex="-1">Exporter</h1>
+    <h2 class="sous-titre" id="l-periode">Période</h2>
+    <div class="pastilles" role="group" aria-labelledby="l-periode">
+      <button class="pastille" data-periode="7" aria-pressed="false">7 j</button><button class="pastille" data-periode="30" aria-pressed="true">30 j</button><button class="pastille" data-periode="tout" aria-pressed="false">Tout</button>
+    </div>
+    <div class="dates"><label>Du <input type="date" id="export-du"></label><label>au <input type="date" id="export-au"></label></div>
+    <h2 class="sous-titre" id="l-export-repas">Repas</h2>
+    <div class="pastilles" role="group" aria-labelledby="l-export-repas">
+      <button class="pastille" data-export-repas="matin" aria-pressed="true">Matin</button><button class="pastille" data-export-repas="midi" aria-pressed="true">Midi</button><button class="pastille" data-export-repas="soir" aria-pressed="true">Soir</button><button class="pastille" data-export-repas="collation" aria-pressed="true">Collation</button>
+    </div>
+    <h2 class="sous-titre" id="l-export-source">Source</h2>
+    <div class="pastilles" role="group" aria-labelledby="l-export-source">
+      <button class="pastille" data-export-source="ciqual" aria-pressed="true">Ciqual</button><button class="pastille" data-export-source="usda" aria-pressed="true">USDA</button><button class="pastille" data-export-source="off" aria-pressed="true">OFF</button>
+    </div>
+    <h2 class="sous-titre"><label for="export-texte">Aliment</label></h2>
+    <input class="champ-simple" id="export-texte" type="search" placeholder="nom contient… (saumon)" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="80">
+    <label class="case"><input type="checkbox" id="export-totaux"> Totaux par jour</label>
+    <h2 class="sous-titre" id="l-format">Format</h2>
+    <div class="pastilles" role="group" aria-labelledby="l-format">
+      <button class="pastille" data-format="xlsx" aria-pressed="true">Excel</button><button class="pastille" data-format="csv" aria-pressed="false">CSV</button>
+    </div>
+    <p class="doux petit" id="export-apercu" aria-live="polite">&nbsp;</p>
+    <p class="erreur" data-erreur="export" role="alert"></p>
+    <div class="bas"><button class="bouton magie" id="exporter">Exporter</button><button class="bouton lien" id="partager" hidden>Partager le fichier</button></div>
+  </section>
+
+  <!-- CONNEXION (compte Google) : bouton officiel de Google Identity Services -->
+  <section class="screen ouverture" data-id="connexion" aria-labelledby="t-connexion">
+    <div class="poussiere" data-poussiere="26"></div>
+    <div class="medaillon"><img src="/logo.svg" width="190" height="206" alt="Merlin : sorcier musclé, l'air fatigué, haltère à la main"></div>
+    <h1 class="nom" id="t-connexion" tabindex="-1">Merlin</h1>
+    <p class="phrase">Un compteur de calories,<br>seulement, simplement.</p>
+    <div class="bas">
+      <div class="bouton-google" id="bouton-google"></div>
+      <p class="erreur" data-erreur="connexion" role="alert"></p>
+      <p class="phrase petit">Ton compte Google sert seulement à te reconnaître : Merlin ne lit ni tes mails ni tes contacts.</p>
     </div>
   </section>
 

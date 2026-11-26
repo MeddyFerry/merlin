@@ -110,6 +110,44 @@ def valider_reglage(d: dict) -> Reglage:
     return Reglage(poids, taille, age, sexe, activite, objectif, vise, rythme)
 
 
+ETAPES_REGLAGE = ("poids", "taille", "activite", "objectif", "cible")
+_BROUILLON_NOMBRES = {"poids_kg": BORNES["poids_kg"], "taille_cm": BORNES["taille_cm"], "age": BORNES["age"],
+                      "poids_vise_kg": BORNES["poids_kg"]}
+_BROUILLON_CHOIX = {"sexe": SEXES, "activite": tuple(COEFFICIENTS), "objectif": OBJECTIFS}
+
+
+def valider_brouillon(d: dict) -> tuple[dict, Optional[str]]:
+    """Réglage en cours (réponses partielles) : chaque valeur présente est contrôlée, les clés
+    inconnues sont ignorées. Rend (réglage partiel, étape atteinte)."""
+    if not isinstance(d, dict) or not isinstance(d.get("reglage"), dict):
+        raise ReglageInvalide("brouillon : objet « reglage » attendu")
+    etape = d.get("etape")
+    if etape is not None and etape not in ETAPES_REGLAGE:
+        raise ReglageInvalide("etape : " + ", ".join(ETAPES_REGLAGE))
+    src, out = d["reglage"], {}
+    for cle in _BROUILLON_NOMBRES:
+        if src.get(cle) is not None:
+            out[cle] = _nombre(src, cle) if cle in BORNES else _nombre_borne(src, cle, *_BROUILLON_NOMBRES[cle])
+    for cle, permis in _BROUILLON_CHOIX.items():
+        v = src.get(cle)
+        if v is not None:
+            if v not in permis:
+                raise ReglageInvalide(f"{cle} : " + ", ".join(permis))
+            out[cle] = v
+    return out, etape
+
+
+def _nombre_borne(d: dict, cle: str, lo: float, hi: float) -> float:
+    v = _nombre(d, cle)
+    if not lo <= v <= hi:
+        raise ReglageInvalide(f"{cle} : entre {lo:g} et {hi:g}")
+    return v
+
+
+def valider_poids(v) -> float:
+    return _nombre_borne({"poids_kg": v}, "poids_kg", *BORNES["poids_kg"])
+
+
 def metabolisme_base(poids_kg: float, taille_cm: float, age: float, sexe: str) -> float:
     """Mifflin-St Jeor : énergie dépensée au repos, en kcal par jour."""
     return 10 * poids_kg + 6.25 * taille_cm - 5 * age + (5 if sexe == "homme" else -161)

@@ -11,6 +11,7 @@ import io
 import re
 import tempfile
 import threading
+import time
 import unittest
 import urllib.parse
 import zipfile
@@ -33,6 +34,18 @@ TELEPHONE = dict(viewport={"width": 390, "height": 844}, device_scale_factor=3, 
                  locale="fr-FR", timezone_id="Europe/Paris")
 ONGLETS_ET_RACINES = {"ouverture", "connexion", "jour", "semaine", "moi", "horsligne"}
 SANS_NAVIGATEUR = "Playwright absent : lancer avec /opt/data/venvs/scrapling/bin/python"
+
+
+def attendre(page, expression: str, delai_s: float = 10.0):
+    """Attend qu'une expression JS soit vraie. Pas de page.wait_for_function : son sondage
+    réévalue l'expression par eval() dans la page, que la CSP de Merlin (sans 'unsafe-eval')
+    refuse ; page.evaluate passe par le protocole du navigateur, hors CSP."""
+    fin = time.monotonic() + delai_s
+    while time.monotonic() < fin:
+        if page.evaluate(expression):
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(f"toujours faux après {delai_s} s : {expression}")
 
 
 class Navigateur(unittest.TestCase):
@@ -307,7 +320,7 @@ class RetourEtDonnees(Navigateur):
         s.get_by_role("button", name="Tout").tap()
         s.get_by_role("button", name="Excel").tap()
         s.get_by_role("button", name="Exporter", exact=True).tap()
-        page.wait_for_function("window.__partage !== undefined")
+        attendre(page, "window.__partage !== undefined")
         p = page.evaluate("window.__partage")
         self.assertTrue(p["nom"].endswith(".xlsx"))
         self.assertEqual(p["type"], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -414,7 +427,7 @@ class ConnexionGoogle(Navigateur):
         expect(s).to_contain_text("meddy@example.com")
         s.get_by_role("button", name="Se déconnecter").tap()
         self.ecran(page, "connexion")
-        page.wait_for_function("window.__sortie === true")  # Google : plus de sélection automatique
+        attendre(page, "window.__sortie === true")  # Google : plus de sélection automatique
         page.reload()
         self.ecran(page, "connexion")
         self.assertEqual(erreurs, [])

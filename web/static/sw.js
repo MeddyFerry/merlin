@@ -1,7 +1,7 @@
 /* Service worker de Merlin : garde la coquille de l'appli pour l'écran hors ligne.
    Les données (/api/) ne sont jamais mises en cache : toujours le réseau. */
 "use strict";
-const VERSION = "merlin-coquille-v1";
+const VERSION = "merlin-coquille-v2";
 const COQUILLE = [
   "/",
   "/app.css",
