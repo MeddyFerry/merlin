@@ -15,6 +15,7 @@ from datetime import datetime, time as heure, timedelta
 from unittest import mock
 
 from .test_parcours_relecture import PARIS_TZ, aujourdhui, profil
+from .test_parcours_suite_v2 import SONDE, nouvelle_page
 from .test_parcours_v2 import FAUX_GIS, SANS_NAVIGATEUR, Navigateur, attendre, sync_playwright
 
 try:
@@ -240,10 +241,14 @@ class ConnexionGoogleV2(Navigateur):
         with self.db.reserve.connexion() as cx, cx:
             cx.execute("DELETE FROM session")
         page.locator(".screen.on").get_by_role("button", name="Semaine").tap()
+        # depuis la suite R1, l'écran de connexion décide à son entrée : il peut apparaître un instant sur
+        # l'ancienne page, juste avant le rechargement (attente tolérante à la navigation)
+        self.assertTrue(nouvelle_page(page, 10.0), "pas de rechargement")
         self.ecran(page, "connexion")
-        attendre(page, "window.__ancienne === undefined")
         self.assertIn("unsafe-inline", documents[-1])
-        self.assertEqual([e for e in erreurs if "401" not in e], [])
+        # tolérés : les 401 de la session perdue, et la sonde de l'écran de connexion (attribut style refusé
+        # par la CSP stricte de l'ancienne page, qui déclenche le rechargement)
+        self.assertEqual([e for e in erreurs if "401" not in e and SONDE not in e], [])
         ctx.close()
 
 
