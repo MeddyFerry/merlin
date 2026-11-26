@@ -1,0 +1,166 @@
+/* Merlin — web app. Palette, police et composants repris de design/Merlin_Maquette_v3.html. */
+@font-face{font-family:"Kosko";font-weight:700;font-style:normal;src:url(/fonts/Kosko-Bold.woff2) format("woff2");font-display:swap}
+:root{
+  /* palette 4 (sable) = surfaces · palette 1 (océan) = encre · palette 3 (lavande) = magie · palette 2 (vert) = réussite */
+  --sable:#f5ebe0; --sable-2:#edede9; --sable-3:#e3d5ca; --sable-4:#d5bdaf;
+  --encre:#03045e; --encre-2:#023e8a; --gris:#6f6258;
+  --magie:#7161ef; --magie-txt:#5a4bd6; --lavande:#dec0f1; --lavande-2:#efd9ce;
+  --vert:#38b000; --vert-txt:#006400; --ciel:#caf0f8; --alerte:#9b2c2c;
+  --titre:"Kosko","Avenir Next",sans-serif;
+  --texte:"Avenir Next","Nunito","Segoe UI",system-ui,sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{min-height:100%;background:var(--sable)}
+body{font-family:var(--texte);color:var(--encre);-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--magie);outline-offset:3px;border-radius:12px}
+[hidden]{display:none!important}
+.num{font-variant-numeric:tabular-nums}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ---- écrans ---- */
+#app{max-width:480px;margin:0 auto;position:relative;min-height:100vh;min-height:100dvh}
+.screen{display:none;flex-direction:column;min-height:100vh;min-height:100dvh;position:relative;
+  padding:calc(18px + env(safe-area-inset-top)) 28px calc(26px + env(safe-area-inset-bottom))}
+.screen.on{display:flex;animation:apparait .35s ease-out}
+@keyframes apparait{from{opacity:0;filter:blur(3px)}to{opacity:1;filter:none}}
+
+/* ---- composants (maquette) ---- */
+.titre{font-family:var(--titre);font-size:34px;line-height:1.08;font-weight:700}
+[tabindex="-1"]:focus{outline:none}
+.doux{color:var(--gris);font-size:15px;line-height:1.45;margin-top:10px}
+.bouton{height:56px;border-radius:28px;width:100%;font-weight:600;font-size:16px;display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none}
+.bouton.plein{background:var(--encre);color:var(--sable)}
+.bouton.magie{background:var(--magie);color:#fff}
+.bouton.clair{background:var(--sable);color:var(--encre)}
+.bouton.lien{height:44px;color:var(--gris);font-weight:500;font-size:14px}
+.bouton:disabled{opacity:.5;cursor:default}
+.bas{margin-top:auto;display:flex;flex-direction:column;gap:6px;padding-top:18px}
+.grand{font-family:var(--titre);font-size:88px;line-height:1;text-align:center;letter-spacing:-1px;font-weight:700}
+.grand small{font-size:26px;letter-spacing:0}
+.unite{text-align:center;color:var(--gris);margin-top:6px}
+.unite b{color:var(--encre)}
+.choix{display:flex;flex-direction:column;gap:10px;margin-top:26px}
+.choix button{min-height:60px;border-radius:18px;background:var(--sable-2);font-size:17px;text-align:left;padding:10px 20px;border:2px solid transparent}
+.choix button small{display:block;color:var(--gris);font-size:13px;margin-top:2px}
+.choix button.on{border-color:var(--encre);background:#fff}
+.progres{display:flex;gap:6px;margin-bottom:34px}
+.progres i{width:6px;height:6px;border-radius:3px;background:var(--sable-4)}
+.progres i.on{background:var(--encre);width:18px}
+.ligne{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:15px 0;border-bottom:1px solid var(--sable-3);font-size:16px;width:100%;text-align:left}
+.ligne:last-child{border-bottom:0}
+.ligne .nom{flex:1;min-width:0}
+.ligne .nom small{display:block;color:var(--gris);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gris{color:var(--gris)}
+.retour{color:var(--gris);text-align:left;font-size:15px;align-self:flex-start;padding:6px 0}
+.erreur{color:var(--alerte);font-size:14px;margin-top:10px;min-height:1.2em}
+
+/* réglage : grand chiffre modifiable + curseur */
+.saisie-grande{display:flex;justify-content:center;align-items:baseline;margin-top:60px}
+.saisie-grande input{font-family:var(--titre);font-weight:700;font-size:84px;line-height:1;width:4.2ch;min-width:0;text-align:right;border:0;background:transparent;letter-spacing:-1px;-moz-appearance:textfield;appearance:textfield}
+.saisie-grande input::-webkit-outer-spin-button,.saisie-grande input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.saisie-grande span{font-family:var(--titre);font-size:26px;margin-left:6px}
+.curseur{width:100%;margin:28px 0 8px;accent-color:var(--magie);height:32px}
+.detail{font-size:13px;color:var(--gris);text-align:center}
+.champs .ligne input{width:90px;text-align:right;border:0;background:transparent;font-weight:700;font-size:17px}
+.champs .ligne label{flex:1}
+.bascule2{display:flex;gap:6px}
+.bascule2 button{padding:8px 14px;border-radius:18px;background:var(--sable-2);font-size:15px;border:2px solid transparent}
+.bascule2 button[aria-pressed="true"]{border-color:var(--encre);background:#fff;font-weight:600}
+
+/* aujourd'hui */
+.date{font-size:14px;text-align:center;color:var(--gris)}
+.anneau{position:relative;width:250px;height:250px;margin:18px auto 6px}
+.anneau svg{transform:rotate(-90deg)}
+.anneau .fond{stroke:var(--sable-3)}
+.anneau .arc{stroke:var(--encre);transition:stroke-dashoffset 1.2s ease}
+.anneau.trop .arc{stroke:var(--magie)}
+.anneau .centre{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.anneau .centre b{font-family:var(--titre);font-size:68px;font-weight:700;line-height:1}
+.macros{display:flex;justify-content:center;gap:22px;font-size:13px;color:var(--gris)}
+.macros b{color:var(--encre)}
+.repas{margin-top:18px}
+.plus{width:68px;height:68px;border-radius:34px;background:var(--magie);color:#fff;font-size:34px;line-height:68px;text-align:center;margin:0 auto;box-shadow:0 10px 24px -10px var(--magie)}
+.onglets{display:flex;justify-content:space-around;align-items:center;margin-top:16px;color:var(--gris);font-size:13px}
+.onglets button{padding:8px 12px}
+.onglets .on{color:var(--encre);font-weight:600}
+.autre-jour{font-size:13px;color:var(--magie-txt);text-align:center;margin-top:4px}
+
+/* ajouter */
+.champ{display:flex;align-items:center;gap:10px;height:62px;border-radius:31px;background:#fff;padding:0 10px 0 22px;font-size:17px;box-shadow:0 6px 20px -12px rgba(3,4,94,.35)}
+.champ input{flex:1;min-width:0;border:0;background:transparent;font-size:17px;height:100%}
+.champ input:focus-visible{outline:none}
+.champ:focus-within{outline:3px solid var(--magie);outline-offset:3px}
+.rond{width:44px;height:44px;border-radius:22px;background:var(--sable-2);display:flex;align-items:center;justify-content:center;flex:none}
+.ico{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.resultats{margin-top:18px;overflow:auto}
+.pastille{display:inline-block;padding:9px 15px;border-radius:20px;background:var(--sable-2);font-size:14px;margin:0 6px 8px 0;color:var(--encre)}
+.pastille[aria-pressed="true"]{background:var(--encre);color:var(--sable)}
+.recents{margin-top:auto;padding-top:18px}
+.recents h2{font-size:12.5px;font-weight:400;color:var(--gris);margin-bottom:8px}
+.source{font-size:13px;color:var(--gris);text-align:center}
+.repas-choix{display:flex;justify-content:center;flex-wrap:wrap;margin-top:22px}
+
+/* scan */
+.camera{position:relative;margin-top:22px;border-radius:26px;overflow:hidden;background:#0b0c2a;aspect-ratio:3/4}
+.camera video{width:100%;height:100%;object-fit:cover;display:block}
+.camera:after{content:"";position:absolute;left:12%;right:12%;top:50%;height:3px;background:var(--magie);border-radius:2px;box-shadow:0 0 12px var(--magie)}
+
+/* semaine */
+.barres{width:100%;height:150px;margin:20px 0}
+.barres .b{fill:var(--encre)}
+.barres .b.vide{fill:var(--sable-3)}
+.barres .cible{stroke:var(--magie);stroke-width:2;stroke-dasharray:5 5}
+
+/* infobulle « Comment Merlin calcule » (fenêtre du bas, fermée par défaut) */
+.info{width:30px;height:30px;border-radius:15px;border:1.5px solid var(--sable-4);color:var(--gris);font:600 15px/1 Georgia,serif;font-style:italic;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.titre-info{display:flex;align-items:center;justify-content:space-between;gap:10px}
+dialog.feuille{position:fixed;inset:auto 0 0 0;margin:0 auto;max-width:480px;width:100%;max-height:85vh;border:0;border-radius:26px 26px 0 0;background:#fff;color:var(--encre);padding:16px 26px calc(30px + env(safe-area-inset-bottom));overflow:auto}
+dialog.feuille::backdrop{background:rgba(3,4,94,.28)}
+dialog.feuille .poignee{width:40px;height:5px;border-radius:3px;background:var(--sable-3);margin:0 auto 18px}
+dialog.feuille h2{font-family:var(--titre);font-size:24px;margin-bottom:10px}
+dialog.feuille ol{padding-left:20px;font-size:15px;line-height:1.5}
+dialog.feuille li{margin:6px 0}
+dialog.feuille h3{font-size:12.5px;letter-spacing:1px;text-transform:uppercase;color:var(--gris);margin:18px 0 6px}
+dialog.feuille .sources{font-size:13px;line-height:1.45;padding-left:0;list-style:none}
+dialog.feuille .sources li{margin:7px 0}
+dialog.feuille a{color:var(--magie-txt)}
+
+/* ---- magie ---- */
+.poussiere{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.poussiere i{position:absolute;width:4px;height:4px;border-radius:2px;background:var(--magie);opacity:0;animation:scintille 2.6s infinite}
+@keyframes scintille{0%{opacity:0;transform:translateY(8px) scale(.4)}40%{opacity:.9}100%{opacity:0;transform:translateY(-26px) scale(1)}}
+.etincelle{position:fixed;width:7px;height:7px;border-radius:50%;pointer-events:none;z-index:50;animation:eclat .9s ease-out forwards}
+@keyframes eclat{to{transform:translate(var(--dx),var(--dy)) scale(.2);opacity:0}}
+.calcul .grand,.calcul .unite{animation:revele 1.4s ease-out both .9s}
+.calcul .attente{animation:efface .4s ease-in both .8s}
+@keyframes revele{from{opacity:0;filter:blur(12px);transform:scale(.9)}to{opacity:1;filter:none;transform:none}}
+@keyframes efface{to{opacity:0;height:0}}
+
+/* écran d'ouverture : logo intact dans son médaillon */
+.ouverture{background:var(--encre);color:var(--sable);text-align:center;padding-top:calc(90px + env(safe-area-inset-top))}
+.medaillon{width:236px;height:236px;border-radius:118px;background:#f4f1ea;margin:0 auto 30px;display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
+.medaillon img{width:190px;height:206px;display:block}
+.ouverture .nom{font-family:var(--titre);font-size:64px;font-weight:700}
+.ouverture .phrase{font-size:17px;margin-top:10px;line-height:1.45;color:var(--ciel)}
+
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.calcul .attente{display:none}}
+
+/* ---- variantes de mise en page (pas d'attribut style : CSP stricte) ---- */
+.titre-moyen{font-size:28px}
+.petit{font-size:13px}
+.centre-texte{text-align:center}
+.haut{margin-top:150px}
+.grand-moyen{font-size:64px}
+.nom-portion{margin-top:30px;text-align:center;font-size:18px;font-weight:600}
+.centre-calcul{margin-top:130px;text-align:center}
+.calcul{text-align:center}
+.moi-liste{margin-top:20px}
+.moi-liste a.ligne{color:inherit;text-decoration:none}
+.detail-calcul{margin-top:20px}
+.liste-repas{margin-top:20px}
+.retirer{color:var(--alerte);font-size:13px;padding:6px 10px;border-radius:14px;background:var(--sable-2)}
+.champ-code{margin-top:18px}
+.semaine-ligne .barre{display:block;height:4px;border-radius:2px;background:var(--encre);margin-top:6px}

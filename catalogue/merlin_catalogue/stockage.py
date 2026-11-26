@@ -43,10 +43,28 @@ def normaliser(texte: str) -> str:
     return "".join(c for c in t if not unicodedata.combining(c)).lower()
 
 
-def ouvrir(chemin: Path | str) -> sqlite3.Connection:
-    cx = sqlite3.connect(str(chemin))
+DELAI_S = 30.0
+
+
+def ouvrir(chemin: Path | str, *, delai_s: float = DELAI_S) -> sqlite3.Connection:
+    """Connexion de chargement. Mode WAL : les lecteurs ne sont jamais bloqués par un
+    chargement en cours ; ``delai_s`` : attente maximale d'un verrou avant erreur."""
+    cx = sqlite3.connect(str(chemin), timeout=delai_s)
     cx.row_factory = sqlite3.Row
+    cx.execute("PRAGMA journal_mode=WAL")  # persistant ; sans effet sur une base en mémoire
     cx.executescript(SCHEMA)
+    return cx
+
+
+def ouvrir_lecture(chemin: Path | str, *, delai_s: float = DELAI_S,
+                   check_same_thread: bool = True) -> sqlite3.Connection:
+    """Connexion de lecture seule (serveurs) : passe la base en WAL si besoin, puis
+    refuse toute écriture (``query_only``)."""
+    cx = sqlite3.connect(str(chemin), timeout=delai_s, check_same_thread=check_same_thread)
+    cx.row_factory = sqlite3.Row
+    if cx.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+        cx.execute("PRAGMA journal_mode=WAL")
+    cx.execute("PRAGMA query_only=ON")
     return cx
 
 

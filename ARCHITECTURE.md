@@ -48,7 +48,7 @@ cible (version 1, 26/11/2026). Toute évolution passe par une note de décision.
 | Serveur MCP | SDK MCP officiel, transport HTTP streamable, OAuth 2.1 + PKCE | format des connecteurs Claude et ChatGPT ; Jarvis s'y branche aussi |
 | Authentification | Sign in with Apple, Google (OIDC) → jetons Merlin (accès court, rafraîchissement) | Apple impose son bouton dès qu'il y a Google |
 | Reconnaissance | appel serveur à un modèle de vision, sortie JSON validée par schéma | le modèle reconnaît, le catalogue chiffre |
-| Calcul | module pur, sans E/S : Mifflin-St Jeor / Katch-McArdle, dépense adaptative sur la tendance du poids | testable à 100 % |
+| Calcul | module pur, sans E/S : Mifflin-St Jeor × coefficient d'activité, consigne de Meddy du 26/11 ; dépense adaptative abandonnée sauf demande | testable à 100 % |
 
 ## Données
 
@@ -71,6 +71,36 @@ cible (version 1, 26/11/2026). Toute évolution passe par une note de décision.
 | USDA FoodData Central | ~8 200 génériques + ~450 000 produits de marque | CC0 1.0 | aucune (citation conseillée) |
 | Open Food Facts | plusieurs millions de produits | ODbL 1.0 / DbCL 1.0 | citer OFF ; une base dérivée **diffusée** reste sous ODbL |
 
+## Web app (lot web, 26/11/2026)
+
+Livrable iPhone immédiat, avant l'appli native. Écart assumé à la cible ci-dessus, à
+résorber au lot 3 : Python standard (pas de FastAPI), SQLite (pas de PostgreSQL), pas de compte.
+
+```
+ iPhone (Safari, écran d'accueil)
+   │ https://merlin-vps.tailcb3ca1.ts.net  (Tailscale, réseau privé seulement)
+   ▼
+ tailscale serve ──► http://127.0.0.1:8740  merlin_web (ThreadingHTTPServer)
+                         │  calcul.py      cible du jour (module pur)
+                         │  recherche.py   catalogue.db en lecture seule (WAL, query_only)
+                         │  donnees.py     merlin.db : profil, journal (WAL, user_id)
+                         └  static/        écrans, police, manifest, service worker
+```
+
+- **Calcul** : MB Mifflin-St Jeor × coefficient d'activité (1,2 à 1,9, convention d'usage
+  courant) ; déficit borné à 1 % du poids par semaine (7 700 kcal/kg) ; arrondi à l'affichage seulement.
+- **Recherche** : génériques (Ciqual, USDA Foundation, SR Legacy) en mémoire ; produits de marque par
+  FTS5 (400 candidats les plus pertinents, budget 3 s), reclassés : OFF vendus en France, USDA
+  Branded, autres OFF. La requête du lot 1 (jointure et tri sur toutes les correspondances) prenait
+  4 à 7 s sur 4,8 M d'aliments ; celle-ci 0,2 à 0,4 s.
+- **Journal** : une ligne copie nom, source, licence, version et valeurs pour 100 g au moment de l'ajout.
+- **Accès** : écoute sur la boucle locale ; hôtes autorisés (contre le rebinding DNS), Origin vérifié
+  et JSON obligatoire en écriture ; CSP sans script ni style en ligne. Pas de compte : la protection
+  est le réseau privé Tailscale.
+- **Logo** : servi tel quel depuis `design/Merlin_Logo.svg` (aucune copie) ; icônes PNG rendues du
+  fichier par Chromium (`web/outils/icones.py`).
+- **Hors ligne** : le service worker garde la coquille ; les données ne sont jamais en cache.
+
 ## Sécurité
 
 - Données de santé : chiffrement au repos et en transit, journal d'accès,
@@ -84,9 +114,10 @@ cible (version 1, 26/11/2026). Toute évolution passe par une note de décision.
 | Lot | Contenu | État |
 |---|---|---|
 | 1 | Catalogue : connecteurs Ciqual, USDA, OFF, contrôles, base locale, recherche | en cours |
-| 2 | Moteur de calcul (cibles, dépense adaptative) | à faire |
+| 2 | Moteur de calcul : Mifflin-St Jeor × coefficient d'activité, consigne de Meddy du 26/11 ; dépense adaptative abandonnée sauf demande | première version dans le lot web (`web/merlin_web/calcul.py`) |
 | 3 | API + PostgreSQL + authentification | à faire |
 | 4 | Serveur MCP + OAuth 2.1 | à faire |
+| web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11, en relecture |
 | 5 | Appli iPhone (maquette v3) | à faire, sur le Mac (Xcode) |
 | 6 | HealthKit, Apple Watch | à faire, sur le Mac |
 | 7 | Photo et voix | à faire |
