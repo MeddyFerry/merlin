@@ -106,6 +106,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
         self._entetes_communs(api)
         for k, v in extra:
             self.send_header(k, v)
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(corps)
@@ -154,9 +156,11 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if not self._hote_autorise():
             sys.stderr.write(f"hôte refusé : {(self.headers.get('Host') or '')[:80]!r} "
                              "(ajouter --hote-public si c'est le nom servi par Tailscale)\n")
+            self.close_connection = True  # corps éventuel non lu : on ne relit pas la connexion
             self._json(421, {"erreur": "hôte non autorisé"})
             return
         if self.command not in ("GET", "HEAD") and not self._origine_autorisee():
+            self.close_connection = True
             self._json(403, {"erreur": "origine non autorisée"})
             return
         url = urlsplit(self.path)
