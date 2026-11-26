@@ -38,7 +38,7 @@ class Verification(unittest.TestCase):
     def setUpClass(cls):
         from merlin_web.comptes import VerificateurGoogle
         cls.em = EmetteurFactice()
-        cls.v = VerificateurGoogle(CLIENT_ID, certs_url=cls.em.url)
+        cls.v = VerificateurGoogle(CLIENT_ID, certs_url=cls.em.url, proprietaire="meddy@example.com")
 
     @classmethod
     def tearDownClass(cls):
@@ -104,7 +104,7 @@ class Verification(unittest.TestCase):
 
     def test_liste_d_adresses(self):
         from merlin_web.comptes import VerificateurGoogle
-        v = VerificateurGoogle(CLIENT_ID, certs_url=self.em.url, emails=["Meddy@Example.com"])
+        v = VerificateurGoogle(CLIENT_ID, certs_url=self.em.url, proprietaire="Meddy@Example.com")
         self.assertEqual(v.verifier(self.em.jeton())["email"], "meddy@example.com")
         from merlin_web.comptes import ConnexionRefusee
         with self.assertRaises(ConnexionRefusee) as e:
@@ -115,7 +115,7 @@ class Verification(unittest.TestCase):
         from merlin_web.comptes import VerificateurGoogle
         for mauvais in ("", "pas-un-id", "123-abc.apps.googleusercontent.com.mechant.example"):
             with self.subTest(id=mauvais), self.assertRaises(ValueError):
-                VerificateurGoogle(mauvais, certs_url=self.em.url)
+                VerificateurGoogle(mauvais, certs_url=self.em.url, proprietaire="meddy@example.com")
 
 
 @unittest.skipIf(EmetteurFactice is None, SANS_DEPENDANCES)
@@ -134,7 +134,9 @@ class Sessions(unittest.TestCase):
         self.db.ecrire_profil(1, r, calcul.calculer(r, date(2026, 11, 26)), jour=date(2026, 11, 26))
         self.db.ajouter(1, self.cat.aliment("ciqual:26037"), 150, "midi", date(2026, 11, 26))
         self.srv = serveur.creer_serveur("127.0.0.1", 0, self.cat, self.db, journal=False,
-                                         google=VerificateurGoogle(CLIENT_ID, certs_url=self.em.url))
+                                         google=VerificateurGoogle(CLIENT_ID, certs_url=self.em.url,
+                                                                   proprietaire="meddy@example.com",
+                                                                   emails=["autre@example.com"]))
         self.port = self.srv.server_address[1]
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
@@ -210,7 +212,7 @@ class Sessions(unittest.TestCase):
         s = json.loads(self.requete("GET", "/api/session", entetes=entetes)[2])
         self.assertEqual((s["connecte"], s["utilisateur"]["email"]), (True, "meddy@example.com"))
 
-    def test_premier_compte_reprend_l_utilisateur_1(self):
+    def test_proprietaire_reprend_l_utilisateur_1(self):
         moi = self.se_connecter()
         code, _, brut = self.requete("GET", "/api/profil", entetes=moi)
         self.assertEqual(code, 200)

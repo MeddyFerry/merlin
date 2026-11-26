@@ -42,7 +42,7 @@ class BibliothequeReelle(Navigateur):
         except ImportError as e:  # pragma: no cover
             raise unittest.SkipTest(f"dépendances absentes : {e}")
         cls.em = EmetteurFactice()
-        cls.google = VerificateurGoogle(CLIENT_ID, certs_url=cls.em.url)
+        cls.google = VerificateurGoogle(CLIENT_ID, certs_url=cls.em.url, proprietaire="meddy@example.com")
         super().setUpClass()
 
     @classmethod
@@ -78,7 +78,10 @@ class BibliothequeReelle(Navigateur):
         if g is not None:  # bouton de repli : le G de Google, pas une image de 334 px
             self.assertLessEqual(max(g), 32, f"image du G {g}")
         expect(page.locator('[data-erreur="connexion"]')).to_have_text(re.compile(r"^$"))
-        self.assertEqual([e for e in erreurs if "accounts.google.com" not in e and "403" not in e], [])
+        # Google refuse l'identifiant factice (attendu, voir l'en-tête) : seul ce message-là est toléré
+        factice = "[GSI_LOGGER]: The given client ID is not found."
+        self.assertEqual([e for e in erreurs if "accounts.google.com" not in e and "403" not in e
+                          and factice not in e], [])
         ctx.close()
 
 

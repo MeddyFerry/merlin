@@ -140,10 +140,13 @@ class Recherche(unittest.TestCase):
 
     def test_n1_eau_quand_la_france_suffit(self):
         # sur le catalogue réel, la requête « vendus en France » remplit la coupe : plus de seconde requête
+        # (3 produits retenus : lesquels, c'est bm25 qui le dit ; aucun n'est écarté pour ses 0 kcal)
         with mock.patch.object(recherche, "CANDIDATS_FRANCE", 3):
-            cles = [r["cle"] for r in self.marques(self.eau, "eau")]
-        for juste in ("off:1002", "off:1003", "off:1006"):
-            self.assertIn(juste, cles)
+            r = self.marques(self.eau, "eau")
+        cles = [x["cle"] for x in r]
+        self.assertIn("off:1002", cles)
+        self.assertNotIn("off:1001", cles)
+        self.assertTrue(any(x["energie_kcal"] == 0 and x["cle"] != "off:1005" for x in r), cles)
 
     def test_m5_regroupement_avant_la_coupe(self):
         with mock.patch.object(recherche, "CANDIDATS_FRANCE", 4):
@@ -417,7 +420,7 @@ class Export(unittest.TestCase):
 @unittest.skipIf(EmetteurFactice is None, SANS_DEPENDANCES)
 class CompteGoogle(unittest.TestCase):
     """N3, m1, m2 : serveur réel en mode Google, faux émetteur local (aucun appel à Google)."""
-    options: dict = {}
+    options: dict = {"proprietaire": PROPRIETAIRE}
 
     def setUp(self):
         from merlin_web.comptes import VerificateurGoogle

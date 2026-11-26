@@ -182,7 +182,7 @@ class ConnexionGoogleV2(Navigateur):
             raise unittest.SkipTest(f"dépendances absentes : {e}")
         cls.em = EmetteurFactice()
         cls.client_id = CLIENT_ID
-        cls.google = VerificateurGoogle(CLIENT_ID, certs_url=cls.em.url)
+        cls.google = VerificateurGoogle(CLIENT_ID, certs_url=cls.em.url, proprietaire="meddy@example.com")
         super().setUpClass()
 
     @classmethod
