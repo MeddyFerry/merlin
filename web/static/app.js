@@ -1095,6 +1095,8 @@
     const moy = notes.length ? notes.reduce((s, j) => s + j.mange_kcal, 0) / notes.length : null;
     $("#moyenne").textContent = "";
     $("#moyenne").append(moy == null ? "—" : ent(moy), el("small", { texte: " kcal" }));
+    // 5 chiffres : nombre plus petit, pour que le cercle tienne dans l'écran (relecture t_51495c29, N1)
+    $("#moyenne").classList.toggle("long", moy != null && Math.round(moy) >= 10000);
     $("#moyenne-texte").textContent = notes.length
       ? `par jour en moyenne, sur ${notes.length} jour${notes.length > 1 ? "s" : ""} noté${notes.length > 1 ? "s" : ""}${cible ? ` (cible ${ent(cible)})` : ""}`
       : "Rien de noté cette semaine.";

@@ -101,18 +101,23 @@ python3 -m merlin_web \
   violet pour l'action ; menthe, doré, corail, bleu clair pour le signal), contrastes WCAG recalculés par
   `tests/test_couleurs.py` et mesurés sur chaque texte affiché par `tests/test_parcours_v3.py` ; traits faits
   main (`static/traits/`), texture de papier (`static/papier.png`, `web/outils/papier.py`), une illustration
-  originale par question du réglage. Huit moments décidés par le serveur (`merlin_web/moments.py`) : cible
-  révélée, bien commencé, protéines, cible du jour (± 5 %), dépassement sans reproche, pesée et jalon,
-  série de jours, bilan du lundi ; < 2 s, toucher pour passer, coupés par « réduire les animations ».
+  originale par question du réglage. Le cercle autour de la cible du jour et de la moyenne de la semaine
+  reste dans l'écran : sous 380 px de large, le nombre rapetisse (à 375 px, 87 px au lieu de 88). Huit
+  moments décidés par le serveur (`merlin_web/moments.py`) : cible révélée, bien commencé, protéines,
+  cible du jour (± 5 %), dépassement sans reproche, pesée et jalon, série de jours, bilan du lundi ;
+  < 2 s, toucher pour passer, coupés par « réduire les animations ».
 - Pour guider (test d'interface du 26/11) : réglage sans valeur inventée (« Suivant » attend une valeur),
-  texte d'aide sous les champs, bouton « Effacer » (×) dans chaque champ (dates de l'export comprises),
+  texte d'aide sous les champs, bouton « Effacer » (×) dans chaque champ (dates de l'export comprises,
+  l'une sous l'autre sous 426 px d'écran pour que l'année reste entière),
   invitation et flèche vers le « + » quand la journée est vide, « + ajouter » sur les repas vides, trois
   bulles à la première ouverture (vues une fois, clé `merlin.bulles-vues` du stockage local ; un toucher,
   Entrée, Échap ou Espace passe à la suivante ; lues par VoiceOver), lignes fantômes pendant la recherche
   (retirées si elle échoue), portions usuelles de la source (`portions.db`, à côté du catalogue) et
   dernière quantité notée.
 - Recherche d'un seul mot : parmi les génériques d'un même aliment, le cuit d'abord (« saumon », « riz »,
-  « poulet »), sauf pour les fruits et légumes, cru d'abord (« pomme », « carotte », « champignon »).
+  « poulet »), sauf pour les fruits et légumes, cru d'abord (« pomme », « carotte », « champignon »). La
+  règle suit le groupe de chaque fiche : « lentils » garde les lentilles cuites en tête, même si la
+  lentille germée crue est un légume.
 - Tout ce qui est saisi est écrit côté serveur (profil, brouillon du réglage, pesées, journal) et relu
   au lancement. Moi → Mes infos pour modifier son profil : un champ s'enregistre quand on le quitte ;
   vidé puis quitté, il reprend la valeur enregistrée. Moi → Exporter pour un CSV (Excel français) ou un

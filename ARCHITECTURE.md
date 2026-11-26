@@ -107,7 +107,10 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   0 g de macros, comme l'eau, reste devant) ; mot de 2 lettres en mot entier. Pour un seul mot, les
   génériques cuits d'un même aliment passent devant le cru et le fumé (test d'interface du 26/11), sauf
   les fruits et légumes (groupe Ciqual « fruits, légumes, légumineuses et oléagineux », groupes USDA des
-  légumes et des fruits) : le cru passe devant (décision de Meddy du 26/11). Classement des marques
+  légumes et des fruits) : le cru passe devant (décision de Meddy du 26/11). La règle se lit fiche par
+  fiche : sous une même tête, les fruits et légumes se classent entre eux, les autres fiches entre elles
+  (« lentils » : la lentille germée, légume USDA, ne fait pas remonter « Lentils, raw », légumineuse
+  sèche ; les lentilles cuites restent en tête). Classement des marques
   coupé par le budget avant la lecture des fréquences : ordre par longueur seule, dit partiel. Mesure
   du 26/11 au soir sur 4,8 M d'aliments, 14 requêtes : à froid strict 58 à 235 ms (contre 0,5 à 2,2 s
   avant : longueurs bm25 lues une fois au démarrage, jointure par clé évitée), à chaud 8 à 56 ms ;

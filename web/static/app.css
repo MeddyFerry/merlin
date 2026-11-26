@@ -71,11 +71,21 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
   -webkit-mask:url(/traits/souligne.svg) no-repeat center/100% 100%;mask:url(/traits/souligne.svg) no-repeat center/100% 100%;
   transform-origin:left;animation:trait .55s ease-out .15s both}
 @keyframes trait{from{opacity:0;transform:scaleX(.2)}to{opacity:1;transform:none}}
-/* cercle fait main autour des chiffres clés */
-.cercle{position:relative;display:inline-block;padding:0 14px;margin:.32em 0 .26em}
-.cercle::after{content:"";position:absolute;inset:-38% -28% -30% -28%;background:var(--dore);pointer-events:none;
+/* cercle fait main autour des chiffres clés. Il ne coupe aucun chiffre (relecture t_7c6e5b36, m7) et ne sort pas de
+   l'écran (relecture t_51495c29, N1 : à 1,56 fois la largeur du nombre, il débordait dès 2 000 kcal sous 430 px).
+   Le trait est un ovale : plus haut, il entoure un nombre large de plus près ; il prend donc sa place en hauteur
+   (em) et serre le nombre en largeur (%). La taille du nombre suit la largeur de l'écran : le plus large à
+   4 chiffres (« 8 888 ») et son cercle tiennent avec 4 px de marge de chaque côté, jusqu'à 320 px ; à partir de
+   380 px, le nombre garde sa taille pleine. */
+.cercle{position:relative;display:inline-block;padding:0 14px;margin:.39em 0 .46em}
+.cercle::after{content:"";position:absolute;inset:-.45em -17% -.5em -17%;background:var(--dore);pointer-events:none;
   -webkit-mask:url(/traits/cercle.svg) no-repeat center/100% 100%;mask:url(/traits/cercle.svg) no-repeat center/100% 100%}
-.grand-moyen.cercle::after{background:var(--violet-nuit)}
+.grand.cercle{font-size:min(88px,calc((100vw - 46px) * .265))}
+.grand-moyen.cercle{font-size:min(64px,calc((100vw - 48px) * .193))}
+/* moyenne à 5 chiffres (10 000 kcal et plus) : plus petite, pour tenir aussi */
+.grand-moyen.cercle.long{font-size:min(52px,calc((100vw - 48px) * .163))}
+.grand-moyen.cercle small{font-size:.40625em}
+.grand-moyen.cercle::after{background:var(--violet-nuit);left:-20.5%;right:-20.5%}
 .doux{color:var(--brume);font-size:15px;line-height:1.45;margin-top:10px}
 .gris{color:var(--brume)}
 .petit{font-size:13px}
@@ -372,8 +382,10 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appea
 .ouverture .phrase.petit{font-size:13px;margin-top:6px;color:var(--brume)}
 .sous-titre{font-size:12.5px;letter-spacing:1px;text-transform:uppercase;color:var(--brume);margin:22px 0 8px;font-weight:600}
 .pastilles{display:flex;flex-wrap:wrap}
-.dates{display:flex;gap:14px;font-size:14px;color:var(--brume)}
-.dates .date-bloc{flex:1;min-width:0}
+.dates{display:flex;flex-wrap:wrap;gap:14px;font-size:14px;color:var(--brume)}
+/* une date prend au moins 180 px : marge 12, date et calendrier de Chromium 118, « × » 44, 6 de jeu. Sous 426 px
+   d'écran, « au » passe sous « Du » (relecture t_51495c29, n1 : l'année était coupée à 375 et 390 px) */
+.dates .date-bloc{flex:1 1 180px;min-width:0}
 .dates label{display:block}
 /* « × » dans le champ de date, comme les autres champs (relecture t_7c6e5b36, m5) */
 /* le fond crème est celui du conteneur : le « × » posé dessus a le même fond que le champ (contrastes mesurés) */

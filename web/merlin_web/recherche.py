@@ -147,12 +147,15 @@ _CRU = frozenset("cru crue crus crues fume fumee fumes fumees raw smoked".split(
 _VIDES = frozenset("a au aux la le les l d de du des en et ou".split())
 CUIT, AUTRE, CRU = 0, 1, 2
 # Fruits et légumes : cru d'abord (décision de Meddy du 26/11, relecture t_7c6e5b36, Q1 : « cuit d'abord, sauf fruits
-# et légumes »). Groupe de la fiche dans sa source, sans accents ni majuscules. Ciqual n'a qu'un groupe « fruits,
-# légumes, légumineuses et oléagineux », pris en entier : les légumineuses sèches y sont « sèches », pas « crues »
-# (lentilles, pois chiches : rien ne bouge), mais quelques fiches fraîches le sont (fève, flageolet, châtaigne) ainsi
-# que la pomme de terre et la patate douce. USDA sépare légumes et fruits des légumineuses, dont les graines sèches
-# sont « raw » (« Lentils, raw ») : seuls les légumes et les fruits. Open Food Facts n'a pas de génériques (marques
-# seulement) : pas concerné.
+# et légumes »). La règle suit le groupe de chaque fiche dans sa source (sans accents ni majuscules), fiche par fiche :
+# les fruits et légumes d'une même tête se classent entre eux, cru d'abord ; ses autres fiches entre elles, cuit
+# d'abord (relecture t_51495c29, n2 : « Lentils, sprouted, raw » est un légume USDA, « Lentils, raw » une légumineuse
+# sèche, qui ne remonte pas).
+# Ciqual n'a qu'un groupe « fruits, légumes, légumineuses et oléagineux », pris en entier : les légumineuses sèches y
+# sont « sèches », pas « crues » (lentilles, pois chiches : rien ne bouge), mais quelques fiches fraîches le sont
+# (fève, flageolet, châtaigne) ainsi que la pomme de terre et la patate douce. USDA sépare légumes et fruits des
+# légumineuses, dont les graines sèches sont « raw » (« Lentils, raw ») : seuls les légumes et les fruits. Open Food
+# Facts n'a pas de génériques (marques seulement) : pas concerné.
 GROUPES_CRU_D_ABORD = ("fruits, legumes", "vegetables and vegetable products", "fruits and fruit juices")
 
 
@@ -207,35 +210,39 @@ def ordonner_generiques(trouves: list[tuple], un_mot: bool) -> list[dict]:
     """trouves : (préfixe, clé, (tête, état), fiche, fruit ou légume) avec préfixe = (rang, langue, mots préfixes,
     position du premier mot) et clé = (nombre de mots, longueur du nom) ; plus petit d'abord.
 
-    Un seul mot cherché : dans un groupe (même préfixe, même tête) qui a une version cuite et une crue ou fumée, les
-    cuites remontent juste devant la mieux placée des autres ; rien d'autre ne bouge (« Pain blanc, passé au
-    grille-pain » reste où il était : pas de pain cru). Fruits et légumes (cru_d_abord) : ce sont les crues qui
-    remontent juste devant la mieux placée des autres (sèche, appertisée, cuite…), sans jamais descendre."""
+    Un seul mot cherché : un groupe réunit les fiches de même préfixe, de même tête et de même nature (fruit ou légume
+    selon leur source, cru_d_abord, ou non) ; chaque groupe suit sa règle, les autres fiches ne bougent pas.
+    - Hors fruits et légumes : si le groupe a une version cuite et une crue ou fumée, les cuites remontent juste
+      devant la mieux placée des autres ; rien d'autre ne bouge (« Pain blanc, passé au grille-pain » reste où il
+      était : pas de pain cru).
+    - Fruits et légumes : les crues remontent juste devant la mieux placée des autres du groupe (sèche, appertisée,
+      cuite…), sans jamais descendre.
+    Une fiche crue qui n'est pas elle-même un fruit ou un légume ne remonte donc pas, même si un légume a la même tête
+    (« Lentils, raw », légumineuse sèche, et « Lentils, sprouted, raw », légume USDA : le cuit reste en tête ;
+    relecture t_51495c29, n2)."""
     if not un_mot:
         trouves.sort(key=lambda x: (x[0], x[1]))
         return [x[3] for x in trouves]
-    # (préfixe, tête) → [cuit présent, cru présent, meilleure clé non cuite, meilleure clé non crue, fruit ou légume]
+    # (préfixe, tête, fruit ou légume) → [cru présent, meilleure clé non cuite, meilleure clé non crue] : les fruits et
+    # légumes d'une tête et ses autres fiches forment deux groupes, chacun avec sa règle
     groupes: dict[tuple, list] = {}
     for p, k, (tete, e), _, fl in trouves:
-        g = groupes.setdefault((p, tete), [False, False, None, None, False])
-        g[4] = g[4] or fl
-        if e == CUIT:
-            g[0] = True
-        else:
-            g[1] = g[1] or e == CRU
-            g[2] = k if g[2] is None or k < g[2] else g[2]
+        g = groupes.setdefault((p, tete, fl), [False, None, None])
+        if e != CUIT:
+            g[0] = g[0] or e == CRU
+            g[1] = k if g[1] is None or k < g[1] else g[1]
         if e != CRU:
-            g[3] = k if g[3] is None or k < g[3] else g[3]
+            g[2] = k if g[2] is None or k < g[2] else g[2]
 
     def cle(x):
-        p, k, (tete, e), _, _ = x
-        g = groupes[(p, tete)]
-        if g[4]:
-            if e == CRU and g[3] is not None:
-                return p, min(k, g[3]), 0, k
+        p, k, (tete, e), _, fl = x
+        g = groupes[(p, tete, fl)]
+        if fl:
+            if e == CRU and g[2] is not None:
+                return p, min(k, g[2]), 0, k
             return p, k, 1, k
-        if e == CUIT and g[1]:
-            return p, g[2], 0, k
+        if e == CUIT and g[0]:
+            return p, g[1], 0, k
         return p, k, 1, k
 
     trouves.sort(key=cle)

@@ -3,6 +3,28 @@
 ## [Non publié]
 
 ### Corrigé
+- 2026-11-27 — Relecture en aveugle `t_51495c29` des correctifs ci-dessous (1 important, 2 mineurs), un
+  test rouge d'abord pour chacun (`web/tests/test_parcours_relecture_v3_suite.py`, `test_recherche.py`) :
+  - **N1, cercle hors de l'écran** : le cercle de m7 (1,56 fois la largeur du nombre) sortait de l'écran
+    dès 2 000 kcal sur les téléphones de 375 à 393 px, et la page devenait plus large que l'écran
+    (moyenne « 2 050 kcal » à 390 px : cercle de −5 à 395 px). Le trait étant un ovale, le cercle prend
+    sa place en hauteur et serre le nombre en largeur (`inset:-.45em -17% -.5em`, moyenne `-20.5%`) ; la
+    taille du nombre suit la largeur de l'écran (`min(88px, …)`, `min(64px, …)`) pour que le plus large à
+    4 chiffres et son cercle tiennent jusqu'à 320 px ; une moyenne à 5 chiffres passe plus petite
+    (classe `long`). Pleine taille gardée à partir de 380 px de large (à 375 px : 87 px au lieu de 88).
+    Mesuré de 320 à 480 px, de 61 à 8 888 (et 88 888 kcal) : cercle dans l'écran, page jamais plus large,
+    trait à 2,5 px au moins de chaque chiffre, aucun texte voisin touché.
+  - **n1, dates de l'export** : à 375 et 390 px, l'année était coupée (« 10/28/202 »). Chaque date prend
+    au moins 180 px : sous 426 px d'écran, « au » passe sous « Du » ; date entière, « × » de 46 px gardé.
+    Non vérifié sur Safari iOS (pas de WebKit ici), qui dessine le champ de date à sa façon.
+  - **n2, recherche en anglais** : une fiche « fruit ou légume » marquait tout son groupe de même tête,
+    et des légumineuses sèches USDA crues passaient en tête (« lentils » : « Lentils, raw », parce que
+    « Lentils, sprouted, raw » est classée dans les légumes). Les fruits et légumes d'une tête se classent
+    maintenant entre eux (cru d'abord), ses autres fiches entre elles (cuit d'abord) : « lentils » donne
+    les lentilles cuites en tête des fiches USDA. Sur le vrai catalogue, des 2 910 mots des têtes où se
+    mêlent fruits et légumes et autres fiches, 16 changent dans leurs 6 premiers résultats, tous anglais
+    (« beans » : haricots cuisinés au four en tête, comme avant la décision du 26/11, au lieu des haricots
+    verts crus) ; aucun mot français.
 - 2026-11-26 — Relecture du lot web v3 (`t_7c6e5b36` : I1, m1 à m9), défauts trouvés par la relecture
   `t_90b9cb28` sur les mêmes écouteurs (H1, H2, m1) et décision de Meddy du 26/11 sur l'ordre de la
   recherche. Un test rouge d'abord pour chacun (`web/tests/test_parcours_relecture_v3.py`,
