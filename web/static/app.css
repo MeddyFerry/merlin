@@ -133,7 +133,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .bascule2{display:flex;gap:6px}
 .bascule2 button{padding:8px 14px;border-radius:18px;background:var(--creme-2);color:var(--nuit);font-size:15px}
 .bascule2 button[aria-pressed="true"]{background:var(--nuit);color:var(--creme);font-weight:700}
-.bascule2 button[aria-pressed="true"]::before{content:"✓\00a0"}
+.bascule2 button[aria-pressed="true"]::before{content:"✓\00a0";content:"✓\00a0"/""}
 
 /* ---- calcul : moment 1, la cible sort du chapeau (< 2 s, toucher pour passer) ---- */
 .calcul{text-align:center}
@@ -205,7 +205,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .etat-recherche{margin-top:10px}
 .pastille{display:inline-block;padding:9px 15px;border-radius:20px;background:transparent;border:1.5px solid var(--brume);font-size:14px;margin:0 6px 8px 0;color:var(--creme)}
 .pastille[aria-pressed="true"]{background:var(--creme);border-color:var(--creme);color:var(--nuit);font-weight:700}
-.pastille[aria-pressed="true"]::before{content:"✓\00a0"}
+.pastille[aria-pressed="true"]::before{content:"✓\00a0";content:"✓\00a0"/""}
 .carte .pastille{border-color:var(--encre-douce);color:var(--nuit)}
 .recents{margin-top:auto;padding-top:18px}
 .recents h2{font-size:12.5px;font-weight:600;color:var(--brume);margin-bottom:8px;letter-spacing:1px;text-transform:uppercase}

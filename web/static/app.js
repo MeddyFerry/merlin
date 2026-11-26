@@ -549,6 +549,7 @@
     const chapeau = $('.screen[data-id="calcul"] .chapeau-calcul');
     const souffle = () => { if (etat.ecran === "calcul" && !$('.screen[data-id="calcul"]').classList.contains("fini")) poudre(chapeau, 14, true, VIOLETS()); };
     souffle();
+    if (etat.ecran === "calcul") pluie(VIOLETS(), 14); // pluie d'étoiles violette : le réglage est fini
     minutesRevelation = [setTimeout(souffle, 350), setTimeout(souffle, 700)];
   }
   function passeRevelation() {

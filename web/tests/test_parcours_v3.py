@@ -408,6 +408,7 @@ class Reglage(V3):
         self.contrastes(page, "calcul")
         s.get_by_role("button", name="Voir le calcul").tap()
         self.ecran(page, "calculdetail")
+        page.wait_for_timeout(400)  # fondu d'arrivée de l'écran (0,32 s) : mesurer après, comme partout ailleurs
         self.contrastes(page, "détail du calcul")
         self.assertEqual(erreurs, [])
         ctx.close()
