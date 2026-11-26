@@ -113,8 +113,10 @@ PLAYWRIGHT_BROWSERS_PATH=/opt/data/ms-playwright \
 Les tests Google n'appellent jamais Google : un faux émetteur local (`web/tests/emetteur.py`) signe de
 vrais jetons RS256 et publie sa clé (JWK). Seul `web/tests/test_gis_reel.py` charge la vraie bibliothèque
 `https://accounts.google.com/gsi/client` (identifiant client factice, aucun compte, aucune connexion)
-pour vérifier qu'elle passe la CSP : il ne tourne que sur demande, avec `MERLIN_GIS_REEL=1`, et se saute
-sans réseau.
+pour vérifier qu'elle passe la CSP, page ouverte hors session et chemins qui mènent à l'écran de
+connexion depuis une page ouverte en session (session perdue pendant le réglage, lancement hors ligne) :
+il ne tourne que sur demande, avec `MERLIN_GIS_REEL=1`, et se saute, avec sa raison, quand le script de
+Google ne se charge pas (pas de réseau).
 
 Icônes de l'appli, rendues du logo sans retouche :
 `PLAYWRIGHT_BROWSERS_PATH=/opt/data/ms-playwright /opt/data/venvs/scrapling/bin/python web/outils/icones.py`.

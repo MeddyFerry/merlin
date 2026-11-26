@@ -29,6 +29,22 @@
     rowid désalignés) et `test_recherche_vitesse.py` (catalogue réel : médiane au chaud < 300 ms, au plus
     7 000 pages lues ; sauté sans le catalogue). `test_api.test_chercher` attend encore « Saumon fumé »
     (`ciqual:26036`) en tête pour « saumon » : à passer à `ciqual:26037`.
+- 2026-11-26 — Suite de la relecture des correctifs du lot web v2 (carte `t_757f96fc`, approuvée, un
+  mineur nouveau et un doute), un test qui reproduit chaque point avant son correctif
+  (`web/tests/test_parcours_suite_v2.py`, `test_gis_reel.py`) :
+  - **R1, écran de connexion sur une page à CSP stricte** : deux chemins y menaient sans rechargement
+    (session perdue pendant le réglage puis retour du système ; session expirée, lancement hors ligne
+    puis « Réessayer » sur la copie du service worker) ; la vraie bibliothèque y faisait 3 violations
+    et un G de 334 px, et la connexion tentée était refusée faute de nonce. L'écran décide maintenant à
+    son entrée : page qui bloque les styles en ligne, rechargée hors session une fois ; encore bloquée
+    (réseau absent), message et bouton « Recharger », sans boucle ni bouton déformé. Vraie
+    bibliothèque sur D et F : 0 violation, bouton de taille normale.
+  - **R2, même poids ressaisi un autre jour sur l'iPhone** : le pavé décimal n'a pas de touche Entrée et
+    quitter le champ sans changer la valeur ne déclenche pas `change` ; la pesée est notée à la sortie
+    du champ dès qu'une frappe a eu lieu depuis le focus. Un focus sans frappe n'écrit rien ; un seul
+    envoi par sortie.
+  - **R5** : `test_gis_reel.py` se saute avec sa raison quand le script de Google ne se charge pas, au
+    lieu d'échouer.
 - 2026-11-26 — Relecture en aveugle du lot web v2 (carte `t_df0e01a1`, 3 importants, 12 mineurs), un
   test qui reproduit chaque point avant son correctif (`web/tests/test_relecture_v2.py`,
   `test_parcours_relecture_v2.py`, `test_gis_reel.py`) :
