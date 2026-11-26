@@ -20,6 +20,8 @@ from typing import Optional
 
 from merlin_catalogue.modele import NUTRIMENTS_PRINCIPAUX
 
+from . import moments
+
 from .calcul import Reglage
 from .reserve import Reserve
 
@@ -307,7 +309,7 @@ class Donnees:
             repas[nom] = {"energie_kcal": _somme(x["energie_kcal"] for x in ls),
                           "proteines_g": _somme(x["proteines_g"] for x in ls), "lignes": ls}
         mange = _somme(x["energie_kcal"] for x in lignes)
-        return {
+        j = {
             "date": jour.isoformat(),
             "cible_kcal": cible,
             "mange_kcal": mange,
@@ -316,6 +318,31 @@ class Donnees:
             "cible_proteines_g": cible_p,
             "repas": repas,
         }
+        # état du jour (lot web v3) : anneau, badge des protéines et bandeau de l'appli en dépendent
+        j.update(moments.resume_jour(j))
+        return j
+
+    def jours_notes(self, user_id: int, jusqu_a: date, n: int = 40) -> list[str]:
+        """Jours (AAAA-MM-JJ) avec au moins une ligne, sur les ``n`` jours finissant par ``jusqu_a``."""
+        debut = jusqu_a - timedelta(days=n - 1)
+        with self.reserve.connexion() as cx:
+            return [r["jour"] for r in cx.execute(
+                "SELECT DISTINCT jour FROM journal WHERE user_id = ? AND jour BETWEEN ? AND ? ORDER BY jour",
+                (user_id, debut.isoformat(), jusqu_a.isoformat()))]
+
+    def serie(self, user_id: int, jusqu_a: date) -> int:
+        """Jours d'affilée suivis (au moins un aliment), en finissant par ``jusqu_a``."""
+        return moments.serie(self.jours_notes(user_id, jusqu_a, max(moments.SERIES) + 1), jusqu_a)
+
+    def bilan(self, user_id: int, lundi: date) -> Optional[dict]:
+        """Bilan de la semaine qui finit la veille de ``lundi`` (carte du lundi) ; None si rien n'a été noté."""
+        debut = lundi - timedelta(days=7)
+        jours = self.semaine(user_id, lundi - timedelta(days=1))
+        pesees = self.pesees(user_id, debut, lundi - timedelta(days=1))
+        avant = self.pesees(user_id, None, debut - timedelta(days=1))
+        profil = self.lire_profil(user_id)
+        return moments.bilan_semaine(jours, profil["cible_proteines_g"] if profil else None, pesees,
+                                     avant[-1]["poids_kg"] if avant else None)
 
     def journal_periode(self, user_id: int, du: Optional[date], au: Optional[date]) -> list[dict]:
         """Lignes de la période (bornes comprises, absentes = sans limite), par jour puis heure d'ajout."""

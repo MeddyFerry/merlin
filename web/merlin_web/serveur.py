@@ -27,7 +27,7 @@ from typing import Iterable, Optional
 from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
-from . import RACINE_DEPOT, calcul, export
+from . import RACINE_DEPOT, calcul, export, moments
 from .comptes import ConnexionRefusee, Nonces
 from .donnees import DUREE_SESSION, UTILISATEUR_DEFAUT, Donnees, EntreeInvalide
 from .recherche import Catalogue
@@ -406,14 +406,21 @@ class Gestionnaire(BaseHTTPRequestHandler):
             a = srv.catalogue.aliment(str(corps.get("cle") or ""))
             if a is None:
                 raise ErreurHttp(404, "aliment inconnu")
+            avant = srv.donnees.jour(uid, jour)  # pour les moments : un seuil se fête au passage seulement
             try:
                 ligne, nouvelle = srv.donnees.ajouter(uid, a, corps.get("quantite"), str(corps.get("repas") or ""),
                                                       jour, id_client=id_client, avec_statut=True)
             except EntreeInvalide as e:
                 raise ErreurHttp(400, str(e)) from None
-            # réessai d'un ajout déjà reçu (réponse perdue) : la même ligne, pas de doublon (relecture M8)
+            # réessai d'un ajout déjà reçu (réponse perdue) : la même ligne, pas de doublon (relecture M8),
+            # et pas de moment (il a déjà été rendu au premier envoi)
             j = date.fromisoformat(ligne["jour"])
-            return self._json(201 if nouvelle else 200, {"ligne": ligne, "jour": srv.donnees.jour(uid, j)})
+            apres = srv.donnees.jour(uid, j)
+            faits = []
+            if nouvelle:
+                serie = srv.donnees.serie(uid, j) if j == srv.aujourdhui() else 0
+                faits = moments.apres_ajout(avant, apres, serie_jours=serie)
+            return self._json(201 if nouvelle else 200, {"ligne": ligne, "jour": apres, "moments": faits})
         mt = _LIGNE.match(chemin)
         if mt and m == "DELETE":
             lid = int(mt.group(1))
@@ -425,6 +432,11 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._json(200, srv.donnees.jour(uid, _jour(q.get("date"), srv.fuseau)))
         if chemin == "/api/semaine" and m == "GET":
             return self._json(200, {"jours": srv.donnees.semaine(uid, _jour(q.get("fin"), srv.fuseau))})
+        if chemin == "/api/bilan" and m == "GET":
+            lundi = _jour(q.get("lundi"), srv.fuseau)
+            if lundi.weekday() != 0:
+                raise ErreurHttp(400, "lundi : la date doit être un lundi")
+            return self._json(200, {"bilan": srv.donnees.bilan(uid, lundi)})
         if chemin == "/api/recents" and m == "GET":
             return self._json(200, {"recents": srv.donnees.recents(uid)})
         if chemin == "/api/export" and m == "GET":
@@ -442,16 +454,19 @@ class Gestionnaire(BaseHTTPRequestHandler):
         jour = _jour(corps.get("jour"), srv.fuseau)
         if jour > srv.aujourdhui():
             raise ErreurHttp(400, "date : pas dans le futur")
+        avant = [p["poids_kg"] for p in srv.donnees.pesees(uid, None, None)]
         pesee = srv.donnees.ajouter_pesee(uid, poids, jour)
-        profil, alerte = srv.donnees.lire_profil(uid), None
+        profil, alerte, faits = srv.donnees.lire_profil(uid), None, []
         derniere = srv.donnees.derniere_pesee(uid)
         if profil and derniere and derniere["id"] == pesee["id"]:
             try:
                 r = calcul.valider_reglage({**profil["reglage"], "poids_kg": poids})
                 profil = srv.donnees.ecrire_profil(uid, r, calcul.calculer(r, srv.aujourdhui()), jour=jour)
+                # moments (lot web v3) : pesée notée, jalon à chaque kilo perdu depuis le départ
+                faits = moments.apres_pesee(avant, poids, profil["reglage"].get("objectif"))
             except calcul.ReglageInvalide as e:
                 alerte = f"Pesée notée. Ton objectif est à revoir ({e})."
-        return self._json(201, {"pesee": pesee, "profil": profil, "alerte": alerte})
+        return self._json(201, {"pesee": pesee, "profil": profil, "alerte": alerte, "moments": faits})
 
     def _export(self, uid: int, q: dict):
         srv = self.server

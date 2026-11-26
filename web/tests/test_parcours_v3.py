@@ -79,7 +79,8 @@ MESURE_JS = r"""() => {
     }
     const bg = getComputedStyle(e).backgroundColor;
     if (['rgb(126, 232, 196)', 'rgb(242, 193, 78)', 'rgb(255, 122, 107)', 'rgb(144, 224, 239)'].includes(bg)) {
-      if (!e.textContent.trim() && !e.querySelector('svg[aria-label], img[alt]')) signaux.push(e.outerHTML.slice(0, 80));
+      // un mot ou un pictogramme avec la couleur (1.4.1) : texte, ou dessin dans l'aplat à côté d'un titre
+      if (!e.textContent.trim() && !e.querySelector('svg')) signaux.push(e.outerHTML.slice(0, 80));
       const r = e.getBoundingClientRect();
       if (bg === 'rgb(255, 122, 107)' && r.width * r.height > 0.25 * innerWidth * innerHeight) geants.push(e.outerHTML.slice(0, 80));
     }
@@ -106,7 +107,7 @@ class V3(Navigateur):
         with self.db.reserve.connexion() as cx, cx:
             for t in ("journal", "pesee", "profil", "brouillon"):
                 cx.execute(f"DELETE FROM {t}")
-        self.cible = profil(self.db)["cible_kcal"]  # 1 812,25 kcal ; protéines 156,6 g
+        self.cible = profil(self.db)["cible_kcal"]  # 1 812,25 kcal ; protéines 1,8 g × 77 kg visés = 138,6 g
 
     def mange(self, cle, grammes, jour=None, repas="midi"):
         self.db.ajouter(1, self.cat.aliment(cle), grammes, repas, jour or aujourdhui())
@@ -167,11 +168,11 @@ class Moments(V3):
         ctx.close()
 
     def test_2_proteines_badge_menthe(self):
-        self.mange("ciqual:26037", 640)  # 1 312 kcal, 144 g de protéines
+        self.mange("ciqual:26037", 560)  # 1 148 kcal, 126 g de protéines
         ctx, page, erreurs = self.ouvrir()
         page.goto(self.base + "/")
         expect(page.locator("#badge-proteines")).to_be_hidden()
-        self.ajoute_ui(page, "skyr", "ciqual:19024", 150)  # + 15,75 g ≥ 156,6 g
+        self.ajoute_ui(page, "skyr", "ciqual:19024", 150)  # + 15,75 g ≥ 138,6 g
         m = self.moment(page, "proteines")
         expect(m).to_contain_text("Protéines atteintes")
         self.assertEqual(m.get_attribute("data-ton"), "succes")

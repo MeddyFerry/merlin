@@ -165,21 +165,18 @@ class Contrastes(unittest.TestCase):
     def test_texture_de_papier_bornee(self):
         larg, haut, lignes = lire_png(STATIQUE / "papier.png")
         self.assertLessEqual(max(larg, haut), 256)
-        pire = None
-        for ligne in lignes:
-            for x in range(0, len(ligne), 4):
-                r, v, b, a = ligne[x:x + 4]
-                if pire is None or a > pire[3]:
-                    pire = (r, v, b, a)
-        alpha = pire[3] / 255
-        self.assertLessEqual(alpha, 0.08, "grain trop marqué")
+        grains = {tuple(ligne[x:x + 4]) for ligne in lignes for x in range(0, len(ligne), 4)}
+        self.assertLessEqual(max(g[3] for g in grains) / 255, 0.08, "grain trop marqué")
         creme = rvb(self.j["--creme"])
-        grain = tuple(c / 255 for c in pire[:3])
-        fond = tuple((1 - alpha) * c + alpha * g for c, g in zip(creme, grain))
         for texte in ("--nuit", "--encre-douce", "--violet-txt", "--menthe-txt", "--dore-txt", "--corail-txt",
                       "--info-txt"):
+            pire = 99.0
+            for r, v, b, a in grains:  # chaque grain de la texture, posé sur la crème
+                alpha = a / 255
+                fond = tuple((1 - alpha) * c + alpha * g / 255 for c, g in zip(creme, (r, v, b)))
+                pire = min(pire, contraste(self.j[texte], fond))
             with self.subTest(texte=texte):
-                self.assertGreaterEqual(contraste(self.j[texte], fond), 4.5)
+                self.assertGreaterEqual(pire, 4.5)
 
 
 if __name__ == "__main__":

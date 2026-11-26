@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#f5ebe0">
+<meta name="theme-color" content="#03045e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Merlin">
 <meta name="format-detection" content="telephone=no">
 <title>Merlin</title>
@@ -33,7 +33,17 @@
   <section class="screen" data-id="poids" aria-labelledby="t-poids">
     <button class="retour" data-retour>‹ Retour</button>
     <div class="progres" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i><i></i></div>
-    <h1 class="titre" id="t-poids" tabindex="-1">Tu pèses combien&nbsp;?</h1>
+    <h1 class="titre souligne" id="t-poids" tabindex="-1">Tu pèses combien&nbsp;?</h1>
+    <!-- illustrations : dessins originaux au trait pour Merlin (lot web v3), un seul par écran -->
+    <svg class="illustration" data-illustration="balance" viewBox="0 0 160 120" aria-hidden="true">
+      <path pathLength="1" d="M33 40 C 32 31, 37 27, 45 27 L 116 26 C 125 26, 129 31, 129 39 L 131 92 C 131 100, 126 104, 118 104 L 44 105 C 36 105, 31 101, 31 93 L 32 46"/>
+      <path pathLength="1" d="M56 58 C 57 42, 103 41, 105 57"/>
+      <path pathLength="1" d="M53 59 C 70 60, 92 59, 108 58"/>
+      <path pathLength="1" d="M63 49 L 66 52 M80 44 L 80 48 M97 49 L 94 52"/>
+      <path pathLength="1" class="a-violet" d="M80 58 L 91 46"/>
+      <path pathLength="1" d="M46 110 L 54 110 M107 110 L 115 110"/>
+      <path pathLength="1" class="a-dore" d="M141 14 C 142 19, 144 21, 149 22 C 144 23, 142 25, 141 30 C 140 25, 138 23, 133 22 C 138 21, 140 19, 141 14 Z"/>
+    </svg>
     <div class="saisie-grande"><input id="poids" class="num" type="text" inputmode="decimal" autocomplete="off" aria-label="Poids en kilos"><span>kg</span></div>
     <input id="poids-curseur" class="curseur" type="range" min="40" max="200" step="0.1" aria-label="Glisser pour ajuster le poids">
     <p class="detail">Glisse pour ajuster</p>
@@ -45,8 +55,16 @@
   <section class="screen" data-id="taille" aria-labelledby="t-taille">
     <button class="retour" data-retour>‹ Retour</button>
     <div class="progres" aria-hidden="true"><i></i><i class="on"></i><i></i><i></i><i></i></div>
-    <h1 class="titre" id="t-taille" tabindex="-1">Et pour le reste&nbsp;?</h1>
-    <div class="champs">
+    <h1 class="titre souligne" id="t-taille" tabindex="-1">Et pour le reste&nbsp;?</h1>
+    <svg class="illustration petite" data-illustration="metre" viewBox="0 0 160 120" aria-hidden="true">
+      <path pathLength="1" d="M56 32 C 75 31, 87 45, 86 62 C 86 79, 73 92, 56 92 C 38 92, 26 79, 26 62 C 26 45, 39 33, 58 33"/>
+      <path pathLength="1" d="M56 54 C 61 54, 64 58, 64 62 C 64 67, 60 70, 56 70 C 51 70, 48 66, 48 62 C 48 57, 52 54, 57 54"/>
+      <path pathLength="1" d="M36 44 C 40 40, 45 37, 50 36"/>
+      <path pathLength="1" class="a-dore" d="M78 82 L 140 79 L 141 92 L 80 94"/>
+      <path pathLength="1" class="a-dore" d="M90 81 L 90 87 M98 81 L 98 85 M106 80 L 106 86 M114 80 L 114 84 M122 80 L 122 86 M130 79 L 130 83"/>
+      <path pathLength="1" d="M141 77 L 147 77 L 147 95 L 141 95"/>
+    </svg>
+    <div class="champs carte">
       <div class="ligne"><label for="taille">Taille</label><input id="taille" class="num" type="text" inputmode="numeric" autocomplete="off"><span class="gris">cm</span></div>
       <div class="ligne"><label for="age">Âge</label><input id="age" class="num" type="text" inputmode="numeric" autocomplete="off"><span class="gris">ans</span></div>
       <div class="ligne"><span id="l-sexe">Sexe</span><span class="bascule2" role="group" aria-labelledby="l-sexe">
@@ -60,7 +78,16 @@
   <section class="screen" data-id="activite" aria-labelledby="t-activite">
     <button class="retour" data-retour>‹ Retour</button>
     <div class="progres" aria-hidden="true"><i></i><i></i><i class="on"></i><i></i><i></i></div>
-    <h1 class="titre" id="t-activite" tabindex="-1">Ton activité&nbsp;?</h1>
+    <h1 class="titre souligne" id="t-activite" tabindex="-1">Ton activité&nbsp;?</h1>
+    <svg class="illustration petite" data-illustration="chaussure" viewBox="0 0 160 120" aria-hidden="true">
+      <path pathLength="1" d="M18 86 C 17 96, 23 101, 34 101 L 132 101 C 142 101, 148 96, 147 87"/>
+      <path pathLength="1" d="M19 86 C 17 69, 23 57, 34 53 L 51 49 C 59 61, 73 64, 86 62 C 101 66, 121 72, 134 76 C 143 79, 148 83, 147 88 L 20 88"/>
+      <path pathLength="1" d="M34 53 C 31 45, 35 41, 42 43"/>
+      <path pathLength="1" d="M37 56 C 43 62, 50 60, 52 51"/>
+      <path pathLength="1" d="M60 59 L 70 54 M68 62 L 78 57 M76 64 L 86 59"/>
+      <path pathLength="1" d="M96 77 C 104 81, 112 83, 122 83"/>
+      <path pathLength="1" class="a-violet" d="M3 62 L 13 62 M1 72 L 11 72 M5 82 L 13 82"/>
+    </svg>
     <div class="choix">
       <button data-activite="sedentaire">Sédentaire<small>peu ou pas de sport</small></button>
       <button data-activite="leger">Légèrement actif<small>sport 1 à 3 fois par semaine</small></button>
@@ -74,7 +101,16 @@
   <section class="screen" data-id="objectif" aria-labelledby="t-objectif">
     <button class="retour" data-retour>‹ Retour</button>
     <div class="progres" aria-hidden="true"><i></i><i></i><i></i><i class="on"></i><i></i></div>
-    <h1 class="titre" id="t-objectif" tabindex="-1">Ton objectif&nbsp;?</h1>
+    <h1 class="titre souligne" id="t-objectif" tabindex="-1">Ton objectif&nbsp;?</h1>
+    <svg class="illustration" data-illustration="cible" viewBox="0 0 160 120" aria-hidden="true">
+      <path pathLength="1" d="M70 22 C 94 22, 111 40, 111 63 C 111 86, 93 104, 70 104 C 46 104, 29 86, 29 63 C 29 40, 47 22, 72 23"/>
+      <path pathLength="1" d="M70 36 C 86 36, 97 48, 97 63 C 97 78, 85 90, 70 90 C 54 90, 43 78, 43 63 C 43 48, 55 36, 71 37"/>
+      <path pathLength="1" d="M70 50 C 78 50, 83 56, 83 63 C 83 71, 77 76, 70 76 C 62 76, 57 70, 57 63 C 57 55, 63 50, 71 51"/>
+      <path pathLength="1" class="p-dore" d="M70 58 C 73 58, 75 60, 75 63 C 75 66, 73 68, 70 68 C 67 68, 65 66, 65 63 C 65 60, 67 58, 70 58 Z"/>
+      <path pathLength="1" d="M73 61 L 130 20"/>
+      <path pathLength="1" class="a-violet" d="M130 20 L 127 9 M130 20 L 141 17 M124 24 L 121 13 M124 24 L 135 21"/>
+      <path pathLength="1" d="M52 102 L 44 116 M88 102 L 96 116"/>
+    </svg>
     <div class="choix">
       <button data-objectif="perdre">Perdre du poids</button>
       <button data-objectif="garder">Garder mon poids</button>
@@ -87,8 +123,17 @@
   <section class="screen" data-id="cible" aria-labelledby="t-cible">
     <button class="retour" data-retour>‹ Retour</button>
     <div class="progres" aria-hidden="true"><i></i><i></i><i></i><i></i><i class="on"></i></div>
-    <div class="titre-info"><h1 class="titre" id="t-cible" tabindex="-1">Jusqu'à combien&nbsp;?</h1>
+    <div class="titre-info"><h1 class="titre souligne" id="t-cible" tabindex="-1">Jusqu'à combien&nbsp;?</h1>
       <button class="info" data-info aria-haspopup="dialog" aria-label="Comment Merlin calcule">i</button></div>
+    <svg class="illustration petite" data-illustration="chapeau" viewBox="0 0 160 120" aria-hidden="true">
+      <path pathLength="1" d="M20 98 C 21 89, 139 88, 140 97 C 140 106, 22 108, 20 98 Z"/>
+      <path pathLength="1" d="M45 96 L 49 38 M115 96 L 111 38"/>
+      <path pathLength="1" d="M49 38 C 50 30, 110 29, 111 38 C 110 45, 50 46, 49 38 Z"/>
+      <path pathLength="1" class="p-violet" d="M47 78 C 62 84, 98 84, 113 78 L 114 88 C 98 94, 62 94, 46 88 Z"/>
+      <path pathLength="1" d="M58 50 L 56 70"/>
+      <path pathLength="1" class="a-dore" d="M134 20 C 135 25, 137 27, 142 28 C 137 29, 135 31, 134 36 C 133 31, 131 29, 126 28 C 131 27, 133 25, 134 20 Z"/>
+      <path pathLength="1" class="a-dore" d="M24 40 C 25 43, 26 44, 29 45 C 26 46, 25 47, 24 50 C 23 47, 22 46, 19 45 C 22 44, 23 43, 24 40 Z"/>
+    </svg>
     <div class="saisie-grande"><input id="vise" class="num" type="text" inputmode="decimal" autocomplete="off" aria-label="Poids visé en kilos"><span>kg</span></div>
     <input id="vise-curseur" class="curseur" type="range" min="40" max="200" step="0.5" aria-label="Glisser pour ajuster le poids visé">
     <p class="unite" id="vise-date" aria-live="polite">&nbsp;</p>
@@ -96,18 +141,30 @@
     <div class="bas"><button class="bouton magie" id="calculer">Que Merlin calcule</button></div>
   </section>
 
-  <!-- CALCUL MAGIQUE -->
+  <!-- CALCUL MAGIQUE : moment 1 (lot web v3), la cible du jour sort du chapeau ; toucher pour passer -->
   <section class="screen calcul" data-id="calcul" aria-labelledby="t-calcul">
     <button class="retour" data-retour>‹ Retour</button>
     <div class="poussiere" data-poussiere="34"></div>
     <div class="centre-calcul">
-      <p class="attente doux">Merlin fait ses calculs…</p>
-      <h1 class="grand num" id="t-calcul" tabindex="-1"><span id="calcul-kcal">—</span></h1>
-      <p class="unite">calories par jour</p>
+      <p class="sur-titre">Ta cible du jour</p>
+      <div class="sort-du-chapeau">
+        <h1 class="grand num cercle" id="t-calcul" tabindex="-1"><span id="calcul-kcal">—</span></h1>
+        <p class="unite">calories par jour</p>
+      </div>
+      <svg class="illustration chapeau-calcul" data-illustration="chapeau" viewBox="0 0 160 120" aria-hidden="true">
+        <path class="silhouette" d="M45 96 L 49 38 C 50 30, 110 29, 111 38 L 115 96 Z M20 98 C 21 89, 139 88, 140 97 C 140 106, 22 108, 20 98 Z"/>
+        <path pathLength="1" d="M20 98 C 21 89, 139 88, 140 97 C 140 106, 22 108, 20 98 Z"/>
+        <path pathLength="1" d="M45 96 L 49 38 M115 96 L 111 38"/>
+        <path pathLength="1" d="M49 38 C 50 30, 110 29, 111 38 C 110 45, 50 46, 49 38 Z"/>
+        <path pathLength="1" class="p-violet" d="M47 78 C 62 84, 98 84, 113 78 L 114 88 C 98 94, 62 94, 46 88 Z"/>
+        <path pathLength="1" d="M58 50 L 56 70"/>
+        <path pathLength="1" class="a-dore" d="M134 20 C 135 25, 137 27, 142 28 C 137 29, 135 31, 134 36 C 133 31, 131 29, 126 28 C 131 27, 133 25, 134 20 Z"/>
+        <path pathLength="1" class="a-dore" d="M24 40 C 25 43, 26 44, 29 45 C 26 46, 25 47, 24 50 C 23 47, 22 46, 19 45 C 22 44, 23 43, 24 40 Z"/>
+      </svg>
     </div>
     <div class="bas">
       <button class="bouton plein" data-go="jour">C'est parti</button>
-      <button class="bouton lien" data-go="calculdetail">Voir le calcul</button>
+      <button class="bouton lien fleche" data-go="calculdetail">Voir le calcul</button>
     </div>
   </section>
 
@@ -116,7 +173,7 @@
     <button class="retour" data-retour>‹ Retour</button>
     <div class="titre-info"><h1 class="titre titre-moyen" id="t-detail" tabindex="-1">Le calcul</h1>
       <button class="info" data-info aria-haspopup="dialog" aria-label="Comment Merlin calcule">i</button></div>
-    <div class="detail-calcul" id="detail-calcul"></div>
+    <div class="detail-calcul carte" id="detail-calcul"></div>
     <p class="doux petit">Recalculé quand tu refais le réglage (onglet Moi).</p>
   </section>
 
@@ -124,6 +181,14 @@
   <section class="screen" data-id="jour" aria-labelledby="t-jour">
     <h1 class="date" id="t-jour" tabindex="-1">&nbsp;</h1>
     <button class="autre-jour" id="vers-aujourdhui" hidden>Revenir à aujourd'hui</button>
+    <!-- moment 8 : le lundi, la semaine écoulée en une carte (vue une fois) -->
+    <article class="carte bilan" id="bilan" aria-labelledby="t-bilan" hidden>
+      <p class="puce attention"><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 C 12.7 7.8, 15.6 10.8, 21.5 12 C 15.6 13.2, 12.8 16.2, 12 21.5 C 11.1 16.2, 8.3 13.2, 2.5 12 C 8.3 10.8, 11.2 7.8, 12 2.5 Z"/></svg>Lundi, le bilan</p>
+      <h2 class="titre-carte" id="t-bilan">Ta semaine</h2>
+      <p class="petit encre-douce" id="bilan-dates"></p>
+      <ul class="bilan-liste" id="bilan-liste"></ul>
+      <button class="bouton-carte" id="fermer-bilan">Fermer</button>
+    </article>
     <div class="anneau" id="anneau">
       <svg width="250" height="250" viewBox="0 0 250 250" aria-hidden="true">
         <circle class="fond" cx="125" cy="125" r="112" fill="none" stroke-width="12"/>
@@ -131,8 +196,16 @@
       </svg>
       <div class="centre"><b class="num" id="reste">—</b><span class="gris" id="reste-libelle">à manger</span></div>
     </div>
-    <div class="macros num"><span><b id="prot">0</b> / <span id="prot-cible">—</span> g prot.</span></div>
-    <div class="repas" id="repas-liste"></div>
+    <!-- moment 4 : cible atteinte à ± 5 % (anneau menthe) ; moment 3 : protéines atteintes (badge menthe) -->
+    <p class="puce succes etat-anneau" id="etat-anneau" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 L 10 17 L 19 7"/></svg>Cible atteinte</p>
+    <div class="macros num"><span id="macros-prot"><b id="prot">0</b> / <span id="prot-cible">—</span> g prot.</span>
+      <span class="puce succes" id="badge-proteines" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 L 10 17 L 19 7"/></svg>Protéines atteintes</span></div>
+    <!-- moment 5 : dépassement, bandeau discret, sans reproche -->
+    <div class="bandeau" id="bandeau-depassement" hidden>
+      <svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15 C 6 11, 8 11, 10.5 13.5 C 13 16, 15 15.5 17 12 L 20.5 7.5 M15.8 7.2 L 20.7 7.3 L 20.4 12"/></svg>
+      <p><b class="bandeau-titre"></b><span>Une journée ne fait pas la semaine.</span></p>
+    </div>
+    <div class="repas carte" id="repas-liste"></div>
     <p class="erreur" data-erreur="jour" role="alert"></p>
     <div class="bas">
       <button class="plus" data-go="ajout" aria-label="Ajouter">+</button>
@@ -150,7 +223,7 @@
     </div>
     <p class="detail etat-recherche" id="etat-recherche" aria-live="polite"></p>
     <p class="erreur" data-erreur="ajout" role="alert"></p>
-    <div class="resultats" id="resultats"></div>
+    <div class="resultats carte" id="resultats"></div>
     <div class="recents" id="recents-bloc" hidden><h2>Récents</h2><div id="recents"></div></div>
   </section>
 
@@ -189,8 +262,13 @@
   <!-- C'EST NOTÉ -->
   <section class="screen centre-texte" data-id="ajoute" aria-labelledby="t-ajoute">
     <button class="retour" data-retour>‹ Retour</button>
-    <h1 class="titre haut" id="t-ajoute" tabindex="-1">C'est noté.</h1>
+    <svg class="coche" viewBox="0 0 120 90" aria-hidden="true"><path pathLength="1" d="M14 50 C 24 58, 34 68, 44 78 C 60 52, 80 28, 108 10"/></svg>
+    <h1 class="titre" id="t-ajoute" tabindex="-1">C'est noté.</h1>
     <p class="doux" id="ajoute-texte">&nbsp;</p>
+    <div class="bandeau" id="ajoute-bandeau" hidden>
+      <svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15 C 6 11, 8 11, 10.5 13.5 C 13 16, 15 15.5 17 12 L 20.5 7.5 M15.8 7.2 L 20.7 7.3 L 20.4 12"/></svg>
+      <p><b class="bandeau-titre"></b><span>Une journée ne fait pas la semaine.</span></p>
+    </div>
     <div class="bas"><button class="bouton plein" id="apres-ajout">Retour</button><button class="bouton lien" id="annuler-ajout">Annuler</button></div>
   </section>
 
@@ -198,7 +276,7 @@
   <section class="screen" data-id="repas" aria-labelledby="t-repas">
     <button class="retour" data-retour>‹ Retour</button>
     <h1 class="titre titre-moyen" id="t-repas" tabindex="-1">&nbsp;</h1>
-    <div id="repas-lignes" class="liste-repas"></div>
+    <div id="repas-lignes" class="liste-repas carte"></div>
     <p class="erreur" data-erreur="repas" role="alert"></p>
     <div class="bas"><button class="bouton plein" id="ajouter-au-repas">Ajouter à ce repas</button></div>
   </section>
@@ -207,9 +285,9 @@
   <section class="screen" data-id="semaine" aria-labelledby="t-semaine">
     <h1 class="titre titre-moyen centre-texte" id="t-semaine" tabindex="-1">7 derniers jours</h1>
     <svg class="barres" id="barres" viewBox="0 0 330 150" role="img" aria-label="Calories des 7 derniers jours"></svg>
-    <div class="grand num grand-moyen" id="moyenne">—</div>
+    <div class="grand num grand-moyen cercle" id="moyenne">—</div>
     <p class="unite" id="moyenne-texte">&nbsp;</p>
-    <div id="semaine-liste"></div>
+    <div id="semaine-liste" class="carte"></div>
     <p class="erreur" data-erreur="semaine" role="alert"></p>
     <div class="bas">
       <nav class="onglets" aria-label="Onglets"><button data-onglet="jour">Jour</button><button class="on" data-onglet="semaine">Semaine</button><button data-onglet="moi">Moi</button></nav>
@@ -219,7 +297,7 @@
   <!-- MOI -->
   <section class="screen" data-id="moi" aria-labelledby="t-moi">
     <h1 class="titre titre-moyen" id="t-moi" tabindex="-1">Moi</h1>
-    <div class="moi-liste">
+    <div class="moi-liste carte">
       <button class="ligne" data-go="infos"><span>Mes infos</span><span class="gris num" id="moi-poids">—</span></button>
       <button class="ligne" data-go="calculdetail"><span>Objectif</span><span class="gris num" id="moi-objectif">—</span></button>
       <button class="ligne" id="refaire"><span>Refaire le réglage</span><span class="gris">›</span></button>
@@ -239,7 +317,7 @@
   <section class="screen" data-id="infos" aria-labelledby="t-infos">
     <button class="retour" data-retour>‹ Retour</button>
     <h1 class="titre titre-moyen" id="t-infos" tabindex="-1">Mes infos</h1>
-    <div class="champs infos">
+    <div class="champs infos carte">
       <div class="ligne"><label for="infos-poids">Poids</label><input id="infos-poids" class="num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"><span class="gris">kg</span></div>
       <div class="ligne"><label for="infos-taille">Taille</label><input id="infos-taille" class="num" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done"><span class="gris">cm</span></div>
       <div class="ligne"><label for="infos-age">Âge</label><input id="infos-age" class="num" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done"><span class="gris">ans</span></div>
@@ -257,7 +335,7 @@
     <p class="erreur" data-erreur="infos" role="alert"></p>
     <h2 class="sous-titre">Pesées</h2>
     <p class="petit doux">Chaque nouveau poids est gardé avec sa date.</p>
-    <ol class="pesees" id="pesees"></ol>
+    <ol class="pesees carte" id="pesees"></ol>
   </section>
 
   <!-- EXPORTER : filtres, CSV pour Excel ou classeur Excel, feuille de partage sur iPhone -->
@@ -309,6 +387,11 @@
     <div class="bas"><button class="bouton plein" id="reessayer">Réessayer</button></div>
   </section>
 </main>
+
+<!-- moments (lot web v3) : cartes qui se posent, < 2 s, toucher pour passer ; décoratives pour les lecteurs
+     d'écran, qui lisent la même phrase dans #annonce ; coupées si « réduire les animations » -->
+<div class="moments" id="moments" aria-hidden="true"></div>
+<p class="sr" id="annonce" role="status" aria-live="polite"></p>
 
 <dialog class="feuille" id="infobulle" aria-labelledby="t-infobulle">
   <div class="poignee" aria-hidden="true"></div>

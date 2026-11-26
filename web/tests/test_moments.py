@@ -218,9 +218,9 @@ class ApiMoments(unittest.TestCase):
         code, r = self.ajoute("ciqual:19024", 100, id_client="essai-0001")  # réessai : même ligne, pas de fête
         self.assertEqual((code, r["moments"]), (200, []))
         self.assertEqual(types(self.ajoute("ciqual:19024", 100)[1]["moments"]), [])
-        # saumon : 205 kcal et 22,5 g pour 100 g ; protéines visées 1,8 g/kg × 87 = 156,6 g
-        self.assertEqual(types(self.ajoute("ciqual:26037", 600)[1]["moments"]), [])  # 21 + 135 = 156 g : pas encore
-        r = self.ajoute("ciqual:26037", 10)[1]  # 156 + 2,25 g ≥ 156,6 : protéines atteintes
+        # saumon : 205 kcal et 22,5 g pour 100 g ; protéines visées 1,8 g/kg × 77 (poids visé) = 138,6 g
+        self.assertEqual(types(self.ajoute("ciqual:26037", 500)[1]["moments"]), [])  # 21 + 112,5 g : pas encore
+        r = self.ajoute("ciqual:26037", 30)[1]  # 133,5 + 6,75 g ≥ 138,6 : protéines atteintes
         self.assertEqual(types(r["moments"]), ["proteines"])
         cible = self.calc["cible_kcal"]
         mange = r["jour"]["mange_kcal"]
@@ -238,7 +238,7 @@ class ApiMoments(unittest.TestCase):
 
     def test_proteines_au_passage_seulement(self):
         self.ajoute("ciqual:26037", 600)  # 135 g
-        r = self.ajoute("ciqual:26037", 100)[1]  # 157,5 g ≥ 156,6
+        r = self.ajoute("ciqual:26037", 100)[1]  # 157,5 g ≥ 138,6
         self.assertIn("proteines", types(r["moments"]))
         self.assertNotIn("proteines", types(self.ajoute("ciqual:19024", 50)[1]["moments"]))
 

@@ -59,6 +59,9 @@
     idAjout: null, // clé d'idempotence de l'ajout en cours (un réessai ne double pas la ligne)
     scintilleVu: null,
     fichier: null,
+    revelation: false, // moment 1 en cours de lancement (fin du réglage)
+    bilan: null, // moment 8 : { lundi } une fois la carte du lundi demandée dans ce lancement
+    bilanFerme: null, // lundi dont la carte a été fermée
   };
 
   // ---------- outils
@@ -159,7 +162,13 @@
       const on = s.dataset.id === id;
       s.classList.toggle("on", on);
       s.style.transform = "";
-      if (on && s.dataset.id === "calcul") { s.classList.remove("calcul"); void s.offsetWidth; s.classList.add("calcul"); }
+      if (on && s.dataset.id === "calcul") {
+        // moment 1 : la révélation se joue à la fin du réglage seulement ; revenir sur l'écran montre le chiffre posé
+        s.classList.remove("calcul");
+        s.classList.toggle("fini", !etat.revelation);
+        void s.offsetWidth;
+        s.classList.add("calcul");
+      }
     }
     etat.ecran = id;
     if (id !== "scan") arreteCamera();
@@ -248,10 +257,17 @@
       }
     }
   }
-  // ---------- effets (demande de Meddy du 26/11) : courts (< 1 s), palette de la maquette, transform et
+  // ---------- effets (demande de Meddy du 26/11) : courts (< 1 s), couleurs lues dans les jetons CSS, transform et
   // opacity seulement ; aucun avec « réduire les animations », aucun sur un écran qui montre le logo ;
   // l'action n'attend jamais l'effet (les particules vivent dans <body>, par-dessus l'écran suivant).
-  const PALETTE = ["#7161ef", "#957fef", "#b79ced", "#dec0f1", "#caf0f8"];
+  const jeton = (nom) => getComputedStyle(document.documentElement).getPropertyValue(nom).trim();
+  const couleurs = (...noms) => noms.map(jeton);
+  const VIOLETS = () => couleurs("--violet", "--violet-nuit", "--creme", "--info", "--violet-nuit");
+  const DORES = () => couleurs("--dore", "--creme", "--dore", "--violet-nuit", "--dore");
+  const MENTHES = () => couleurs("--menthe", "--creme", "--dore", "--menthe", "--info");
+  // app.css est chargé avant ce script (feuille bloquante, script « defer ») : les jetons sont lisibles ici
+  let PALETTE = VIOLETS();
+  const palette = () => (PALETTE.every(Boolean) ? PALETTE : (PALETTE = VIOLETS()));
   const effetsPermis = () => !reduit() && !$(".screen.on .medaillon");
   function particule(classe, x, y, vars, couleur, parent = document.body) {
     const s = document.createElement("span");
@@ -266,22 +282,23 @@
     return s;
   }
   const hasard = (a, b) => a + Math.random() * (b - a);
-  function etincelles(x, y) {
+  function etincelles(x, y, teintes = palette(), n = 22) {
     if (!effetsPermis()) return;
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, d = hasard(40, 130);
       particule("etincelle", x, y, { "--dx": `${Math.cos(a) * d}px`, "--dy": `${Math.sin(a) * d - 30}px` },
-        PALETTE[i % PALETTE.length]);
+        teintes[i % teintes.length]);
     }
   }
-  // poussière qui s'échappe du « + »
-  function poudre(bouton) {
+  // poussière qui s'échappe du « + » (ou du chapeau, à la fin du réglage)
+  function poudre(bouton, n = 16, haut = false, teintes = palette()) {
     if (!effetsPermis()) return;
     const r = bouton.getBoundingClientRect();
-    for (let i = 0; i < 16; i++) {
-      const a = hasard(-Math.PI * 0.95, -Math.PI * 0.05), d = hasard(30, 90);
-      particule("poudre", r.left + r.width / 2 + hasard(-12, 12), r.top + r.height / 2 + hasard(-8, 8),
-        { "--dx": `${Math.cos(a) * d}px`, "--dy": `${Math.sin(a) * d}px` }, PALETTE[i % PALETTE.length]);
+    const y0 = haut ? r.top + r.height * 0.3 : r.top + r.height / 2;
+    for (let i = 0; i < n; i++) {
+      const a = hasard(-Math.PI * 0.95, -Math.PI * 0.05), d = hasard(30, haut ? 140 : 90);
+      particule("poudre", r.left + r.width / 2 + hasard(-r.width * 0.25, r.width * 0.25), y0 + hasard(-8, 8),
+        { "--dx": `${Math.cos(a) * d}px`, "--dy": `${Math.sin(a) * d}px` }, teintes[i % teintes.length]);
     }
   }
   // traînée d'étoiles derrière le pouce du curseur des grammes
@@ -294,24 +311,25 @@
     const min = +curseur.min || 0, max = +curseur.max || 100;
     const x = r.left + ((curseur.valueAsNumber - min) / (max - min)) * r.width;
     particule("trainee", x + hasard(-6, 6), r.top + r.height / 2 + hasard(-6, 6),
-      { "--dx": `${hasard(-14, 14)}px`, "--dy": `${hasard(-26, -12)}px` }, PALETTE[Math.floor(hasard(0, 5))]);
+      { "--dx": `${hasard(-14, 14)}px`, "--dy": `${hasard(-26, -12)}px` }, palette()[Math.floor(hasard(0, palette().length))]);
   }
-  // petite pluie d'étoiles (pesée enregistrée, fin du réglage)
-  function pluie() {
+  // pluie d'étoiles : violette à la fin du réglage, dorée pour une pesée, un jalon ou une série
+  function pluie(teintes = palette(), n = 18) {
     if (!effetsPermis()) return;
     const l = window.innerWidth;
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < n; i++) {
       const s = particule("pluie", hasard(0.06, 0.94) * l, hasard(-10, 40),
-        { "--dy": `${hasard(120, 260)}px`, "--r": `${hasard(-90, 90)}deg` }, PALETTE[i % PALETTE.length]);
+        { "--dy": `${hasard(120, 260)}px`, "--r": `${hasard(-90, 90)}deg` }, teintes[i % teintes.length]);
       s.style.animationDelay = `${hasard(0, 0.06).toFixed(2)}s`;
     }
   }
-  // anneau du jour qui scintille quand la cible est atteinte (± 5 %), une fois par jour et par lancement
+  // moment 4 : l'anneau passe en menthe et scintille quand la cible est atteinte (± 5 %, calculé par le
+  // serveur), une fois par jour et par lancement
   function scintilleAnneau(j, delai) {
-    if (!j.cible_kcal || Math.abs(j.mange_kcal - j.cible_kcal) > 0.05 * j.cible_kcal) return;
-    if (etat.scintilleVu === j.date || !effetsPermis()) return;
+    if (j.etat !== "atteinte" || etat.scintilleVu === j.date || !effetsPermis()) return;
     etat.scintilleVu = j.date;
     const anneau = $("#anneau");
+    const teintes = MENTHES();
     setTimeout(() => {
       if (etat.ecran !== "jour") return;
       anneau.classList.add("scintille");
@@ -320,10 +338,81 @@
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * Math.PI * 2 + hasard(-0.15, 0.15);
         particule("etoile-anneau", cx + Math.cos(a) * rayon, cy + Math.sin(a) * rayon,
-          { "--dx": `${Math.cos(a) * 18}px`, "--dy": `${Math.sin(a) * 18}px` }, PALETTE[i % PALETTE.length]);
+          { "--dx": `${Math.cos(a) * 18}px`, "--dy": `${Math.sin(a) * 18}px` }, teintes[i % teintes.length]);
       }
       setTimeout(() => anneau.classList.remove("scintille"), 950);
     }, delai);
+  }
+
+  // ---------- moments (lot web v3) : le serveur décide (merlin_web/moments.py), l'appli montre.
+  // Carte qui se pose en haut de l'écran, part seule avant 2 s, toucher pour passer ; ne bloque rien.
+  // Lecteur d'écran : la même phrase dans #annonce. « Réduire les animations » : pas de carte ni de particule.
+  const NS = "http://www.w3.org/2000/svg";
+  const PICTOS = {
+    etoile: ["M12 2.5 C 12.7 7.8, 15.6 10.8, 21.5 12 C 15.6 13.2, 12.8 16.2, 12 21.5 C 11.1 16.2, 8.3 13.2, 2.5 12 C 8.3 10.8, 11.2 7.8, 12 2.5 Z", true],
+    coche: ["M5 12.5 L 10 17 L 19 7", false],
+    anneau: ["M12 3.5 C 17 3.5, 20.5 7.2, 20.5 12 C 20.5 16.8, 16.8 20.5, 12 20.5 C 7.2 20.5, 3.5 16.8, 3.5 12 C 3.5 8.5, 5.3 5.8, 8 4.4 M8.2 12.2 L 11 15 L 16 9", false],
+    calendrier: ["M4.5 6.5 L 19.5 6.5 L 19.5 20 L 4.5 20 Z M4.5 10.5 L 19.5 10.5 M8.5 4 L 8.5 8 M15.5 4 L 15.5 8 M9 15.3 L 11.2 17.4 L 15.3 13", false],
+    vague: ["M3 15 C 6 11, 8 11, 10.5 13.5 C 13 16, 15 15.5 17 12 L 20.5 7.5 M15.8 7.2 L 20.7 7.3 L 20.4 12", false],
+    balance: ["M5.5 5.5 L 18.5 5.5 C 19.6 5.5, 20 6, 20 7 L 20 19 C 20 19.8, 19.6 20.2, 18.8 20.2 L 5.2 20.2 C 4.4 20.2, 4 19.8, 4 19 L 4 7 C 4 6, 4.5 5.5, 5.5 5.5 Z M8 11 C 8.5 8, 15.5 8, 16 11 M12 11 L 14 8.8", false],
+  };
+  const PICTO_DE = { premier: "etoile", serie: "calendrier", cible: "anneau", proteines: "coche", depassement: "vague",
+    pesee: "balance", jalon: "etoile" };
+  function picto(nom) {
+    const [d, plein] = PICTOS[nom] || PICTOS.etoile;
+    const s = document.createElementNS(NS, "svg");
+    s.setAttribute("viewBox", "0 0 24 24");
+    s.setAttribute("class", plein ? "picto plein" : "picto");
+    s.setAttribute("aria-hidden", "true");
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d);
+    s.append(p);
+    return s;
+  }
+  // Les moments d'une même action arrivent ensemble (deux cartes au plus, la plus importante en haut ; le
+  // serveur les trie) et repartent ensemble : jamais plus de 2 s d'écran, quelle que soit l'action.
+  const MAX_CARTES = 2;
+  let groupe = null;
+  function annonce(liste) {
+    $("#annonce").textContent = liste.map((m) => `${m.titre}.${m.texte ? ` ${m.texte}` : ""}`).join(" ");
+  }
+  function effetsDuMoment(m, carte) {
+    const r = carte.getBoundingClientRect();
+    const x = r.left + 32, y = r.top + r.height / 2;
+    if (m.type === "premier") etincelles(x, y, VIOLETS(), 18);
+    else if (m.type === "proteines" || m.type === "cible") etincelles(x, y, MENTHES(), 14);
+    else if (m.type === "serie" || m.type === "jalon") pluie(DORES(), 26);
+    else if (m.type === "pesee") pluie(DORES(), 12);
+  }
+  function finGroupe(g) {
+    if (!g || g.fini) return;
+    g.fini = true;
+    clearTimeout(g.minute);
+    for (const c of g.cartes) c.remove();
+    if (groupe === g) groupe = null;
+  }
+  function joueMoments(liste) {
+    if (!liste || !liste.length) return;
+    annonce(liste); // lecteur d'écran : tous les moments, même ceux qui n'ont pas de carte
+    if (reduit()) return; // coupés : l'information reste à l'écran (anneau, badge, bandeau) et dans #annonce
+    finGroupe(groupe); // une nouvelle action remplace les cartes encore posées
+    const g = { cartes: [], fini: false, minute: null };
+    liste.slice(0, MAX_CARTES).forEach((m, i) => {
+      const carte = el("div", { class: i ? "moment second" : "moment", "data-moment": m.type, "data-ton": m.ton },
+        el("span", { class: "disque" }, picto(PICTO_DE[m.type])),
+        el("div", {}, el("p", { class: "moment-titre", texte: m.titre }), m.texte ? el("p", { class: "moment-texte", texte: m.texte }) : null));
+      carte.addEventListener("animationend", (e) => { if (e.animationName === "envol" && i === 0) finGroupe(g); });
+      carte.addEventListener("click", () => { // toucher pour passer
+        for (const c of g.cartes) c.classList.add("passe");
+        clearTimeout(g.minute);
+        g.minute = setTimeout(() => finGroupe(g), 200);
+      });
+      g.cartes.push(carte);
+      $("#moments").append(carte);
+    });
+    g.minute = setTimeout(() => finGroupe(g), 1950); // garde-fou : jamais plus de 2 s à l'écran
+    groupe = g;
+    effetsDuMoment(liste[0], g.cartes[0]); // les effets du plus important seulement : un seul élément qui bouge
   }
   // légère lueur sous le doigt, sur les boutons principaux seulement
   document.addEventListener("pointerdown", (e) => {
@@ -443,8 +532,25 @@
     etat.profil = r.profil;
     $("#calcul-kcal").textContent = ent(r.profil.calcul.cible_kcal);
     poseDate(aujourdhui());
+    etat.revelation = true;
     montre("calcul");
-    pluie();
+    etat.revelation = false;
+    revelation();
+  }
+  // moment 1 (lot web v3) : le chiffre sort du chapeau (CSS, 1,4 s), dans une poussière violette ;
+  // toucher l'écran passe la révélation (classe « fini »). Rien si « réduire les animations ».
+  let minutesRevelation = [];
+  function revelation() {
+    for (const m of minutesRevelation) clearTimeout(m);
+    const chapeau = $('.screen[data-id="calcul"] .chapeau-calcul');
+    const souffle = () => { if (etat.ecran === "calcul" && !$('.screen[data-id="calcul"]').classList.contains("fini")) poudre(chapeau, 14, true, VIOLETS()); };
+    souffle();
+    minutesRevelation = [setTimeout(souffle, 350), setTimeout(souffle, 700)];
+  }
+  function passeRevelation() {
+    for (const m of minutesRevelation) clearTimeout(m);
+    $('.screen[data-id="calcul"]').classList.add("fini");
+    for (const p of $$(".effet.poudre")) p.remove();
   }
 
   // ---------- voir le calcul
@@ -474,18 +580,26 @@
       const de = etat.animerDe;
       etat.animerDe = null;
       rendJour(etat.jour, de);
-      return;
+    } else {
+      rendJour(await api("GET", `/api/jour?date=${etat.date}`));
     }
-    rendJour(await api("GET", `/api/jour?date=${etat.date}`));
+    await bilanDuLundi();
   };
   function rendJour(j, de = null) {
     etat.jour = j;
     $("#t-jour").textContent = majuscule(dateFr(j.date, { weekday: "long", day: "numeric", month: "long" }));
     $("#vers-aujourdhui").hidden = j.date === aujourdhui();
     const reste = j.reste_kcal;
-    const trop = reste != null && reste < 0;
-    $("#anneau").classList.toggle("trop", trop);
-    $("#reste-libelle").textContent = trop ? "de trop" : "à manger";
+    const dessus = reste != null && reste < 0;
+    // état du jour calculé par le serveur (moments.py) : menthe dans la cible à ± 5 %, corail en accent au-delà ;
+    // chaque couleur a son mot (WCAG 1.4.1)
+    const anneau = $("#anneau");
+    anneau.classList.toggle("atteinte", j.etat === "atteinte");
+    anneau.classList.toggle("depasse", j.etat === "depasse");
+    $("#reste-libelle").textContent = dessus ? "au-dessus" : "à manger";
+    $("#etat-anneau").hidden = j.etat !== "atteinte";
+    $("#badge-proteines").hidden = !j.proteines_atteintes;
+    montreBandeau($("#bandeau-depassement"), j, de != null);
     const frac = j.cible_kcal ? Math.min(1, Math.max(0, j.mange_kcal / j.cible_kcal)) : 0;
     const arc = $("#arc");
     const pose = () => { arc.style.strokeDashoffset = String(CIRC * (1 - frac)); };
@@ -501,6 +615,63 @@
       const info = j.repas[r];
       z.append(el("button", { class: "ligne", "data-ouvre-repas": r, onclick: () => { etat.repasOuvert = r; montre("repas"); } },
         el("span", { texte: NOMS_REPAS[r] }), el("span", { class: "gris num", texte: info.lignes.length ? ent(info.energie_kcal) : "—" })));
+    }
+  }
+
+  // moment 5 : dépassement signalé sans reproche, un bandeau à bord corail (jamais un fond plein)
+  function montreBandeau(b, j, arrive) {
+    const dessus = j.etat === "depasse" && j.ecart_kcal != null;
+    const etaitCache = b.hidden;
+    b.hidden = !dessus;
+    if (!dessus) return;
+    $(".bandeau-titre", b).textContent = `${ent(j.ecart_kcal)} kcal au-dessus de ta cible`;
+    b.classList.toggle("arrive", arrive && etaitCache && !reduit());
+  }
+
+  // ---------- moment 8 : le lundi, la semaine écoulée en une carte, vue une fois
+  const CLE_BILAN = "merlin.bilan-vu";
+  const lireVu = () => { try { return localStorage.getItem(CLE_BILAN); } catch { return null; } };
+  const noteVu = (d) => { try { localStorage.setItem(CLE_BILAN, d); } catch { /* stockage refusé : la carte reviendra */ } };
+  const estLundi = (iso) => new Date(`${iso}T12:00:00`).getDay() === 1;
+  async function bilanDuLundi() {
+    const carte = $("#bilan");
+    const auj = aujourdhui();
+    if (etat.date !== auj || !estLundi(auj) || etat.bilanFerme === auj) { carte.hidden = true; return; }
+    if (etat.bilan && etat.bilan.lundi === auj) return; // déjà posé dans ce lancement : il reste jusqu'à « Fermer »
+    if (lireVu() === auj) { carte.hidden = true; return; } // vu lors d'un lancement précédent
+    let r;
+    try {
+      r = await api("GET", `/api/bilan?lundi=${auj}`);
+    } catch (e) {
+      if (e instanceof HorsLigne || e instanceof NonConnecte) throw e;
+      carte.hidden = true; // une carte bonus : son échec n'affiche pas d'erreur sur le jour
+      return;
+    }
+    if (etat.ecran !== "jour" || aujourdhui() !== auj) return;
+    etat.bilan = { lundi: auj };
+    if (!r.bilan) { carte.hidden = true; return; }
+    rendBilan(r.bilan);
+    noteVu(auj);
+    carte.hidden = false;
+    carte.classList.toggle("arrive", !reduit());
+  }
+  function rendBilan(b) {
+    const court = (iso) => dateFr(iso, { weekday: "long", day: "numeric", month: "long" });
+    $("#bilan-dates").textContent = `Du ${court(b.du)} au ${court(b.au)}`;
+    const z = $("#bilan-liste");
+    z.textContent = "";
+    const pluriel = (n, mot) => `${mot}${n > 1 ? "s" : ""}`;
+    const li = (...enfants) => z.append(el("li", {}, ...enfants));
+    li(el("b", { class: "num", texte: String(b.jours_notes) }), ` ${pluriel(b.jours_notes, "jour")} ${pluriel(b.jours_notes, "noté")} sur 7`);
+    li(el("b", { class: "num", texte: ent(b.moyenne_kcal) }), " kcal par jour en moyenne",
+      b.cible_kcal ? el("span", { class: "encre-douce", texte: `(cible ${ent(b.cible_kcal)})` }) : null);
+    // menthe et coche pour ce qui est atteint ; un zéro reste neutre
+    const compteur = (n) => el("b", { class: n > 0 ? "num ok" : "num", texte: n > 0 ? `✓ ${n}` : "0" });
+    if (b.cible_kcal) li(compteur(b.jours_dans_cible), ` ${pluriel(b.jours_dans_cible, "jour")} dans la cible`);
+    li(compteur(b.jours_proteines), ` ${pluriel(b.jours_proteines, "jour")} avec tes protéines`);
+    if (b.variation_kg != null) {
+      const v = b.variation_kg;
+      li(el("b", { class: "num poids", texte: `${v > 0 ? "+" : v < 0 ? "−" : ""}${dec(Math.abs(v))} kg` }), " sur la semaine");
     }
   }
 
@@ -631,8 +802,11 @@
       p.textContent = "";
       if (reste == null) p.textContent = "Fais le réglage pour voir ce qu'il te reste.";
       else if (reste >= 0) p.append("Il te reste ", el("b", { class: "num", texte: ent(reste) }), " calories.");
-      else p.append("Tu as dépassé de ", el("b", { class: "num", texte: ent(-reste) }), " calories.");
+      else if (r.jour.etat === "atteinte") p.append("Pile dans ta cible, à ", el("b", { class: "num", texte: ent(-reste) }), " calories près.");
+      else p.append("Ta journée en est à ", el("b", { class: "num", texte: ent(r.jour.mange_kcal) }), " calories.");
+      montreBandeau($("#ajoute-bandeau"), r.jour, true); // moment 5, sans reproche
       montre("ajoute", { mode: "remplacer" }); // le retour ne repasse pas par la quantité déjà notée
+      joueMoments(r.moments); // moments 2 à 5 et 7, décidés par le serveur au passage d'un seuil
     } finally {
       b.disabled = false;
     }
@@ -712,7 +886,7 @@
       rect.setAttribute("width", String(largeur - 20));
       rect.setAttribute("height", String(h));
       rect.setAttribute("rx", "6");
-      rect.setAttribute("class", j.lignes ? "b" : "b vide");
+      rect.setAttribute("class", !j.lignes ? "b vide" : dansCible(j) ? "b atteinte" : "b");
       svg.append(rect);
     });
     if (cible) {
@@ -733,9 +907,12 @@
     for (const j of [...jours].reverse()) {
       z.append(el("button", { class: "ligne", "data-jour": j.date, onclick: () => { poseDate(j.date); montre("jour"); } },
         el("span", { texte: majuscule(dateFr(j.date, { weekday: "short", day: "numeric", month: "short" })) }),
-        el("span", { class: "gris num", texte: j.lignes ? `${ent(j.mange_kcal)}${j.cible_kcal ? ` / ${ent(j.cible_kcal)}` : ""}` : "—" })));
+        el("span", { class: "gris num", texte: j.lignes ? `${ent(j.mange_kcal)}${j.cible_kcal ? ` / ${ent(j.cible_kcal)}` : ""}` : "—" },
+          j.lignes && dansCible(j) ? el("span", { class: "ok", texte: "✓ cible" }) : null)));
     }
   };
+  // même règle que le serveur (moments.etat_jour) : cible du jour à ± 5 %
+  const dansCible = (j) => !!j.cible_kcal && Math.abs(j.mange_kcal - j.cible_kcal) <= 0.05 * j.cible_kcal + 1e-9;
 
   // ---------- moi
   ENTREES.moi = () => {
@@ -814,7 +991,7 @@
       remplitInfos(etat.profil, x.alerte ? r.poids_kg : null);
       rendPesees((await api("GET", "/api/pesees")).pesees);
       info.textContent = x.alerte || "Enregistré";
-      if (!x.alerte) pluie();
+      joueMoments(x.moments); // moment 6 : pesée notée, jalon à chaque kilo perdu (doré, pluie d'étoiles)
       return;
     }
     const x = await api("PUT", "/api/profil", r);
@@ -1028,6 +1205,15 @@
   }));
   $("#ajouter-au-repas").addEventListener("click", () => { etat.repasForce = etat.repasOuvert; videRecherche(); montre("ajout"); });
   $("#vers-aujourdhui").addEventListener("click", action(async () => { poseDate(aujourdhui()); await ENTREES.jour(); }, "jour"));
+  // moment 1 : toucher l'écran (hors boutons) passe la révélation de la cible
+  $('.screen[data-id="calcul"]').addEventListener("click", (e) => { if (!e.target.closest("button")) passeRevelation(); });
+  // moment 8 : la carte du lundi se ferme et ne revient pas ce lundi
+  $("#fermer-bilan").addEventListener("click", () => {
+    etat.bilanFerme = aujourdhui();
+    noteVu(etat.bilanFerme);
+    $("#bilan").hidden = true;
+    $("#t-jour").focus({ preventScroll: true });
+  });
   $("#form-code").addEventListener("submit", (e) => { e.preventDefault(); action(() => chercheCode($("#code").value), "scan")(); });
   $("#refaire").addEventListener("click", action(async () => {
     if (etat.profil) Object.assign(etat.reglage, etat.profil.reglage);
