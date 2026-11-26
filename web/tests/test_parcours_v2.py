@@ -186,7 +186,7 @@ class RetourEtDonnees(Navigateur):
                 else:
                     self.assertEqual(boutons, ["‹ Retour"])
         # ajouter → quantité → ‹ → recherche → retour système → jour
-        page.locator(".screen.on").get_by_role("button", name="Ajouter").tap()
+        page.locator(".screen.on").get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajout")
         page.fill("#recherche", "saumon")
         page.locator('#resultats [data-cle="ciqual:26037"]').tap()
@@ -248,14 +248,14 @@ class RetourEtDonnees(Navigateur):
         # ajouter un aliment, recharger : il est au journal
         self.retour(page.locator(".screen.on")).tap()
         self.ecran(page, "moi").get_by_role("button", name="Jour").tap()
-        page.locator(".screen.on").get_by_role("button", name="Ajouter").tap()
+        page.locator(".screen.on").get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajout")
         page.fill("#recherche", "skyr")
         page.locator('#resultats [data-cle="ciqual:19024"]').tap()
         s = self.ecran(page, "portion")
         page.fill("#quantite", "200")
         s.get_by_role("button", name="Matin").tap()
-        s.get_by_role("button", name="Ajouter").tap()
+        s.get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajoute").get_by_role("button", name="Retour", exact=True).tap()
         self.ecran(page, "jour")
         page.reload()

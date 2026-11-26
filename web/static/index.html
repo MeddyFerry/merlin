@@ -44,11 +44,11 @@
       <path pathLength="1" d="M46 110 L 54 110 M107 110 L 115 110"/>
       <path pathLength="1" class="a-dore" d="M141 14 C 142 19, 144 21, 149 22 C 144 23, 142 25, 141 30 C 140 25, 138 23, 133 22 C 138 21, 140 19, 141 14 Z"/>
     </svg>
-    <div class="saisie-grande"><input id="poids" class="num" type="text" inputmode="decimal" autocomplete="off" aria-label="Poids en kilos"><span>kg</span></div>
+    <div class="saisie-grande"><input id="poids" class="num" type="text" inputmode="decimal" autocomplete="off" placeholder="80" aria-label="Poids en kilos" aria-describedby="aide-poids"><span>kg</span><button type="button" class="effacer" data-efface="poids" aria-label="Effacer" hidden>×</button></div>
     <input id="poids-curseur" class="curseur" type="range" min="40" max="200" step="0.1" aria-label="Glisser pour ajuster le poids">
-    <p class="detail">Glisse pour ajuster</p>
+    <p class="aide" id="aide-poids">Ton poids du jour, sur la balance. Tape-le ou glisse.</p>
     <p class="erreur" data-erreur="poids" role="alert"></p>
-    <div class="bas"><button class="bouton plein" data-suivant="poids">Suivant</button></div>
+    <div class="bas"><button class="bouton plein" data-suivant="poids" disabled>Suivant</button></div>
   </section>
 
   <!-- 2 TAILLE, ÂGE, SEXE -->
@@ -65,13 +65,15 @@
       <path pathLength="1" d="M141 77 L 147 77 L 147 95 L 141 95"/>
     </svg>
     <div class="champs carte">
-      <div class="ligne"><label for="taille">Taille</label><input id="taille" class="num" type="text" inputmode="numeric" autocomplete="off"><span class="gris">cm</span></div>
-      <div class="ligne"><label for="age">Âge</label><input id="age" class="num" type="text" inputmode="numeric" autocomplete="off"><span class="gris">ans</span></div>
+      <div class="ligne"><label for="taille">Taille</label><input id="taille" class="num" type="text" inputmode="numeric" autocomplete="off" placeholder="175" aria-describedby="aide-taille"><button type="button" class="effacer" data-efface="taille" aria-label="Effacer" hidden>×</button><span class="gris">cm</span></div>
+      <div class="ligne"><label for="age">Âge</label><input id="age" class="num" type="text" inputmode="numeric" autocomplete="off" placeholder="35" aria-describedby="aide-age"><button type="button" class="effacer" data-efface="age" aria-label="Effacer" hidden>×</button><span class="gris">ans</span></div>
       <div class="ligne"><span id="l-sexe">Sexe</span><span class="bascule2" role="group" aria-labelledby="l-sexe">
         <button type="button" data-sexe="homme" aria-pressed="true">Homme</button><button type="button" data-sexe="femme" aria-pressed="false">Femme</button></span></div>
     </div>
+    <p class="aide" id="aide-taille">Ta taille en centimètres, sans chaussures.</p>
+    <p class="aide" id="aide-age">Ton âge en années : le corps dépense un peu moins avec l'âge.</p>
     <p class="erreur" data-erreur="taille" role="alert"></p>
-    <div class="bas"><button class="bouton plein" data-suivant="taille">Suivant</button></div>
+    <div class="bas"><button class="bouton plein" data-suivant="taille" disabled>Suivant</button></div>
   </section>
 
   <!-- 3 ACTIVITÉ (consigne de Meddy du 26/11) -->
@@ -134,11 +136,12 @@
       <path pathLength="1" class="a-dore" d="M134 20 C 135 25, 137 27, 142 28 C 137 29, 135 31, 134 36 C 133 31, 131 29, 126 28 C 131 27, 133 25, 134 20 Z"/>
       <path pathLength="1" class="a-dore" d="M24 40 C 25 43, 26 44, 29 45 C 26 46, 25 47, 24 50 C 23 47, 22 46, 19 45 C 22 44, 23 43, 24 40 Z"/>
     </svg>
-    <div class="saisie-grande"><input id="vise" class="num" type="text" inputmode="decimal" autocomplete="off" aria-label="Poids visé en kilos"><span>kg</span></div>
+    <div class="saisie-grande"><input id="vise" class="num" type="text" inputmode="decimal" autocomplete="off" placeholder="75" aria-label="Poids visé en kilos" aria-describedby="aide-vise"><span>kg</span><button type="button" class="effacer" data-efface="vise" aria-label="Effacer" hidden>×</button></div>
     <input id="vise-curseur" class="curseur" type="range" min="40" max="200" step="0.5" aria-label="Glisser pour ajuster le poids visé">
+    <p class="aide" id="aide-vise">Le poids que tu veux atteindre. Merlin en tire une date, sans forcer.</p>
     <p class="unite" id="vise-date" aria-live="polite">&nbsp;</p>
     <p class="erreur" data-erreur="cible" role="alert"></p>
-    <div class="bas"><button class="bouton magie" id="calculer">Que Merlin calcule</button></div>
+    <div class="bas"><button class="bouton magie" id="calculer" disabled>Que Merlin calcule</button></div>
   </section>
 
   <!-- CALCUL MAGIQUE : moment 1 (lot web v3), la cible du jour sort du chapeau ; toucher pour passer -->
@@ -149,7 +152,7 @@
       <p class="sur-titre">Ta cible du jour</p>
       <div class="sort-du-chapeau">
         <h1 class="grand num cercle" id="t-calcul" tabindex="-1"><span id="calcul-kcal">—</span></h1>
-        <p class="unite">calories par jour</p>
+        <p class="unite">calories <span id="calcul-phrase">par jour</span></p>
       </div>
       <svg class="illustration chapeau-calcul" data-illustration="chapeau" viewBox="0 0 160 120" aria-hidden="true">
         <path class="silhouette" d="M45 96 L 49 38 C 50 30, 110 29, 111 38 L 115 96 Z M20 98 C 21 89, 139 88, 140 97 C 140 106, 22 108, 20 98 Z"/>
@@ -163,6 +166,7 @@
       </svg>
     </div>
     <div class="bas">
+      <p class="ensuite" id="calcul-ensuite">Prochaine étape : note ton premier repas avec le <b>+</b>.</p>
       <button class="bouton plein" data-go="jour">C'est parti</button>
       <button class="bouton lien fleche" data-go="calculdetail">Voir le calcul</button>
     </div>
@@ -206,6 +210,10 @@
       <p><b class="bandeau-titre"></b><span>Une journée ne fait pas la semaine.</span></p>
     </div>
     <div class="repas carte" id="repas-liste"></div>
+    <div class="invitation" id="invitation" hidden>
+      <p>Rien de noté aujourd'hui. Note ton premier repas : touche le <b>+</b>.</p>
+      <svg class="fleche-plus" viewBox="0 0 60 70" aria-hidden="true"><path d="M30 4 C 22 18, 38 30, 29 46 C 27 51, 29 56, 30 62 M20 50 C 24 55, 27 59, 30 63 C 33 58, 36 54, 41 50"/></svg>
+    </div>
     <p class="erreur" data-erreur="jour" role="alert"></p>
     <div class="bas">
       <button class="plus" data-go="ajout" aria-label="Ajouter">+</button>
@@ -218,9 +226,11 @@
     <button class="retour" data-retour>‹ Retour</button>
     <h1 class="titre" id="t-ajout" tabindex="-1">Qu'as-tu mangé&nbsp;?</h1>
     <div class="champ">
-      <input id="recherche" type="search" placeholder="saumon…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Chercher un aliment">
+      <input id="recherche" type="search" placeholder="saumon…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Chercher un aliment" aria-describedby="aide-recherche">
+      <button type="button" class="effacer" data-efface="recherche" aria-label="Effacer" hidden>×</button>
       <button class="rond" data-go="scan" aria-label="Scanner un code-barres"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5h3M17 5h3v2M20 17v2h-3M7 19H4v-2M7 9v6M10 9v6M13 9v6M16 9v6"/></svg></button>
     </div>
+    <p class="aide" id="aide-recherche">Un mot suffit : saumon, skyr, pain… ou scanne le code-barres.</p>
     <p class="detail etat-recherche" id="etat-recherche" aria-live="polite"></p>
     <p class="erreur" data-erreur="ajout" role="alert"></p>
     <div class="resultats carte" id="resultats"></div>
@@ -231,12 +241,14 @@
   <section class="screen" data-id="scan" aria-labelledby="t-scan">
     <button class="retour" data-retour>‹ Retour</button>
     <h1 class="titre titre-moyen" id="t-scan" tabindex="-1">Code-barres</h1>
-    <div class="camera" id="camera" hidden><video id="video" playsinline muted></video></div>
+    <div class="camera" id="camera" hidden><video id="video" playsinline muted></video><div class="viseur" aria-hidden="true"></div></div>
     <p class="doux" id="scan-message"></p>
     <form class="champ champ-code" id="form-code">
-      <input id="code" type="text" inputmode="numeric" pattern="[0-9 ]*" placeholder="3017620422003" autocomplete="off" aria-label="Code-barres">
+      <input id="code" type="text" inputmode="numeric" pattern="[0-9 ]*" placeholder="3017620422003" autocomplete="off" aria-label="Code-barres" aria-describedby="aide-code">
+      <button type="button" class="effacer" data-efface="code" aria-label="Effacer" hidden>×</button>
       <button class="rond" type="submit" aria-label="Chercher le code"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></button>
     </form>
+    <p class="aide" id="aide-code">Les chiffres sous les barres (8 à 13).</p>
     <p class="erreur" data-erreur="scan" role="alert"></p>
   </section>
 
@@ -245,8 +257,10 @@
     <button class="retour" data-retour>‹ Retour</button>
     <h1 class="nom-portion" id="t-portion" tabindex="-1">&nbsp;</h1>
     <p class="source" id="portion-marque"></p>
-    <div class="saisie-grande"><input id="quantite" class="num" type="text" inputmode="decimal" autocomplete="off" aria-label="Quantité"><span id="portion-unite">g</span></div>
+    <div class="saisie-grande"><input id="quantite" class="num" type="text" inputmode="decimal" autocomplete="off" aria-label="Quantité" aria-describedby="aide-quantite"><span id="portion-unite">g</span><button type="button" class="effacer" data-efface="quantite" aria-label="Effacer" hidden>×</button></div>
     <input id="quantite-curseur" class="curseur" type="range" min="5" max="600" step="5" aria-label="Glisser pour ajuster la quantité">
+    <div class="portions-usuelles" id="portions-usuelles" role="group" aria-label="Portions" hidden></div>
+    <p class="aide centre-texte" id="aide-quantite">Pèse, ou choisis une portion. Glisse pour ajuster.</p>
     <p class="unite"><b class="num kcal-portion" id="portion-kcal">0</b> kcal · <span class="num" id="portion-prot">0</span> g prot.</p>
     <p class="source" id="portion-source"></p>
     <div class="repas-choix" role="group" aria-label="Repas">
@@ -318,9 +332,9 @@
     <button class="retour" data-retour>‹ Retour</button>
     <h1 class="titre titre-moyen" id="t-infos" tabindex="-1">Mes infos</h1>
     <div class="champs infos carte">
-      <div class="ligne"><label for="infos-poids">Poids</label><input id="infos-poids" class="num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"><span class="gris">kg</span></div>
-      <div class="ligne"><label for="infos-taille">Taille</label><input id="infos-taille" class="num" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done"><span class="gris">cm</span></div>
-      <div class="ligne"><label for="infos-age">Âge</label><input id="infos-age" class="num" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done"><span class="gris">ans</span></div>
+      <div class="ligne"><label for="infos-poids">Poids</label><input id="infos-poids" class="num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"><button type="button" class="effacer" data-efface="infos-poids" aria-label="Effacer" hidden>×</button><span class="gris">kg</span></div>
+      <div class="ligne"><label for="infos-taille">Taille</label><input id="infos-taille" class="num" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done"><button type="button" class="effacer" data-efface="infos-taille" aria-label="Effacer" hidden>×</button><span class="gris">cm</span></div>
+      <div class="ligne"><label for="infos-age">Âge</label><input id="infos-age" class="num" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done"><button type="button" class="effacer" data-efface="infos-age" aria-label="Effacer" hidden>×</button><span class="gris">ans</span></div>
       <div class="ligne"><span id="l-infos-sexe">Sexe</span><span class="bascule2" role="group" aria-labelledby="l-infos-sexe">
         <button type="button" data-infos-sexe="homme" aria-pressed="false">Homme</button><button type="button" data-infos-sexe="femme" aria-pressed="false">Femme</button></span></div>
       <div class="ligne"><label for="infos-activite">Activité</label><select id="infos-activite">
@@ -328,7 +342,7 @@
         <option value="tres">Très actif</option><option value="extreme">Extrêmement actif</option></select></div>
       <div class="ligne"><label for="infos-objectif">Objectif</label><select id="infos-objectif">
         <option value="perdre">Perdre du poids</option><option value="garder">Garder mon poids</option><option value="muscle">Prendre du muscle</option></select></div>
-      <div class="ligne" id="ligne-vise"><label for="infos-vise">Poids visé</label><input id="infos-vise" class="num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"><span class="gris">kg</span></div>
+      <div class="ligne" id="ligne-vise"><label for="infos-vise">Poids visé</label><input id="infos-vise" class="num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"><button type="button" class="effacer" data-efface="infos-vise" aria-label="Effacer" hidden>×</button><span class="gris">kg</span></div>
     </div>
     <button class="ligne cible-infos" data-go="calculdetail"><span>Ta cible</span><span class="num"><b id="infos-cible">—</b> kcal par jour ›</span></button>
     <p class="petit doux" id="infos-etat" aria-live="polite"></p>
@@ -356,7 +370,7 @@
       <button class="pastille" data-export-source="ciqual" aria-pressed="true">Ciqual</button><button class="pastille" data-export-source="usda" aria-pressed="true">USDA</button><button class="pastille" data-export-source="off" aria-pressed="true">OFF</button>
     </div>
     <h2 class="sous-titre"><label for="export-texte">Aliment</label></h2>
-    <input class="champ-simple" id="export-texte" type="search" placeholder="nom contient… (saumon)" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="80">
+    <div class="champ-bloc"><input class="champ-simple" id="export-texte" type="search" placeholder="nom contient… (saumon)" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="80"><button type="button" class="effacer" data-efface="export-texte" aria-label="Effacer" hidden>×</button></div>
     <label class="case"><input type="checkbox" id="export-totaux"> Totaux par jour</label>
     <h2 class="sous-titre" id="l-format">Format</h2>
     <div class="pastilles" role="group" aria-labelledby="l-format">

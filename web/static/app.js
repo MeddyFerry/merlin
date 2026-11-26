@@ -34,13 +34,20 @@
     const t = String(input.value || "").replace(/\s/g, "").replace(",", ".");
     return /^\d+(\.\d+)?$/.test(t) ? parseFloat(t) : NaN;
   };
-  const ecrit = (input, v) => { input.value = v == null ? "" : String(v).replace(".", ","); };
+  // bouton « Effacer » (×) d'un champ : visible dès qu'il y a quelque chose à effacer (test d'interface du 26/11)
+  const majEffacer = (input) => {
+    const b = input && input.id ? document.querySelector(`[data-efface="${input.id}"]`) : null;
+    if (b) b.hidden = !input.value;
+  };
+  const ecrit = (input, v) => { input.value = v == null ? "" : String(v).replace(".", ","); majEffacer(input); majReglage(); };
   const dansBornes = (cle, v) => Number.isFinite(v) && v >= BORNES[cle][0] && v <= BORNES[cle][1];
 
   const etat = {
     session: { mode: "sans_compte", connecte: true },
     profil: null,
-    reglage: { poids_kg: 80, taille_cm: 175, age: 35, sexe: "homme", activite: null, objectif: null, poids_vise_kg: null },
+    // aucune valeur inventée (test d'interface du 26/11) : les champs restent vides tant que rien n'est tapé ;
+    // le poids n'est pré-rempli que par une vraie pesée (profil) ou par ce que l'utilisateur a déjà tapé (brouillon)
+    reglage: { poids_kg: null, taille_cm: null, age: null, sexe: "homme", activite: null, objectif: null, poids_vise_kg: null },
     apercu: null, // calcul affiché avant enregistrement
     date: null, // jour affiché, AAAA-MM-JJ (heure locale du téléphone)
     jour: null,
@@ -63,6 +70,8 @@
     revelation: false, // moment 1 en cours de lancement (fin du réglage)
     bilan: null, // moment 8 : { lundi } une fois la carte du lundi demandée dans ce lancement
     bilanFerme: null, // lundi dont la carte a été fermée
+    quantiteTouchee: false, // quantité choisie à la main : la dernière quantité arrivée après ne l'écrase pas
+    derniereQuantite: null,
   };
 
   // ---------- outils
@@ -176,6 +185,8 @@
       }
     }
     etat.ecran = id;
+    if (id !== "jour") retireBulle();
+    for (const i of $$(`.screen[data-id="${id}"] input`)) majEffacer(i);
     if (id !== "scan") arreteCamera();
     if (ETAPES.includes(id)) noteBrouillon();
     window.scrollTo(0, 0);
@@ -475,7 +486,7 @@
   }
   ENTREES.poids = () => {
     ecrit($("#poids"), etat.reglage.poids_kg);
-    $("#poids-curseur").value = String(etat.reglage.poids_kg);
+    $("#poids-curseur").value = String(etat.reglage.poids_kg ?? 80); // position du curseur seulement, pas une valeur
   };
   ENTREES.taille = () => {
     ecrit($("#taille"), etat.reglage.taille_cm);
@@ -487,14 +498,34 @@
   ENTREES.cible = async () => {
     const r = etat.reglage;
     const ok = r.poids_vise_kg != null && (r.objectif === "perdre" ? r.poids_vise_kg < r.poids_kg : r.poids_vise_kg > r.poids_kg);
-    if (!ok) r.poids_vise_kg = r.objectif === "perdre" ? Math.round(r.poids_kg * 0.9) : Math.round(r.poids_kg + 3);
+    if (!ok) r.poids_vise_kg = null; // pas de poids visé proposé d'office : l'utilisateur le tape
     ecrit($("#vise"), r.poids_vise_kg);
-    $("#vise-curseur").value = String(r.poids_vise_kg);
-    await apercu();
+    $("#vise-curseur").value = String(r.poids_vise_kg ?? Math.round(r.objectif === "perdre" ? r.poids_kg - 5 : r.poids_kg + 3));
+    $("#vise-date").textContent = "\u00a0";
+    erreur("cible", "");
+    if (r.poids_vise_kg != null) await apercu();
   };
   ENTREES.calcul = () => {
-    if (etat.profil) $("#calcul-kcal").textContent = ent(etat.profil.calcul.cible_kcal);
+    if (etat.profil) { $("#calcul-kcal").textContent = ent(etat.profil.calcul.cible_kcal); phraseCible(etat.profil.calcul); }
   };
+  // « par jour pour atteindre 77 kg vers le 9 mars » (test d'interface du 26/11, point 8)
+  function phraseCible(c) {
+    const z = $("#calcul-phrase");
+    z.textContent = "";
+    if (c.objectif === "garder" || c.poids_vise_kg == null) { z.textContent = "par jour pour garder ton poids"; return; }
+    z.append(`par jour pour atteindre ${dec(c.poids_vise_kg)} kg`);
+    if (c.date_visee) {
+      const an = c.date_visee.slice(0, 4) !== aujourdhui().slice(0, 4) ? ` ${c.date_visee.slice(0, 4)}` : "";
+      z.append(" vers le ", el("b", { texte: dateFr(c.date_visee, { day: "numeric", month: "long" }) + an }));
+    }
+  }
+  // « Suivant » et « Que Merlin calcule » attendent une valeur tapée
+  function majReglage() {
+    const plein = (sel) => !!$(sel).value.trim();
+    $('[data-suivant="poids"]').disabled = !plein("#poids");
+    $('[data-suivant="taille"]').disabled = !(plein("#taille") && plein("#age"));
+    $("#calculer").disabled = !plein("#vise");
+  }
 
   function valideNombre(v, lo, hi, texte) {
     if (!Number.isFinite(v) || v < lo || v > hi) throw new Error(`${texte} : entre ${lo} et ${hi}.`);
@@ -533,9 +564,11 @@
 
   async function enregistre() {
     clearTimeout(minuteBrouillon); // le réglage terminé remplace le brouillon (effacé par le serveur)
+    if (etat.reglage.objectif !== "garder") etat.reglage.poids_vise_kg = valideNombre(lire($("#vise")), 30, 300, "Poids visé");
     const r = await api("PUT", "/api/profil", etat.reglage);
     etat.profil = r.profil;
     $("#calcul-kcal").textContent = ent(r.profil.calcul.cible_kcal);
+    phraseCible(r.profil.calcul);
     poseDate(aujourdhui());
     etat.revelation = true;
     montre("calcul");
@@ -590,6 +623,7 @@
       rendJour(await api("GET", `/api/jour?date=${etat.date}`));
     }
     await bilanDuLundi();
+    setTimeout(montreBulle, 450); // première utilisation : trois bulles, une fois
   };
   function rendJour(j, de = null) {
     etat.jour = j;
@@ -615,14 +649,54 @@
     scintilleAnneau(j, de != null ? 1100 : 150); // après le remplissage de l'arc
     $("#prot").textContent = ent(j.proteines_g);
     $("#prot-cible").textContent = ent(j.cible_proteines_g);
+    // lignes visiblement touchables (test d'interface du 26/11) : chevron, et « + ajouter » sur un repas vide
     const z = $("#repas-liste");
     z.textContent = "";
     for (const r of REPAS) {
       const info = j.repas[r];
-      z.append(el("button", { class: "ligne", "data-ouvre-repas": r, onclick: () => { etat.repasOuvert = r; montre("repas"); } },
-        el("span", { texte: NOMS_REPAS[r] }), el("span", { class: "gris num", texte: info.lignes.length ? ent(info.energie_kcal) : "—" })));
+      const vide = !info.lignes.length;
+      z.append(el("button", { class: vide ? "ligne vide" : "ligne", "data-ouvre-repas": r,
+        onclick: () => { etat.repasOuvert = r; montre("repas"); } },
+        el("span", { texte: NOMS_REPAS[r] }),
+        vide ? el("span", { class: "ajouter-repas", texte: "+ ajouter" }) : el("span", { class: "gris num", texte: ent(info.energie_kcal) }),
+        el("span", { class: "chevron", "aria-hidden": "true", texte: "›" })));
     }
+    $("#invitation").hidden = !!j.nb_lignes; // journée vide : une invitation et une flèche vers le « + »
   }
+
+  // ---------- première utilisation : trois bulles successives (le +, un repas, l'anneau), passées d'un toucher
+  // n'importe où (elles ne bloquent rien : le toucher fait aussi son effet), vues une fois sur ce téléphone
+  const CLE_BULLES = "merlin.bulles-vues";
+  const BULLES = [
+    ["plus", ".screen.on .plus", "Touche le + pour noter ce que tu manges.", "dessus"],
+    ["repas", ".screen.on [data-ouvre-repas]", "Touche un repas pour voir, ajouter ou retirer ce qu'il contient.", "dessous"],
+    ["anneau", "#anneau", "L'anneau se remplit au fil du jour. Au centre : ce qu'il te reste.", "dessous"],
+  ];
+  let bulle = null;
+  const bullesVues = () => { try { return Number(localStorage.getItem(CLE_BULLES)) || 0; } catch { return BULLES.length; } };
+  function retireBulle() { if (bulle) { bulle.remove(); bulle = null; } }
+  function montreBulle() {
+    const i = bullesVues();
+    if (bulle || etat.ecran !== "jour" || i >= BULLES.length || $("#infobulle").open) return;
+    const [nom, sel, texte, cote] = BULLES[i];
+    const cible = $(sel);
+    if (!cible) return;
+    bulle = el("div", { class: `bulle ${cote}`, "data-bulle": nom, role: "note" },
+      el("p", { texte }), el("small", { texte: `${i + 1} sur ${BULLES.length} · touche pour continuer` }));
+    document.body.append(bulle);
+    const r = cible.getBoundingClientRect(), b = bulle.getBoundingClientRect();
+    const x = Math.min(innerWidth - b.width - 12, Math.max(12, r.left + r.width / 2 - b.width / 2));
+    const y = cote === "dessus" ? r.top - b.height - 16 : r.bottom + 16;
+    bulle.style.left = `${x + scrollX}px`;
+    bulle.style.top = `${Math.max(8, y) + scrollY}px`;
+    bulle.style.setProperty("--pointe", `${Math.round(r.left + r.width / 2 - x)}px`);
+  }
+  document.addEventListener("pointerdown", () => {
+    if (!bulle) return;
+    retireBulle();
+    try { localStorage.setItem(CLE_BULLES, String(bullesVues() + 1)); } catch { /* stockage refusé */ }
+    setTimeout(montreBulle, 260);
+  }, { capture: true, passive: true });
 
   // moment 5 : dépassement signalé sans reproche, un bandeau à bord corail (jamais un fond plein)
   function montreBandeau(b, j, arrive) {
@@ -726,10 +800,19 @@
     info.textContent = r.resultats.length ? (r.partiel ? "Résultats partiels : précise ta recherche." : "")
       : r.partiel ? "Recherche trop longue : précise ta recherche." : "Aucun aliment trouvé.";
   }
+  // lignes fantômes dès la frappe (test d'interface du 26/11) : on voit tout de suite que la recherche part
+  function rendFantomes() {
+    const z = $("#resultats");
+    z.textContent = "";
+    for (let i = 0; i < 5; i++) {
+      z.append(el("div", { class: "ligne fantome", "aria-hidden": "true" }, el("span", { class: "os long" }), el("span", { class: "os court" })));
+    }
+  }
   function videRecherche() {
     if (enCours) enCours.abort();
     clearTimeout(minuteRecherche);
     $("#recherche").value = "";
+    majEffacer($("#recherche"));
     $("#etat-recherche").textContent = "";
     rendResultats([]);
   }
@@ -743,7 +826,7 @@
     $("#recents-bloc").hidden = !recents.length;
     for (const x of recents) {
       z.append(el("button", { class: "pastille", texte: x.nom,
-        onclick: action(async () => { const a = await api("GET", `/api/aliment?cle=${encodeURIComponent(x.cle)}`); ouvrePortion(a.aliment, x.quantite); }) }));
+        onclick: action(async () => { const f = await api("GET", `/api/aliment?cle=${encodeURIComponent(x.cle)}`); ouvrePortion(f.aliment, x.quantite, f); }) }));
     }
   };
 
@@ -753,12 +836,18 @@
     if (etat.date && etat.date !== aujourdhui()) return "soir";
     return h < 10.5 ? "matin" : h < 15 ? "midi" : h < 18 ? "collation" : "soir";
   }
-  function ouvrePortion(a, q) {
+  // fiche = réponse de /api/aliment ou /api/code (portions de la source, dernière quantité notée) ; sans elle,
+  // l'écran s'ouvre tout de suite et la fiche arrive ensuite
+  function ouvrePortion(a, q, fiche = null) {
     suitLeJour();
     etat.idAjout = nouvelId();
     etat.repasChoisi = false;
     etat.aliment = a;
-    etat.quantite = q || 100;
+    etat.quantiteTouchee = false;
+    etat.derniereQuantite = fiche ? fiche.derniere_quantite : null;
+    etat.quantite = (fiche && fiche.derniere_quantite) || q || 100;
+    rendPortions();
+    if (!fiche) chargeFiche(a.cle);
     etat.repas = etat.repasForce || repasParDefaut();
     $("#t-portion").textContent = a.nom || a.cle;
     $("#portion-marque").textContent = a.marque || "";
@@ -771,8 +860,38 @@
     majPortion();
     montre("portion");
   }
+  async function chargeFiche(cle) {
+    let f;
+    try { f = await api("GET", `/api/aliment?cle=${encodeURIComponent(cle)}`); } catch { return; } // bonus : sans elle, l'écran marche
+    if (!etat.aliment || etat.aliment.cle !== cle) return;
+    etat.aliment = Object.assign({}, etat.aliment, { portions: f.aliment.portions || [] });
+    etat.derniereQuantite = f.derniere_quantite;
+    if (f.derniere_quantite && !etat.quantiteTouchee && etat.ecran === "portion") choisitQuantite(f.derniere_quantite, false);
+    rendPortions();
+  }
+  // portions usuelles données par la source (pot, tranche, c. à soupe) et dernière quantité notée
+  function rendPortions() {
+    const a = etat.aliment, z = $("#portions-usuelles");
+    z.textContent = "";
+    const choix = (a.portions || []).map((p) => [p.libelle, p.quantite]);
+    const d = etat.derniereQuantite;
+    if (d && !choix.some(([, q]) => q === d)) choix.unshift([`${dec(d)} ${a.unite} la dernière fois`, d]);
+    for (const [libelle, q] of choix) {
+      z.append(el("button", { type: "button", class: "pastille", "data-quantite": String(q), "aria-pressed": String(etat.quantite === q),
+        texte: libelle, onclick: () => choisitQuantite(q) }));
+    }
+    z.hidden = !choix.length;
+  }
+  function choisitQuantite(q, main = true) {
+    etat.quantite = q;
+    if (main) etat.quantiteTouchee = true;
+    ecrit($("#quantite"), q);
+    $("#quantite-curseur").value = String(Math.min(600, q));
+    majPortion();
+  }
   function majPortion() {
     const a = etat.aliment, q = etat.quantite;
+    for (const b of $$("#portions-usuelles [data-quantite]")) b.setAttribute("aria-pressed", String(Number(b.dataset.quantite) === q));
     $("#portion-kcal").textContent = ent(a.energie_kcal * q / 100);
     $("#portion-prot").textContent = a.proteines_g == null ? "—" : ent(a.proteines_g * q / 100);
   }
@@ -820,8 +939,10 @@
     }
   }
 
-  // ---------- code-barres : caméra si BarcodeDetector, sinon saisie
-  let flux = null, boucle = null;
+  // ---------- code-barres : caméra arrière ; BarcodeDetector s'il existe, sinon le décodeur ZXing servi par Merlin
+  // (Safari iOS n'a pas BarcodeDetector ; test d'interface du 26/11), chargé seulement à l'ouverture du scan ;
+  // repli sur la saisie du code si la caméra ou le lecteur manquent
+  let flux = null, boucle = null, lecteurJs = null;
   function arreteCamera() {
     clearTimeout(boucle);
     boucle = null;
@@ -829,34 +950,72 @@
     const v = $("#video");
     if (v) v.srcObject = null;
     const c = $("#camera");
-    if (c) c.hidden = true;
+    if (c) { c.hidden = true; c.classList.remove("lu"); }
+  }
+  function chargeLecteurCode() {
+    if (window.MerlinCode) return window.MerlinCode.pret;
+    if (!lecteurJs) {
+      lecteurJs = new Promise((ok, ko) => {
+        const s = document.createElement("script");
+        s.src = "/lecteur-code.js";
+        s.onload = () => window.MerlinCode.pret.then(ok, ko);
+        s.onerror = () => ko(new Error("lecteur de codes-barres indisponible"));
+        document.head.append(s);
+      }).catch((e) => { lecteurJs = null; throw e; });
+    }
+    return lecteurJs;
+  }
+  async function lecteurNatif() {
+    if (!("BarcodeDetector" in window)) return null;
+    try {
+      const formats = await window.BarcodeDetector.getSupportedFormats();
+      const voulus = ["ean_13", "ean_8", "upc_a", "upc_e"].filter((f) => formats.includes(f));
+      if (!voulus.length) return null;
+      const det = new window.BarcodeDetector({ formats: voulus });
+      return async (v) => { const codes = await det.detect(v); return codes.length ? codes[0].rawValue : null; };
+    } catch { return null; }
+  }
+  // code lu : éclair sur le cadre, vibration là où le téléphone sait le faire (pas Safari iOS), puis le produit
+  async function codeLu(code) {
+    $("#camera").classList.add("lu");
+    if (typeof navigator.vibrate === "function") { try { navigator.vibrate(60); } catch { /* refusé */ } }
+    await attente(reduit() ? 0 : 220);
+    arreteCamera();
+    await action(() => chercheCode(code), "scan")();
   }
   ENTREES.scan = async () => {
     const msg = $("#scan-message");
     const saisie = "Tape le code imprimé sous les barres.";
-    if (!("BarcodeDetector" in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      msg.textContent = `Ce navigateur ne lit pas les codes-barres avec la caméra. ${saisie}`;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      msg.textContent = `Ce navigateur n'ouvre pas la caméra. ${saisie}`;
       return;
     }
+    msg.textContent = "Ouverture de la caméra…";
+    let lire = await lecteurNatif();
+    if (!lire) {
+      try {
+        await chargeLecteurCode();
+        lire = async (v) => window.MerlinCode.lire(v);
+      } catch {
+        msg.textContent = `Le lecteur de codes-barres ne se charge pas. ${saisie}`;
+        return;
+      }
+    }
+    if (etat.ecran !== "scan") return;
     try {
-      const formats = await window.BarcodeDetector.getSupportedFormats();
-      const voulus = ["ean_13", "ean_8", "upc_a", "upc_e"].filter((f) => formats.includes(f));
-      if (!voulus.length) { msg.textContent = `La caméra ne lit pas ces codes ici. ${saisie}`; return; }
-      const det = new window.BarcodeDetector({ formats: voulus });
-      flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+      flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
       if (etat.ecran !== "scan") { arreteCamera(); return; }
       const v = $("#video");
       v.srcObject = flux;
       await v.play();
       $("#camera").hidden = false;
-      msg.textContent = `Vise le code-barres, ou ${saisie.charAt(0).toLowerCase()}${saisie.slice(1)}`;
+      msg.textContent = `Vise le code-barres dans le cadre, ou ${saisie.charAt(0).toLowerCase()}${saisie.slice(1)}`;
       const tour = async () => {
         if (!flux) return;
-        try {
-          const codes = await det.detect(v);
-          if (codes.length) { const c = codes[0].rawValue; arreteCamera(); await action(() => chercheCode(c), "scan")(); return; }
-        } catch { /* image pas prête */ }
-        boucle = setTimeout(tour, 250);
+        let code = null;
+        try { code = await lire(v); } catch { /* image pas prête */ }
+        if (code && flux) { await codeLu(code); return; }
+        boucle = setTimeout(tour, 200);
       };
       tour();
     } catch {
@@ -869,7 +1028,7 @@
     if (code.length < 8) throw new Error("Un code-barres compte 8 à 14 chiffres.");
     try {
       const r = await api("GET", `/api/code?code=${code}`);
-      ouvrePortion(r.aliment, quantiteHabituelle(r.aliment.cle));
+      ouvrePortion(r.aliment, quantiteHabituelle(r.aliment.cle), r);
     } catch (e) {
       if (e.statut === 404) throw new Error(`Code ${code} inconnu du catalogue (ou clé de contrôle fausse).`);
       throw e;
@@ -1216,14 +1375,20 @@
       if (e.key === "Enter") { e.preventDefault(); const s = e.target.closest(".screen"); const b = s && s.querySelector(".bas .bouton"); if (b) b.click(); }
     });
   }
-  $("#recherche").addEventListener("input", () => { clearTimeout(minuteRecherche); minuteRecherche = setTimeout(action(cherche, "ajout"), 250); });
+  $("#recherche").addEventListener("input", () => {
+    clearTimeout(minuteRecherche);
+    if ($("#recherche").value.trim().length >= 2) { rendFantomes(); $("#etat-recherche").textContent = "Recherche…"; }
+    minuteRecherche = setTimeout(action(cherche, "ajout"), 180);
+  });
   $("#recherche").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(minuteRecherche); action(cherche, "ajout")(); } });
   $("#quantite").addEventListener("input", () => {
     const v = lire($("#quantite"));
+    etat.quantiteTouchee = true;
     if (Number.isFinite(v) && v > 0) { etat.quantite = v; $("#quantite-curseur").value = String(Math.min(600, v)); majPortion(); }
   });
   $("#quantite-curseur").addEventListener("input", () => {
     trainee($("#quantite-curseur"));
+    etat.quantiteTouchee = true;
     etat.quantite = $("#quantite-curseur").valueAsNumber;
     ecrit($("#quantite"), etat.quantite);
     majPortion();
@@ -1269,17 +1434,36 @@
     montre("poids");
   }, "moi"));
   $("#reessayer").addEventListener("click", () => demarre());
+  // boutons « Effacer » : le champ est vidé, garde le focus (le clavier reste ouvert), et n'enregistre rien
+  let effacement = null;
+  for (const b of $$("[data-efface]")) {
+    const champ = $(`#${b.dataset.efface}`);
+    b.addEventListener("pointerdown", (e) => { effacement = champ; e.preventDefault(); });
+    b.addEventListener("click", () => {
+      effacement = champ;
+      champ.value = "";
+      champ.dispatchEvent(new Event("input", { bubbles: true }));
+      champ.focus();
+      setTimeout(() => { if (effacement === champ) effacement = null; }, 0);
+    });
+  }
+  document.addEventListener("input", (e) => { if (e.target.matches("input")) { majEffacer(e.target); majReglage(); } });
   $("#connexion-recharger button").addEventListener("click", () => location.replace("/?recharge=1"));
   // mes infos
   for (const [sel, champ] of [["#infos-poids", "poids"], ["#infos-taille", "taille"], ["#infos-age", "age"], ["#infos-vise", "vise"]]) {
     $(sel).addEventListener("focus", (e) => { e.target.dataset.avant = e.target.value; delete e.target.dataset.frappe; });
     $(sel).addEventListener("input", (e) => { e.target.dataset.frappe = "1"; });
-    $(sel).addEventListener("change", sauve(champ));
+    $(sel).addEventListener("change", (e) => {
+      if (effacement === e.target) return; // toucher « × » : on va taper la nouvelle valeur, rien à enregistrer
+      if (!e.target.value.trim()) { if (etat.profil) remplitInfos(etat.profil); return; } // laissé vide : valeur relue
+      sauve(champ)();
+    });
     // Même poids ressaisi un autre jour : la valeur ne change pas, donc pas d'événement « change » ; la pesée est
     // notée quand même à la sortie du champ, dès qu'une frappe a eu lieu depuis le focus (relecture v2, m6 et R2 :
     // le pavé décimal de l'iPhone n'a pas de touche Entrée, on quitte le champ par « OK » ou un toucher ailleurs).
     // Un focus sans frappe n'enregistre rien ; valeur changée : « change » s'en charge (un seul envoi).
     $(sel).addEventListener("blur", (e) => {
+      if (effacement === e.target) return;
       const ressaisi = e.target.dataset.frappe && e.target.value === e.target.dataset.avant;
       delete e.target.dataset.frappe;
       if (ressaisi && champ === "poids") sauve(champ)();

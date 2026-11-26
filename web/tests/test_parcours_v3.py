@@ -114,13 +114,13 @@ class V3(Navigateur):
 
     def ajoute_ui(self, page, texte, cle, quantite):
         """Depuis le jour : « + », recherche, quantité, Ajouter → écran « C'est noté »."""
-        self.ecran(page, "jour").get_by_role("button", name="Ajouter").tap()
+        self.ecran(page, "jour").get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajout")
         page.fill("#recherche", texte)
         page.locator(f'#resultats [data-cle="{cle}"]').tap()
         s = self.ecran(page, "portion")
         page.fill("#quantite", str(quantite).replace(".", ","))
-        s.get_by_role("button", name="Ajouter").tap()
+        s.get_by_role("button", name="Ajouter", exact=True).tap()
         return self.ecran(page, "ajoute")
 
     def moment(self, page, type_):
@@ -423,7 +423,7 @@ class Ecrans(V3):
         s = self.ecran(page, "jour")
         page.wait_for_timeout(1400)
         self.contrastes(page, "jour vide")
-        s.get_by_role("button", name="Ajouter").tap()
+        s.get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajout")
         page.wait_for_timeout(400)
         self.contrastes(page, "ajout, récents")
@@ -434,7 +434,7 @@ class Ecrans(V3):
         self.ecran(page, "portion")
         page.wait_for_timeout(400)
         self.contrastes(page, "quantité")
-        page.locator('.screen.on').get_by_role("button", name="Ajouter").tap()
+        page.locator('.screen.on').get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajoute")
         page.wait_for_timeout(2200)
         self.contrastes(page, "C'est noté")

@@ -297,6 +297,53 @@ dialog.feuille a{color:var(--violet-txt)}
 .ouverture .nom{font-family:var(--titre);font-size:64px;font-weight:700;color:var(--creme)}
 .ouverture .phrase{font-size:17px;margin-top:10px;line-height:1.45;color:var(--info)}
 
+/* ---- test d'interface du 26/11 : effacer, aide, invitations, bulles, fantômes, portions, viseur ---- */
+/* bouton « Effacer » : cible de 44 px, petit rond dessiné ; le champ garde le focus */
+.effacer{flex:none;width:46px;height:46px;display:inline-flex;align-items:center;justify-content:center;font-size:20px;line-height:1;color:var(--encre-douce);border-radius:23px}
+.effacer::before{content:"";position:absolute;width:26px;height:26px;border-radius:13px;border:1.5px solid var(--creme-2);pointer-events:none}
+.effacer{position:relative}
+.saisie-grande{position:relative}
+.saisie-grande .effacer{position:absolute;right:-6px;top:50%;margin-top:-23px;color:var(--brume)}
+.saisie-grande .effacer::before{border-color:var(--nuit-2)}
+.champs .ligne .effacer{margin:-10px -6px -10px -10px}
+.champ-bloc{position:relative}
+.champ-bloc .effacer{position:absolute;right:2px;top:2px}
+.champ-bloc .champ-simple{padding-right:48px}
+.aide{font-size:13px;line-height:1.4;color:var(--brume);margin-top:8px;text-align:center}
+.champs + .aide,.champs ~ .aide{text-align:left}
+.ensuite{font-size:14px;color:var(--brume);text-align:center;margin-bottom:6px}
+.ensuite b{color:var(--creme)}
+/* jour vide : invitation et flèche dessinée vers le « + » */
+.invitation{display:flex;flex-direction:column;align-items:center;margin-top:16px;text-align:center}
+.invitation p{font-size:15px;line-height:1.4;color:var(--creme);max-width:270px}
+.invitation b{color:var(--violet-nuit)}
+.fleche-plus{width:44px;height:52px;margin-top:6px;fill:none;stroke:var(--violet-nuit);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+/* lignes de repas : visiblement touchables */
+.repas .ligne{min-height:52px}
+.repas .chevron{font-size:22px;line-height:1;color:var(--encre-douce);margin-left:-4px}
+.repas .ligne > span:first-child{flex:1}
+.ajouter-repas{color:var(--violet-txt);font-weight:700;font-size:15px}
+/* bulles de première utilisation : ne bloquent rien (pointer-events:none), une à la fois */
+.bulle{position:absolute;z-index:65;max-width:min(300px,calc(100vw - 24px));padding:12px 15px 10px;border-radius:18px;background-color:var(--creme);background-image:var(--papier);color:var(--nuit);
+  box-shadow:0 16px 32px -14px var(--ombre);pointer-events:none;animation:pose .25s cubic-bezier(.2,1.25,.4,1) both}
+.bulle p{font-size:15px;line-height:1.35;font-weight:600}
+.bulle small{display:block;margin-top:4px;font-size:12.5px;color:var(--encre-douce)}
+.bulle::after{content:"";position:absolute;left:var(--pointe,50%);width:14px;height:14px;margin-left:-7px;background:var(--creme);transform:rotate(45deg)}
+.bulle.dessus::after{bottom:-6px}
+.bulle.dessous::after{top:-6px}
+/* recherche : lignes fantômes pendant que la recherche part */
+.ligne.fantome{pointer-events:none}
+.fantome .os{display:block;height:12px;border-radius:6px;background:var(--creme-2);animation:fantome 1s ease-in-out infinite alternate}
+.fantome .os.long{width:62%}
+.fantome .os.court{width:18%}
+@keyframes fantome{from{opacity:.55}to{opacity:1}}
+/* portions usuelles */
+.portions-usuelles{display:flex;flex-wrap:wrap;justify-content:center;margin-top:16px}
+/* scan : cadre de visée et éclair à la lecture */
+.viseur{position:absolute;left:12%;right:12%;top:32%;bottom:32%;border:3px solid var(--creme);border-radius:18px;pointer-events:none}
+.camera.lu .viseur{border-color:var(--menthe);box-shadow:0 0 0 9999px var(--halo)}
+.camera.lu:after{background:var(--menthe);box-shadow:0 0 14px var(--menthe)}
+
 @media (prefers-reduced-motion:reduce){.effet,.moments{display:none}*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* ---- variantes de mise en page (pas d'attribut style : CSP stricte) ---- */

@@ -441,6 +441,13 @@ class Donnees:
                    ORDER BY j.id DESC""", (user_id, n)).fetchall()
         return [dict(r) for r in rows]
 
+    def derniere_quantite(self, user_id: int, cle: str) -> Optional[float]:
+        """Quantité de la dernière ligne notée pour cet aliment, même s'il n'est plus dans les récents."""
+        with self.reserve.connexion() as cx:
+            r = cx.execute("SELECT quantite FROM journal WHERE user_id = ? AND cle = ? ORDER BY id DESC LIMIT 1",
+                           (user_id, cle)).fetchone()
+        return r[0] if r else None
+
     def exporter(self, user_id: int) -> dict:
         return {"exporte_le": _maintenant(), "profil": self.lire_profil(user_id),
                 "journal": self.journal_periode(user_id, None, None), "pesees": self.pesees(user_id, None, None)}

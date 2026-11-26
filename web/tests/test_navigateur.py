@@ -164,7 +164,7 @@ class Parcours(unittest.TestCase):
         expect(page.locator("#reste")).to_have_text(re.compile(r"1\s?812"))
 
         # ajouter : chercher, choisir, quantité, repas
-        s.get_by_role("button", name="Ajouter").tap()
+        s.get_by_role("button", name="Ajouter", exact=True).tap()
         s = self.ecran(page, "ajout")
         page.fill("#recherche", "saumon")
         premier = page.locator("#resultats .ligne").first
@@ -176,7 +176,7 @@ class Parcours(unittest.TestCase):
         page.fill("#quantite", "150")
         expect(page.locator("#portion-kcal")).to_have_text("308")
         s.get_by_role("button", name="Midi").tap()
-        s.get_by_role("button", name="Ajouter").tap()
+        s.get_by_role("button", name="Ajouter", exact=True).tap()
         self.assertGreater(page.locator(".etincelle").count(), 0)  # gerbe d'étincelles
         s = self.ecran(page, "ajoute")
         expect(page.locator("#ajoute-texte")).to_contain_text("1\u202f505")
@@ -204,13 +204,13 @@ class Parcours(unittest.TestCase):
         expect(page.locator("#t-portion")).to_have_text("Nutella pâte à tartiner")
         expect(page.locator('[data-repas="midi"]')).to_have_attribute("aria-pressed", "true")
         page.fill("#quantite", "15")
-        s.get_by_role("button", name="Ajouter").tap()
+        s.get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajoute").get_by_role("button", name="Retour", exact=True).tap()
         self.ecran(page, "jour")
         expect(page.locator("#reste")).to_have_text(re.compile(r"1\s?424"))  # 1 504,75 − 80,85
 
         # récents
-        page.locator('.screen.on').get_by_role("button", name="Ajouter").tap()
+        page.locator('.screen.on').get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajout")
         expect(page.locator("#recents .pastille")).to_have_count(2)
 
@@ -255,13 +255,13 @@ class Parcours(unittest.TestCase):
         s = self.ecran(page, "jour")
         expect(page.locator("#reste")).to_have_text(re.compile(r"\d"))  # jour chargé
         avant = int(chiffres(page.text_content("#reste")))
-        s.get_by_role("button", name="Ajouter").tap()
+        s.get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajout")
         page.fill("#recherche", "skyr")
         page.locator('#resultats [data-cle="ciqual:19024"]').tap()
         s = self.ecran(page, "portion")
         page.fill("#quantite", "100")
-        s.get_by_role("button", name="Ajouter").tap()
+        s.get_by_role("button", name="Ajouter", exact=True).tap()
         s = self.ecran(page, "ajoute")
         self.assertEqual(page.locator(".etincelle").count(), 0)  # pas d'étincelles
         s.get_by_role("button", name="Retour", exact=True).tap()

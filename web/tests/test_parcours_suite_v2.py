@@ -16,6 +16,7 @@ import time
 import unittest
 import urllib.parse
 from datetime import timedelta
+from pathlib import Path
 
 from merlin_web import serveur
 
@@ -37,7 +38,10 @@ SONDE = "Applying inline style violates the following Content Security Policy di
 # l'accepter, sinon elle ajoute elle-même une violation)
 STYLES_EN_LIGNE = "(() => { const e = document.createElement('i'); e.setAttribute('style', 'width: 7px'); " \
                   "return e.style.width === '7px'; })()"
-COPIE_STRICTE = ("caches.open('merlin-coquille-v2').then(c => c.match('/')).then(r => !!r && "
+# nom du cache lu dans le service worker (il change à chaque nouvelle coquille, lot web v3)
+VERSION_SW = re.search(r'const VERSION = "([^"]+)"',
+                       (Path(__file__).resolve().parents[1] / "static" / "sw.js").read_text(encoding="utf-8")).group(1)
+COPIE_STRICTE = (f"caches.open('{VERSION_SW}').then(c => c.match('/')).then(r => !!r && "
                  "!(r.headers.get('content-security-policy') || '').includes('unsafe-inline'))")
 
 

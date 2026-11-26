@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo
 from . import RACINE_DEPOT, calcul, export, moments
 from .comptes import ConnexionRefusee, Nonces
 from .donnees import DUREE_SESSION, UTILISATEUR_DEFAUT, CleDejaPrise, Donnees, EntreeInvalide
+from .portions import Portions
 from .recherche import Catalogue
 
 STATIQUE = Path(__file__).resolve().parents[1] / "static"
@@ -422,12 +423,12 @@ class Gestionnaire(BaseHTTPRequestHandler):
             a = srv.catalogue.aliment(q.get("cle", ""))
             if a is None:
                 raise ErreurHttp(404, "aliment inconnu")
-            return self._json(200, {"aliment": a})
+            return self._json(200, self._fiche(uid, a))
         if chemin == "/api/code" and m == "GET":
             a = srv.catalogue.par_code(q.get("code", ""))
             if a is None:
                 raise ErreurHttp(404, "code inconnu du catalogue")
-            return self._json(200, {"aliment": a})
+            return self._json(200, self._fiche(uid, a))
         if chemin == "/api/journal" and m == "POST":
             corps = self._corps()
             jour = _jour(corps.get("jour"), srv.fuseau)
@@ -478,6 +479,13 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if chemin == "/api/export" and m == "GET":
             return self._export(uid, q)
         raise ErreurHttp(404 if m in ("GET", "HEAD") else 405, "route inconnue")
+
+    def _fiche(self, uid: int, a: dict) -> dict:
+        """Aliment, ses portions usuelles données par la source (pot, tranche, c. à soupe, dans son unité) et
+        la dernière quantité que l'utilisateur en a notée (test d'interface du 26/11, point 9)."""
+        portions = [p for p in self.server.portions.lire(a["cle"]) if p["unite"] == a.get("unite")]
+        return {"aliment": dict(a, portions=portions),
+                "derniere_quantite": self.server.donnees.derniere_quantite(uid, a["cle"])}
 
     def _pesee(self, uid: int):
         """Pesée historisée (date, heure) ; si c'est la plus récente, le profil prend ce poids et la
@@ -545,8 +553,9 @@ class ServeurMerlin(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, adresse, catalogue: Catalogue, donnees: Donnees, *, hotes=(), fuseau="Europe/Paris",
-                 journal: bool = True, google=None):
+                 journal: bool = True, google=None, portions: Optional[Portions] = None):
         super().__init__(adresse, Gestionnaire)
+        self.portions = portions or Portions(None)  # portions usuelles (portions.db, facultatif)
         self.journal = journal
         self.catalogue, self.donnees = catalogue, donnees
         self.google = google  # VerificateurGoogle, ou None : mode sans compte
@@ -568,5 +577,7 @@ class ServeurMerlin(ThreadingHTTPServer):
 
 
 def creer_serveur(hote: str, port: int, catalogue: Catalogue, donnees: Donnees, *, hotes=(),
-                  fuseau: str = "Europe/Paris", journal: bool = True, google=None) -> ServeurMerlin:
-    return ServeurMerlin((hote, port), catalogue, donnees, hotes=hotes, fuseau=fuseau, journal=journal, google=google)
+                  fuseau: str = "Europe/Paris", journal: bool = True, google=None,
+                  portions: Optional[Portions] = None) -> ServeurMerlin:
+    return ServeurMerlin((hote, port), catalogue, donnees, hotes=hotes, fuseau=fuseau, journal=journal, google=google,
+                         portions=portions)
