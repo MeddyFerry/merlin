@@ -12,14 +12,16 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 try:
     from playwright.sync_api import expect, sync_playwright
 except ImportError:  # pragma: no cover - interpréteur sans Playwright
     sync_playwright = None
 
-from merlin_web import serveur
+from merlin_web import calcul, serveur
 from merlin_web.donnees import Donnees
 from merlin_web.recherche import Catalogue
 
@@ -242,8 +244,12 @@ class Parcours(unittest.TestCase):
         ctx.close()
 
     def test_2_reduire_les_animations(self):
+        # indépendant de test_1 (relecture M9) : pose son propre réglage s'il manque
         if self.db.lire_profil(1) is None:
-            self.skipTest("dépend du réglage fait par test_1")
+            auj = datetime.now(ZoneInfo("Europe/Paris")).date()
+            r = calcul.valider_reglage(dict(poids_kg=87, taille_cm=180, age=32, sexe="homme", activite="leger",
+                                            objectif="perdre", poids_vise_kg=77))
+            self.db.ecrire_profil(1, r, calcul.calculer(r, auj), jour=auj)
         ctx, page, erreurs = self.ouvrir(reduced_motion="reduce")
         page.goto(self.base + "/")
         s = self.ecran(page, "jour")

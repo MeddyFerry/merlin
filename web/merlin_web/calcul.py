@@ -33,6 +33,7 @@ RYTHME_PERTE_DEFAUT_PCT = 0.75  # « sans forcer » (maquette) ; à confirmer pa
 RYTHME_PRISE_PCT = 0.25        # prise de muscle, surplus modéré ; à confirmer par Meddy
 PLANCHER_KCAL = {"homme": 1500.0, "femme": 1200.0}  # jamais en dessous ; à confirmer par Meddy
 PROTEINES_G_PAR_KG = 1.8       # à confirmer par Meddy
+SEMAINES_MAX = 520               # au-delà de 10 ans, pas de date visée (relecture M3)
 IMC_MIN = 18.5                 # poids visé refusé en dessous (maigreur, seuil OMS)
 
 BORNES = {"poids_kg": (30.0, 300.0), "taille_cm": (120.0, 230.0), "age": (18.0, 100.0)}
@@ -164,6 +165,8 @@ def calculer(r: Reglage, aujourd_hui: date) -> dict:
     dej = mb * coef
     plancher = PLANCHER_KCAL[r.sexe]
     plancher_applique = False
+    # dépense déjà sous le plancher : aucun déficit, la cible reste la dépense (relecture M5)
+    sous_plancher = r.objectif == "perdre" and dej <= plancher
     rythme = 0.0
     ajustement = 0.0
     if r.objectif == "perdre":
@@ -182,7 +185,8 @@ def calculer(r: Reglage, aujourd_hui: date) -> dict:
     date_visee = semaines = None
     if ecart and variation and (ecart > 0) == (variation > 0):
         semaines = ecart / variation
-        date_visee = (aujourd_hui + timedelta(days=math.ceil(semaines * 7))).isoformat()
+        if semaines <= SEMAINES_MAX:  # rythme minuscule : date hors calendrier, pas de date (relecture M3)
+            date_visee = (aujourd_hui + timedelta(days=math.ceil(semaines * 7))).isoformat()
     poids_ref = min(r.poids_kg, r.poids_vise_kg) if r.objectif == "perdre" else r.poids_kg
     return {
         "mb": mb,
@@ -195,7 +199,8 @@ def calculer(r: Reglage, aujourd_hui: date) -> dict:
         "ajustement": ajustement,
         "variation_kg_semaine": variation,
         "plancher_kcal": plancher,
-        "plancher_applique": plancher_applique,
+        "plancher_applique": plancher_applique and not sous_plancher,
+        "sous_plancher": sous_plancher,
         "cible_kcal": cible,
         "proteines_g": PROTEINES_G_PAR_KG * poids_ref,
         "poids_kg": r.poids_kg,

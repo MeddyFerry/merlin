@@ -132,7 +132,24 @@ dialog.feuille a{color:var(--magie-txt)}
 .poussiere{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .poussiere i{position:absolute;width:4px;height:4px;border-radius:2px;background:var(--magie);opacity:0;animation:scintille 2.6s infinite}
 @keyframes scintille{0%{opacity:0;transform:translateY(8px) scale(.4)}40%{opacity:.9}100%{opacity:0;transform:translateY(-26px) scale(1)}}
-.etincelle{position:fixed;width:7px;height:7px;border-radius:50%;pointer-events:none;z-index:50;animation:eclat .9s ease-out forwards}
+/* effets (26/11) : < 1 s, transform et opacity seulement (composés par le GPU, sans saccade sur iPhone) ;
+   jamais sur le logo (le code ne les lance pas sur un écran qui le montre) */
+.effet{position:fixed;pointer-events:none;z-index:50;will-change:transform,opacity}
+.effet.etincelle{width:7px;height:7px;border-radius:50%;animation:eclat .9s ease-out forwards}
+.effet.poudre{width:5px;height:5px;border-radius:50%;opacity:0;animation:poudre .8s ease-out forwards}
+@keyframes poudre{0%{opacity:0;transform:translate(0,0) scale(.4)}15%{opacity:1}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(1.1)}}
+.effet.trainee{width:9px;height:9px;margin:-4px 0 0 -4px;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);animation:trainee .6s ease-out forwards}
+@keyframes trainee{0%{opacity:.95;transform:translate(0,0) scale(1) rotate(0)}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.2) rotate(90deg)}}
+.effet.pluie{width:8px;height:8px;opacity:0;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);animation:pluie .85s ease-in forwards}
+@keyframes pluie{0%{opacity:0;transform:translateY(-16px) rotate(0)}20%{opacity:1}100%{opacity:0;transform:translateY(var(--dy)) rotate(var(--r))}}
+.effet.etoile-anneau{width:8px;height:8px;margin:-4px 0 0 -4px;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);animation:scintille-anneau .9s ease-out forwards}
+@keyframes scintille-anneau{0%{opacity:0;transform:translate(0,0) scale(.3)}35%{opacity:1;transform:translate(calc(var(--dx) * .5),calc(var(--dy) * .5)) scale(1.2)}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.4)}}
+.anneau::after{content:"";position:absolute;inset:-6px;border-radius:50%;box-shadow:0 0 22px 4px rgba(149,127,239,.55);opacity:0;pointer-events:none}
+.anneau.scintille::after{animation:scintille-anneau-lueur .9s ease-in-out}
+@keyframes scintille-anneau-lueur{0%{opacity:0;transform:scale(.97)}45%{opacity:1;transform:scale(1.02)}100%{opacity:0;transform:scale(1)}}
+.bouton.plein,.bouton.magie,.plus{position:relative;overflow:hidden}
+.effet.lueur{position:absolute;width:110px;height:110px;margin:-55px 0 0 -55px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.55),rgba(222,192,241,.25) 45%,rgba(255,255,255,0) 70%);animation:lueur .6s ease-out forwards}
+@keyframes lueur{0%{opacity:.9;transform:scale(.25)}100%{opacity:0;transform:scale(1.5)}}
 @keyframes eclat{to{transform:translate(var(--dx),var(--dy)) scale(.2);opacity:0}}
 .calcul .grand,.calcul .unite{animation:revele 1.4s ease-out both .9s}
 .calcul .attente{animation:efface .4s ease-in both .8s}
@@ -146,7 +163,7 @@ dialog.feuille a{color:var(--magie-txt)}
 .ouverture .nom{font-family:var(--titre);font-size:64px;font-weight:700}
 .ouverture .phrase{font-size:17px;margin-top:10px;line-height:1.45;color:var(--ciel)}
 
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.calcul .attente{display:none}}
+@media (prefers-reduced-motion:reduce){.effet{display:none}*{animation:none!important;transition:none!important}.calcul .attente{display:none}}
 
 /* ---- variantes de mise en page (pas d'attribut style : CSP stricte) ---- */
 .titre-moyen{font-size:28px}

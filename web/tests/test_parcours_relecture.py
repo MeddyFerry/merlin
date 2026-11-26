@@ -228,6 +228,7 @@ class Effets(Navigateur):
         self.ecran(page, "jour").get_by_role("button", name="Moi").tap()
         self.ecran(page, "moi").get_by_role("button", name=re.compile("Mes infos")).tap()
         self.ecran(page, "infos")
+        expect(page.locator("#infos-poids")).to_have_value("87")  # profil relu avant de saisir
         page.fill("#infos-poids", "86,4")
         page.locator("#infos-poids").press("Enter")
         expect(page.locator("#infos-etat")).to_have_text("Enregistré")

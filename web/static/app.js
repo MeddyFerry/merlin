@@ -54,6 +54,10 @@
     ecran: null,
     sortieGoogle: false,
     exportPret: false,
+    suitAujourdhui: true, // le jour affiché suit la date du téléphone tant qu'on n'a pas choisi un autre jour
+    repasChoisi: false,
+    idAjout: null, // clé d'idempotence de l'ajout en cours (un réessai ne double pas la ligne)
+    scintilleVu: null,
     fichier: null,
   };
 
@@ -64,6 +68,15 @@
   const ilYa = (jours) => { const d = new Date(); d.setDate(d.getDate() - jours); return local(d); };
   const dateFr = (iso, opts) => new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", opts);
   const majuscule = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  // Jour affiché. « Aujourd'hui » posé reste aujourd'hui même si l'appli dort par-dessus minuit (relecture I1).
+  const poseDate = (d) => { etat.date = d; etat.suitAujourdhui = d === aujourdhui(); };
+  function suitLeJour() {
+    if (!etat.suitAujourdhui || etat.date === aujourdhui()) return false;
+    etat.date = aujourdhui();
+    return true;
+  }
+  const nouvelId = () => (crypto.randomUUID ? crypto.randomUUID()
+    : [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join(""));
   const el = (tag, attrs = {}, ...enfants) => {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
@@ -235,23 +248,90 @@
       }
     }
   }
+  // ---------- effets (demande de Meddy du 26/11) : courts (< 1 s), palette de la maquette, transform et
+  // opacity seulement ; aucun avec « réduire les animations », aucun sur un écran qui montre le logo ;
+  // l'action n'attend jamais l'effet (les particules vivent dans <body>, par-dessus l'écran suivant).
+  const PALETTE = ["#7161ef", "#957fef", "#b79ced", "#dec0f1", "#caf0f8"];
+  const effetsPermis = () => !reduit() && !$(".screen.on .medaillon");
+  function particule(classe, x, y, vars, couleur, parent = document.body) {
+    const s = document.createElement("span");
+    s.className = `effet ${classe}`;
+    s.setAttribute("aria-hidden", "true");
+    s.style.left = `${x}px`;
+    s.style.top = `${y}px`;
+    if (couleur) s.style.background = couleur;
+    for (const [k, v] of Object.entries(vars)) s.style.setProperty(k, v);
+    parent.append(s);
+    setTimeout(() => s.remove(), 950);
+    return s;
+  }
+  const hasard = (a, b) => a + Math.random() * (b - a);
   function etincelles(x, y) {
-    if (reduit()) return;
-    const c = ["#7161ef", "#957fef", "#b79ced", "#dec0f1", "#caf0f8"];
+    if (!effetsPermis()) return;
     for (let i = 0; i < 22; i++) {
-      const s = document.createElement("span");
-      s.className = "etincelle";
-      s.style.left = `${x}px`;
-      s.style.top = `${y}px`;
-      s.style.background = c[i % c.length];
-      const a = Math.random() * Math.PI * 2;
-      const d = 40 + Math.random() * 90;
-      s.style.setProperty("--dx", `${Math.cos(a) * d}px`);
-      s.style.setProperty("--dy", `${Math.sin(a) * d - 30}px`);
-      document.body.append(s);
-      setTimeout(() => s.remove(), 950);
+      const a = Math.random() * Math.PI * 2, d = hasard(40, 130);
+      particule("etincelle", x, y, { "--dx": `${Math.cos(a) * d}px`, "--dy": `${Math.sin(a) * d - 30}px` },
+        PALETTE[i % PALETTE.length]);
     }
   }
+  // poussière qui s'échappe du « + »
+  function poudre(bouton) {
+    if (!effetsPermis()) return;
+    const r = bouton.getBoundingClientRect();
+    for (let i = 0; i < 16; i++) {
+      const a = hasard(-Math.PI * 0.95, -Math.PI * 0.05), d = hasard(30, 90);
+      particule("poudre", r.left + r.width / 2 + hasard(-12, 12), r.top + r.height / 2 + hasard(-8, 8),
+        { "--dx": `${Math.cos(a) * d}px`, "--dy": `${Math.sin(a) * d}px` }, PALETTE[i % PALETTE.length]);
+    }
+  }
+  // traînée d'étoiles derrière le pouce du curseur des grammes
+  let derniereEtoile = 0;
+  function trainee(curseur) {
+    const t = performance.now();
+    if (!effetsPermis() || t - derniereEtoile < 45) return;
+    derniereEtoile = t;
+    const r = curseur.getBoundingClientRect();
+    const min = +curseur.min || 0, max = +curseur.max || 100;
+    const x = r.left + ((curseur.valueAsNumber - min) / (max - min)) * r.width;
+    particule("trainee", x + hasard(-6, 6), r.top + r.height / 2 + hasard(-6, 6),
+      { "--dx": `${hasard(-14, 14)}px`, "--dy": `${hasard(-26, -12)}px` }, PALETTE[Math.floor(hasard(0, 5))]);
+  }
+  // petite pluie d'étoiles (pesée enregistrée, fin du réglage)
+  function pluie() {
+    if (!effetsPermis()) return;
+    const l = window.innerWidth;
+    for (let i = 0; i < 18; i++) {
+      const s = particule("pluie", hasard(0.06, 0.94) * l, hasard(-10, 40),
+        { "--dy": `${hasard(120, 260)}px`, "--r": `${hasard(-90, 90)}deg` }, PALETTE[i % PALETTE.length]);
+      s.style.animationDelay = `${hasard(0, 0.06).toFixed(2)}s`;
+    }
+  }
+  // anneau du jour qui scintille quand la cible est atteinte (± 5 %), une fois par jour et par lancement
+  function scintilleAnneau(j, delai) {
+    if (!j.cible_kcal || Math.abs(j.mange_kcal - j.cible_kcal) > 0.05 * j.cible_kcal) return;
+    if (etat.scintilleVu === j.date || !effetsPermis()) return;
+    etat.scintilleVu = j.date;
+    const anneau = $("#anneau");
+    setTimeout(() => {
+      if (etat.ecran !== "jour") return;
+      anneau.classList.add("scintille");
+      const r = anneau.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2, rayon = r.width / 2 - 8;
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2 + hasard(-0.15, 0.15);
+        particule("etoile-anneau", cx + Math.cos(a) * rayon, cy + Math.sin(a) * rayon,
+          { "--dx": `${Math.cos(a) * 18}px`, "--dy": `${Math.sin(a) * 18}px` }, PALETTE[i % PALETTE.length]);
+      }
+      setTimeout(() => anneau.classList.remove("scintille"), 950);
+    }, delai);
+  }
+  // légère lueur sous le doigt, sur les boutons principaux seulement
+  document.addEventListener("pointerdown", (e) => {
+    const b = e.target.closest(".bouton.plein, .bouton.magie, .plus");
+    if (!b || b.disabled || !effetsPermis()) return;
+    const r = b.getBoundingClientRect();
+    particule("lueur", e.clientX - r.left, e.clientY - r.top, {}, null, b);
+  }, { passive: true });
   // Le chiffre du reste redescend en comptant (désactivé si « réduire les animations »).
   function compte(elt, de, a) {
     if (a == null) { elt.textContent = "—"; return; }
@@ -362,8 +442,9 @@
     const r = await api("PUT", "/api/profil", etat.reglage);
     etat.profil = r.profil;
     $("#calcul-kcal").textContent = ent(r.profil.calcul.cible_kcal);
-    etat.date = aujourdhui();
+    poseDate(aujourdhui());
     montre("calcul");
+    pluie();
   }
 
   // ---------- voir le calcul
@@ -376,7 +457,8 @@
     ligne("Ton corps au repos", `${ent(c.mb)} kcal`);
     ligne(`Activité : ${c.activite_libelle.toLowerCase()}`, `× ${nf2.format(c.coefficient)}`);
     ligne("Avec ta journée", `${ent(c.dej)} kcal`);
-    if (c.objectif === "perdre") ligne(`Pour perdre ${dec(-c.variation_kg_semaine)} kg / sem.`, `− ${ent(-c.ajustement)}`);
+    if (c.sous_plancher) ligne(`Ta journée est déjà sous ${ent(c.plancher_kcal)} kcal`, "pas de déficit");
+    else if (c.objectif === "perdre") ligne(`Pour perdre ${dec(-c.variation_kg_semaine)} kg / sem.`, `− ${ent(-c.ajustement)}`);
     if (c.objectif === "muscle") ligne(`Pour prendre ${dec(c.variation_kg_semaine)} kg / sem.`, `+ ${ent(c.ajustement)}`);
     if (c.plancher_applique) ligne(`Plancher : jamais sous ${ent(c.plancher_kcal)} kcal`, "appliqué");
     ligne("Chaque jour", `${ent(c.cible_kcal)} kcal`, true);
@@ -386,7 +468,8 @@
 
   // ---------- aujourd'hui
   ENTREES.jour = async () => {
-    if (!etat.date) etat.date = aujourdhui();
+    if (!etat.date) poseDate(aujourdhui());
+    suitLeJour();
     if (etat.animerDe != null && etat.jour && etat.jour.date === etat.date) {
       const de = etat.animerDe;
       etat.animerDe = null;
@@ -409,6 +492,7 @@
     if (de != null && !reduit()) setTimeout(pose, 250); else pose();
     if (de != null) setTimeout(() => compte($("#reste"), de, reste), reduit() ? 0 : 250);
     else $("#reste").textContent = reste == null ? "—" : ent(Math.abs(reste));
+    scintilleAnneau(j, de != null ? 1100 : 150); // après le remplissage de l'arc
     $("#prot").textContent = ent(j.proteines_g);
     $("#prot-cible").textContent = ent(j.cible_proteines_g);
     const z = $("#repas-liste");
@@ -462,7 +546,8 @@
     info.textContent = "Recherche…";
     const r = await api("GET", `/api/chercher?q=${encodeURIComponent(q)}`, undefined, enCours.signal);
     rendResultats(r.resultats);
-    info.textContent = r.resultats.length ? (r.partiel ? "Résultats partiels : précise ta recherche." : "") : "Aucun aliment trouvé.";
+    info.textContent = r.resultats.length ? (r.partiel ? "Résultats partiels : précise ta recherche." : "")
+      : r.partiel ? "Recherche trop longue : précise ta recherche." : "Aucun aliment trouvé.";
   }
   function videRecherche() {
     if (enCours) enCours.abort();
@@ -492,6 +577,9 @@
     return h < 10.5 ? "matin" : h < 15 ? "midi" : h < 18 ? "collation" : "soir";
   }
   function ouvrePortion(a, q) {
+    suitLeJour();
+    etat.idAjout = nouvelId();
+    etat.repasChoisi = false;
     etat.aliment = a;
     etat.quantite = q || 100;
     etat.repas = etat.repasForce || repasParDefaut();
@@ -515,15 +603,26 @@
     const b = $("#ajouter");
     const q = lire($("#quantite"));
     if (!Number.isFinite(q) || q <= 0 || q > 5000) throw new Error("Quantité : entre 1 et 5 000.");
+    if (suitLeJour() && !etat.repasChoisi && !etat.repasForce) etat.repas = repasParDefaut();
     const de = etat.jour && etat.jour.date === etat.date ? etat.jour.reste_kcal : null;
+    if (!etat.idAjout) etat.idAjout = nouvelId();
     b.disabled = true;
     try {
       if (ev && ev.clientX) etincelles(ev.clientX, ev.clientY);
       else { const r = b.getBoundingClientRect(); etincelles(r.left + r.width / 2, r.top + r.height / 2); }
-      const [r] = await Promise.all([
-        api("POST", "/api/journal", { cle: etat.aliment.cle, quantite: q, repas: etat.repas, jour: etat.date }),
-        attente(reduit() ? 0 : 380),
-      ]);
+      let r;
+      try {
+        [r] = await Promise.all([
+          api("POST", "/api/journal", { cle: etat.aliment.cle, quantite: q, repas: etat.repas, jour: etat.date,
+            id_client: etat.idAjout }),
+          attente(reduit() ? 0 : 200), // les étincelles se voient ; l'action n'attend pas plus de 300 ms
+        ]);
+      } catch (e) {
+        // réseau coupé : on reste sur la quantité, rien n'est perdu ; le réessai garde la même clé (relecture M8)
+        if (e instanceof HorsLigne) throw new Error("Pas de réseau : rien n'est perdu. Touche « Ajouter » pour réessayer.");
+        throw e;
+      }
+      etat.idAjout = null;
       etat.derniere = r.ligne;
       etat.jour = r.jour;
       etat.animerDe = de;
@@ -632,7 +731,7 @@
     const z = $("#semaine-liste");
     z.textContent = "";
     for (const j of [...jours].reverse()) {
-      z.append(el("button", { class: "ligne", "data-jour": j.date, onclick: () => { etat.date = j.date; montre("jour"); } },
+      z.append(el("button", { class: "ligne", "data-jour": j.date, onclick: () => { poseDate(j.date); montre("jour"); } },
         el("span", { texte: majuscule(dateFr(j.date, { weekday: "short", day: "numeric", month: "short" })) }),
         el("span", { class: "gris num", texte: j.lignes ? `${ent(j.mange_kcal)}${j.cible_kcal ? ` / ${ent(j.cible_kcal)}` : ""}` : "—" })));
     }
@@ -715,6 +814,7 @@
       remplitInfos(etat.profil, x.alerte ? r.poids_kg : null);
       rendPesees((await api("GET", "/api/pesees")).pesees);
       info.textContent = x.alerte || "Enregistré";
+      if (!x.alerte) pluie();
       return;
     }
     const x = await api("PUT", "/api/profil", r);
@@ -868,10 +968,11 @@
     if (!b) return;
     if (b.hasAttribute("data-retour")) return retour();
     if (b.dataset.onglet) {
-      if (b.dataset.onglet === "jour") etat.date = aujourdhui();
+      if (b.dataset.onglet === "jour") poseDate(aujourdhui());
       return montre(b.dataset.onglet, { mode: nav.pos === 0 ? "remplacer" : "pousser" });
     }
     if (b.dataset.go === "ajout") { etat.repasForce = null; videRecherche(); }
+    if (b.classList.contains("plus")) poudre(b);
     if (RACINES.includes(b.dataset.go)) return versRacine(b.dataset.go); // « C'est parti » : la pile repart du jour
     montre(b.dataset.go);
   });
@@ -904,12 +1005,14 @@
     if (Number.isFinite(v) && v > 0) { etat.quantite = v; $("#quantite-curseur").value = String(Math.min(600, v)); majPortion(); }
   });
   $("#quantite-curseur").addEventListener("input", () => {
+    trainee($("#quantite-curseur"));
     etat.quantite = $("#quantite-curseur").valueAsNumber;
     ecrit($("#quantite"), etat.quantite);
     majPortion();
   });
   for (const b of $$("[data-repas]")) b.addEventListener("click", () => {
     etat.repas = b.dataset.repas;
+    etat.repasChoisi = true;
     for (const x of $$("[data-repas]")) x.setAttribute("aria-pressed", String(x === b));
   });
   $("#ajouter").addEventListener("click", action(ajoute, "portion"));
@@ -924,7 +1027,7 @@
     versRacine("jour");
   }));
   $("#ajouter-au-repas").addEventListener("click", () => { etat.repasForce = etat.repasOuvert; videRecherche(); montre("ajout"); });
-  $("#vers-aujourdhui").addEventListener("click", action(async () => { etat.date = aujourdhui(); await ENTREES.jour(); }, "jour"));
+  $("#vers-aujourdhui").addEventListener("click", action(async () => { poseDate(aujourdhui()); await ENTREES.jour(); }, "jour"));
   $("#form-code").addEventListener("submit", (e) => { e.preventDefault(); action(() => chercheCode($("#code").value), "scan")(); });
   $("#refaire").addEventListener("click", action(async () => {
     if (etat.profil) Object.assign(etat.reglage, etat.profil.reglage);
@@ -974,10 +1077,12 @@
     versRacine("connexion");
   }, "moi"));
   document.addEventListener("visibilitychange", () => {
-    // retour sur l'appli un autre jour : « aujourd'hui » avance
-    if (document.visibilityState === "visible" && etat.ecran === "jour" && etat.jour && etat.jour.date !== aujourdhui() && nav.pos === 0) {
-      etat.date = aujourdhui();
-      action(ENTREES.jour, "jour")();
+    // retour sur l'appli un autre jour : « aujourd'hui » avance, quel que soit l'écran (relecture I1)
+    if (document.visibilityState !== "visible" || !suitLeJour()) return;
+    if (etat.ecran === "jour") action(ENTREES.jour, "jour")();
+    if (etat.ecran === "portion" && !etat.repasChoisi && !etat.repasForce) {
+      etat.repas = repasParDefaut();
+      for (const b of $$("[data-repas]")) b.setAttribute("aria-pressed", String(b.dataset.repas === etat.repas));
     }
   });
 
@@ -1002,7 +1107,7 @@
       const brouillon = b.brouillon;
       if (p.profil) Object.assign(etat.reglage, p.profil.reglage);
       if (brouillon && (!p.profil || brouillon.maj > p.profil.maj)) Object.assign(etat.reglage, brouillon.reglage);
-      etat.date = aujourdhui();
+      poseDate(aujourdhui());
       etat.ecran = null;
       if (avant && ETAPES.includes(avant.ecran) && (brouillon || !p.profil)) {
         // rechargement au milieu du réglage : même écran, même pile

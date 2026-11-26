@@ -87,10 +87,14 @@ CREATE TABLE IF NOT EXISTS session (
 CREATE INDEX IF NOT EXISTS session_user ON session(user_id);
 """
 # colonnes ajoutées après le lot web : la base de Meddy existe déjà, on la complète
-_COLONNES_AJOUTEES = {"utilisateur": (("google_sub", "TEXT"), ("email", "TEXT"))}
+_COLONNES_AJOUTEES = {"utilisateur": (("google_sub", "TEXT"), ("email", "TEXT")),
+                      "journal": (("id_client", "TEXT"),)}
 _INDEX_AJOUTES = ("CREATE UNIQUE INDEX IF NOT EXISTS utilisateur_google ON utilisateur(google_sub) "
-                  "WHERE google_sub IS NOT NULL",)
-VERSION_SCHEMA = 2
+                  "WHERE google_sub IS NOT NULL",
+                  # clé d'idempotence d'un ajout : un réessai après une réponse perdue ne double pas la ligne
+                  "CREATE UNIQUE INDEX IF NOT EXISTS journal_id_client ON journal(user_id, id_client) "
+                  "WHERE id_client IS NOT NULL")
+VERSION_SCHEMA = 3
 
 
 class EntreeInvalide(ValueError):
@@ -227,7 +231,16 @@ class Donnees:
 
     # --- journal
     def ajouter(self, user_id: int, aliment: dict, quantite, repas: str, jour: date,
-                origine: str = "web", *, cree_le: Optional[str] = None) -> dict:
+                origine: str = "web", *, cree_le: Optional[str] = None, id_client: Optional[str] = None,
+                avec_statut: bool = False):
+        """Ajoute une ligne. ``id_client`` (clé tirée par le téléphone) : un second envoi de la même clé
+        rend la ligne déjà notée. ``avec_statut`` : rend (ligne, nouvelle)."""
+        if id_client is not None:
+            with self.reserve.connexion() as cx:
+                r = cx.execute("SELECT * FROM journal WHERE user_id = ? AND id_client = ?",
+                               (user_id, id_client)).fetchone()
+            if r is not None:
+                return (self._ligne(r), False) if avec_statut else self._ligne(r)
         if not aliment or not aliment.get("cle"):
             raise EntreeInvalide("aliment inconnu")
         if isinstance(quantite, bool) or not isinstance(quantite, (int, float)) or not math.isfinite(quantite):
@@ -239,18 +252,26 @@ class Donnees:
         if aliment.get("energie_kcal") is None:
             raise EntreeInvalide("aliment sans valeur énergétique")
         cols = ["user_id", "jour", "repas", "cle", "nom", "marque", "source", "lot", "licence", "version_source",
-                "unite", "quantite", *_COLS_100, "origine", "cree_le"]
+                "unite", "quantite", *_COLS_100, "origine", "cree_le", "id_client"]
         vals = [user_id, jour.isoformat(), repas, aliment["cle"], aliment["nom"], aliment.get("marque"),
                 aliment["source"], aliment.get("lot"), aliment.get("licence"), aliment.get("version_source"),
                 aliment.get("unite") or "g", float(quantite),
-                *(aliment.get(n) for n in NUTRIMENTS_PRINCIPAUX), origine, cree_le or _maintenant()]
+                *(aliment.get(n) for n in NUTRIMENTS_PRINCIPAUX), origine, cree_le or _maintenant(), id_client]
         with self.reserve.connexion() as cx:
-            with cx:
-                self._utilisateur(cx, user_id)
-                cur = cx.execute(f"INSERT INTO journal({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
-                                 vals)
-            r = cx.execute("SELECT * FROM journal WHERE id = ?", (cur.lastrowid,)).fetchone()
-        return self._ligne(r)
+            try:
+                with cx:
+                    self._utilisateur(cx, user_id)
+                    cur = cx.execute(f"INSERT INTO journal({', '.join(cols)}) "
+                                     f"VALUES ({', '.join('?' * len(cols))})", vals)
+                r, nouvelle = cx.execute("SELECT * FROM journal WHERE id = ?", (cur.lastrowid,)).fetchone(), True
+            except sqlite3.IntegrityError:
+                if id_client is None:
+                    raise
+                # deux envois simultanés de la même clé : le second rend la ligne du premier
+                r = cx.execute("SELECT * FROM journal WHERE user_id = ? AND id_client = ?",
+                               (user_id, id_client)).fetchone()
+                nouvelle = False
+        return (self._ligne(r), nouvelle) if avec_statut else self._ligne(r)
 
     def retirer(self, user_id: int, ligne_id: int) -> bool:
         with self.reserve.connexion() as cx, cx:

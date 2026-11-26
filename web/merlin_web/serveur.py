@@ -49,6 +49,8 @@ TYPES = {
     ".json": "application/json",
 }
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+DATE_MIN, DATE_MAX = date(2000, 1, 1), date(2100, 12, 31)
+_ID_CLIENT = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 _LIGNE = re.compile(r"^/api/journal/(\d{1,12})$")
 
 
@@ -87,9 +89,12 @@ def _jour(valeur: Optional[str], fuseau: ZoneInfo) -> date:
     if not isinstance(valeur, str) or not _DATE.match(valeur):
         raise ErreurHttp(400, "date : AAAA-MM-JJ")
     try:
-        return date.fromisoformat(valeur)
+        d = date.fromisoformat(valeur)
     except ValueError:
         raise ErreurHttp(400, "date : AAAA-MM-JJ") from None
+    if not DATE_MIN <= d <= DATE_MAX:  # 0001-01-03 - 6 jours : hors calendrier (relecture M3)
+        raise ErreurHttp(400, f"date : entre {DATE_MIN.isoformat()} et {DATE_MAX.isoformat()}")
+    return d
 
 
 def _jour_optionnel(valeur: Optional[str], fuseau: ZoneInfo) -> Optional[date]:
@@ -109,6 +114,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
     server_version = "Merlin"
     sys_version = ""
     protocol_version = "HTTP/1.1"
+    # ligne de requête illisible (« HTTP/9.9 ») : la réponse d'erreur garde sa ligne d'état (relecture M4) ;
+    # par défaut la bibliothèque la traite en HTTP/0.9 et n'envoie que le corps
+    default_request_version = "HTTP/1.1"
     timeout = 30  # une connexion muette ne garde pas un fil indéfiniment
 
     # --- journal du serveur : méthode, chemin sans requête (pas d'aliment ni de donnée de santé), statut
@@ -116,7 +124,10 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if not self.server.journal:
             return
         code = code.value if isinstance(code, HTTPStatus) else code
-        sys.stderr.write(f"{self.log_date_time_string()} {self.command} {urlsplit(self.path).path} {code}\n")
+        # ligne de requête mal formée : send_error arrive ici avant que command et path existent (relecture M4)
+        commande = getattr(self, "command", None) or "-"
+        chemin = urlsplit(getattr(self, "path", "") or "").path or "-"
+        sys.stderr.write(f"{self.log_date_time_string()} {commande} {chemin[:200]} {code}\n")
 
     def log_message(self, format, *args):  # noqa: A002 - signature imposée
         sys.stderr.write(f"{self.log_date_time_string()} {format % args}\n")
@@ -142,6 +153,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
         self._entetes_communs(api)
         for k, v in extra:
             self.send_header(k, v)
+        if self._corps_annonce() and not getattr(self, "_corps_lu", False):
+            # corps annoncé mais pas lu (GET avec corps…) : on ne relit pas la connexion (relecture M2)
+            self.close_connection = True
         if self.close_connection:
             self.send_header("Connection", "close")
         self.end_headers()
@@ -181,6 +195,24 @@ class Gestionnaire(BaseHTTPRequestHandler):
             raise ErreurHttp(413, "corps trop gros")
         return n
 
+    def send_error(self, code, message=None, explain=None):
+        """Erreurs levées par la bibliothèque avant l'aiguillage (requête mal formée, en-têtes trop longs,
+        méthode inconnue) : réponse JSON avec les en-têtes de sécurité, connexion fermée."""
+        self.close_connection = True
+        try:
+            phrase = HTTPStatus(code).phrase
+        except ValueError:
+            phrase = "erreur"
+        corps = json.dumps({"erreur": message or phrase}, ensure_ascii=False).encode("utf-8")
+        self._envoyer(code, corps, "application/json; charset=utf-8", api=True)
+
+    def _corps_annonce(self) -> bool:
+        entetes = getattr(self, "headers", None)
+        if entetes is None:
+            return False
+        cl = (entetes.get("Content-Length") or "").strip()
+        return bool(entetes.get("Transfer-Encoding")) or (cl not in ("", "0"))
+
     def _type(self) -> str:
         return (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
 
@@ -188,8 +220,10 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if self._type() != "application/json":
             raise ErreurHttp(415, "JSON attendu")
         n = self._longueur()
+        brut = self.rfile.read(n)
+        self._corps_lu = True
         try:
-            obj = json.loads(self.rfile.read(n) or b"null")
+            obj = json.loads(brut or b"null")
         except (ValueError, UnicodeDecodeError):
             raise ErreurHttp(400, "JSON illisible") from None
         if not isinstance(obj, dict):
@@ -200,8 +234,10 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if self._type() != "application/x-www-form-urlencoded":
             raise ErreurHttp(415, "formulaire attendu")
         n = self._longueur()
+        brut = self.rfile.read(n)
+        self._corps_lu = True
         try:
-            champs = parse_qs(self.rfile.read(n).decode("ascii"), max_num_fields=10)
+            champs = parse_qs(brut.decode("ascii"), max_num_fields=10)
         except (ValueError, UnicodeDecodeError):
             raise ErreurHttp(400, "formulaire illisible") from None
         return {k: v[0] for k, v in champs.items()}
@@ -221,6 +257,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
 
     # --- aiguillage
     def _traiter(self):
+        self._corps_lu = False
         if not self._hote_autorise():
             sys.stderr.write(f"hôte refusé : {(self.headers.get('Host') or '')[:80]!r} "
                              "(ajouter --hote-public si c'est le nom servi par Tailscale)\n")
@@ -361,14 +398,22 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if chemin == "/api/journal" and m == "POST":
             corps = self._corps()
             jour = _jour(corps.get("jour"), srv.fuseau)
+            if jour > srv.aujourdhui() + timedelta(days=1):  # téléphone en avance d'un fuseau : permis
+                raise ErreurHttp(400, "date : pas dans le futur")
+            id_client = corps.get("id_client")
+            if id_client is not None and not (isinstance(id_client, str) and _ID_CLIENT.match(id_client)):
+                raise ErreurHttp(400, "id_client : 8 à 64 lettres, chiffres ou tirets")
             a = srv.catalogue.aliment(str(corps.get("cle") or ""))
             if a is None:
                 raise ErreurHttp(404, "aliment inconnu")
             try:
-                ligne = srv.donnees.ajouter(uid, a, corps.get("quantite"), str(corps.get("repas") or ""), jour)
+                ligne, nouvelle = srv.donnees.ajouter(uid, a, corps.get("quantite"), str(corps.get("repas") or ""),
+                                                      jour, id_client=id_client, avec_statut=True)
             except EntreeInvalide as e:
                 raise ErreurHttp(400, str(e)) from None
-            return self._json(201, {"ligne": ligne, "jour": srv.donnees.jour(uid, jour)})
+            # réessai d'un ajout déjà reçu (réponse perdue) : la même ligne, pas de doublon (relecture M8)
+            j = date.fromisoformat(ligne["jour"])
+            return self._json(201 if nouvelle else 200, {"ligne": ligne, "jour": srv.donnees.jour(uid, j)})
         mt = _LIGNE.match(chemin)
         if mt and m == "DELETE":
             lid = int(mt.group(1))
