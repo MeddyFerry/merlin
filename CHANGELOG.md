@@ -27,8 +27,9 @@
 - PWA : manifest, icônes rendues du logo (`web/outils/icones.py`), service worker (coquille hors ligne,
   données jamais en cache).
 - Connexions SQLite prêtées par une réserve bornée (un fil par requête ne laisse pas de connexion
-  ouverte), délai de 30 s sur les sockets.
-- Tests : 54 tests unitaires (calcul, données, recherche, API) et 2 parcours Playwright (ajout complet,
+  ouverte), délai de 30 s sur les sockets ; après un refus 403 ou 421 la connexion est fermée
+  (« Connection: close ») pour qu'un corps non lu ne soit pas relu comme une nouvelle requête.
+- Tests : 55 tests unitaires (calcul, données, recherche, API) et 2 parcours Playwright (ajout complet,
   code-barres, hors ligne, animations réduites, zéro erreur de console).
 - 2026-11-26 — Lot 1, catalogue : modèle canonique d'aliment (valeurs pour 100 g, absence = `None`),
   lecture des valeurs de table (`traces`, `< x`, virgule décimale), validation des codes-barres

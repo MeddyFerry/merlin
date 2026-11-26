@@ -130,6 +130,23 @@ class Api(unittest.TestCase):
         self.assertLessEqual(self.cat.reserve.ouvertes, self.cat.reserve.taille)
         self.assertLessEqual(self.db.reserve.ouvertes, self.db.reserve.taille)
 
+    def test_corps_non_lu_ne_pollue_pas_la_connexion(self):
+        """Refus avant lecture du corps (403, 421) : la connexion est fermée, pas relue."""
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", self.srv.server_address[1], timeout=5)
+        for entetes in ({"Origin": "https://mechant.example"}, {"Host": "mechant.example"}):
+            with self.subTest(entetes=entetes):
+                c.request("PUT", "/api/profil", body=b"{}", headers={"Content-Type": "application/json", **entetes})
+                r = c.getresponse()
+                r.read()
+                self.assertIn(r.status, (403, 421))
+                self.assertEqual(r.getheader("Connection"), "close")
+                c.request("GET", "/api/profil")
+                r = c.getresponse()
+                r.read()
+                self.assertEqual(r.status, 200)
+        c.close()
+
     def test_parametres_trop_nombreux(self):
         q = "&".join(f"x{i}=1" for i in range(30))
         self.assertEqual(self.appel("GET", f"/api/chercher?{q}")[0], 400)
