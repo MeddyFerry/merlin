@@ -12,7 +12,7 @@ from pathlib import Path
 
 from merlin_catalogue import portions
 from merlin_catalogue.__main__ import main
-from merlin_catalogue.portions import construire, montant_fr, portion_off, portions_usda, propre
+from merlin_catalogue.portions import construire, libelle, montant_fr, portion_off, portions_usda, propre
 
 
 def ean(corps: str) -> str:
@@ -188,6 +188,17 @@ class Libelles(unittest.TestCase):
         self.assertEqual([r[0] for r in res], ["1 tasse, haché (160 g)", "1 c. à soupe (10 g)",
                                                "1 tranche (14 g)", "1 de grande taille (150 g)"])
         self.assertEqual(portions_usda(SR_LEGACY["SRLegacyFoods"][1]), [])  # lb, oz : conversions
+
+    def test_chevrons_ecartes(self):
+        """Relecture t_7c6e5b36, m4 : un libellé qui contient « < » ou « > » (texte de la source qui n'est pas une
+        mesure : « <<the image has th… ») est écarté à la construction, quelle que soit la source."""
+        self.assertIsNone(libelle("portion, <<the image has th", 10, "g"))
+        self.assertIsNone(libelle("1 pot > 125 g", 125, "g"))
+        self.assertIsNone(portion_off("<<the image has th (10 g)", "10"))
+        self.assertIsNone(portion_off("1 pot (125 g) <", "125"))
+        self.assertEqual(portions_usda({"fdcId": 1, "servingSize": 30, "servingSizeUnit": "g",
+                                        "householdServingFullText": "<1 cup>"}), [])
+        self.assertEqual(portion_off("1 pot (125 g)", "125"), ("1 pot (125 g)", 125.0, "g"))  # garde : rien d'autre
 
     def test_outils(self):
         self.assertEqual(propre(" 1\tpot\x00 \u00a0(125 g) "), "1 pot (125 g)")

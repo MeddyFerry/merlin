@@ -4,6 +4,8 @@ web/scripts/lancer.sh lance le serveur avec le fichier de réglages /opt/data/.c
 MERLIN_ENV), lu par le serveur lui-même : lignes CLE=valeur, seules les clés MERLIN_* comptent, rien n'est
 exécuté, une variable déjà posée dans l'environnement garde sa valeur.
 """
+import contextlib
+import io
 import os
 import stat
 import subprocess
@@ -12,7 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from merlin_web.__main__ import lire_env
+from merlin_web.__main__ import charger_env, lire_env
 
 from .fabrique import construire
 
@@ -49,6 +51,27 @@ class FichierDeReglages(unittest.TestCase):
     def test_fichier_absent(self):
         self.assertEqual(lire_env(self.d / "absent.env"), {})
 
+    def test_m8_fichier_nomme_mais_absent_le_dit(self):
+        """Relecture t_7c6e5b36, m8 : --env nommé mais absent ne démarre plus en silence « sans compte » : une ligne
+        sur stderr nomme le fichier. Fichier présent, ou pas de --env : rien n'est écrit."""
+        absent = self.d / "absent.env"
+        for argv in (["--env", str(absent)], [f"--env={absent}"]):
+            with self.subTest(argv=argv):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    charger_env(argv)
+                lignes = err.getvalue().splitlines()
+                self.assertEqual(len(lignes), 1, lignes)
+                self.assertIn(str(absent), lignes[0])
+                self.assertIn("introuvable", lignes[0])
+        present = self.ecrit("# rien\n")
+        for argv in (["--env", str(present)], ["--port", "0"]):
+            with self.subTest(argv=argv):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    charger_env(argv)
+                self.assertEqual(err.getvalue(), "")
+
 
 class ScriptDeLancement(unittest.TestCase):
     @classmethod
@@ -70,10 +93,15 @@ class ScriptDeLancement(unittest.TestCase):
         if not attendre_ligne:
             _, err = p.communicate(timeout=30)
             return p.returncode, err
-        ligne = p.stderr.readline()
+        lignes = []  # jusqu'à la ligne de démarrage (« Merlin sur … ») : un avertissement peut la précéder (m8)
+        assert p.stderr is not None
+        for ligne in p.stderr:
+            lignes.append(ligne)
+            if ligne.startswith("Merlin sur"):
+                break
         p.terminate()
         p.wait(timeout=10)
-        return None, ligne
+        return None, "".join(lignes)
 
     def test_script_versionne_et_executable(self):
         self.assertTrue(LANCER.is_file())
@@ -91,8 +119,9 @@ class ScriptDeLancement(unittest.TestCase):
         self.assertIn("propriétaire", err)
 
     def test_sans_fichier_sans_compte(self):
-        code, ligne = self.lance(str(self.d / "absent.env"), attendre_ligne=True)
-        self.assertIn("sans compte", ligne)
+        code, sortie = self.lance(str(self.d / "absent.env"), attendre_ligne=True)
+        self.assertIn("sans compte", sortie.splitlines()[-1])
+        self.assertIn(f"{self.d / 'absent.env'} introuvable", sortie)  # m8 : dit, plus en silence
 
 
 if __name__ == "__main__":
