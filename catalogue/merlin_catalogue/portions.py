@@ -16,7 +16,8 @@ Sources (fichiers bruts lus en flux, Python standard seulement) :
 - Ciqual ne donne pas de portions.
 
 Garde-fous : quantité entre 1 et 2000 (g ou ml) ; libellé nettoyé (espaces, au plus 60
-caractères, aucun caractère de contrôle) de la forme « <mesure> (<quantité> <unité>) » ; mesures
+caractères, aucun caractère de contrôle, aucun chevron « < » ou « > » : un texte comme
+« <<the image has th… » n'est pas une mesure) de la forme « <mesure> (<quantité> <unité>) » ; mesures
 courantes traduites en français (cup → tasse, tbsp → c. à soupe…), le reste gardé tel quel ;
 au plus 4 portions par aliment, sans doublon ; une portion sans mesure de 100 g (ou 100 ml)
 pile n'apporte rien (c'est la base des valeurs) : ignorée.
@@ -337,8 +338,8 @@ def libelle(mesure: str, quantite: float, unite: str, *, poids: str = "portion")
     if texte.casefold() in ("", "portion", "1 portion") and round(quantite, 1) == 100:
         return None  # 100 g / 100 ml : la base des valeurs, rien à apprendre
     lib = f"{texte or 'portion'} ({nombre_fr(quantite)} {unite})"
-    if len(lib) > LONGUEUR_MAX or _CONTROLE.search(lib):
-        return None
+    if len(lib) > LONGUEUR_MAX or _CONTROLE.search(lib) or "<" in lib or ">" in lib:
+        return None  # chevrons : texte de la source qui n'est pas une mesure (relecture t_7c6e5b36, m4)
     return lib, traduit
 
 

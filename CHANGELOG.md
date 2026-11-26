@@ -3,6 +3,40 @@
 ## [Non publié]
 
 ### Corrigé
+- 2026-11-26 — Relecture du lot web v3 (`t_7c6e5b36` : I1, m1 à m9), défauts trouvés par la relecture
+  `t_90b9cb28` sur les mêmes écouteurs (H1, H2, m1) et décision de Meddy du 26/11 sur l'ordre de la
+  recherche. Un test rouge d'abord pour chacun (`web/tests/test_parcours_relecture_v3.py`,
+  `test_recherche.py`, `test_lancer.py`, `catalogue/tests/test_portions.py`) :
+  - **I1, H2, m1 (`t_90b9cb28`), Mes infos** : « × » puis sortie sans frappe laissait le champ vide, et
+    le champ suivant échouait (« Poids : entre 30 et 300. », rien d'enregistré) ; poids vidé au clavier
+    puis quitté notait une pesée à l'ancien poids. La sortie de chaque champ est maintenant jugée contre
+    la valeur enregistrée, plus par `change` (qu'une valeur posée par script ne déclenche pas) : vidé
+    puis quitté, la valeur revient, aucun envoi ; un autre champ vide ne bloque pas l'enregistrement.
+    Inchangé : « × » puis nouvelle valeur, un envoi ; focus gardé après « × » ; Entrée sans frappe note
+    la pesée ; même poids ressaisi après une frappe aussi.
+  - **H1** : un appui sur « × » qui ne finit pas en clic (doigt qui glisse, défilement : `pointercancel`)
+    laissait la garde posée, et les saisies suivantes du champ ne s'enregistraient plus. L'appui lève sa
+    garde à `pointercancel` (ou 400 ms après un `pointerup` sans clic) et fait la sortie en attente.
+  - **Q1, ordre de la recherche** : cuit d'abord, sauf fruits et légumes, cru d'abord. Règle appliquée
+    au groupe source : Ciqual « fruits, légumes, légumineuses et oléagineux » (les légumineuses sèches
+    y sont « sèches », la règle ne change rien pour elles), USDA « Vegetables and Vegetable Products » et
+    « Fruits and Fruit Juices ». « pomme » : pomme crue, puis séchée, puis pommes de terre ; « carotte »
+    : crue en tête ; « saumon », « riz », « poulet » inchangés.
+  - **m1** : les exemples en gris de la taille et de l'âge (3,91:1, couleur du navigateur) prennent un
+    jeton : `--brume` sur nuit, `--encre-douce` sur crème.
+  - **m2** : recherche en erreur, plus de lignes fantômes ni de « Recherche… » sous le message.
+  - **m3** : classement des marques coupé par le budget avant la lecture des fréquences : ordre par
+    longueur seule, maintenant rendu `partiel: true` ; la recherche suivante relit les fréquences.
+    Docstring corrigée (l'exception des mots très fréquents vaut aussi pour « cho »).
+  - **m4** : un libellé de portion qui contient `<` ou `>` est écarté à la construction ; README : les
+    portions en ml ne s'affichent pas tant que le catalogue est tout en base `100g`.
+  - **m5** : « × » sur les dates de l'export.
+  - **m6** : bulles passées aussi au clavier (Entrée, Échap, Espace) et lues dans la zone vivante polie ;
+    curseur du poids et du poids visé : `aria-valuetext` « aucun poids saisi » tant que le champ est vide.
+  - **m7** : le cercle dessiné ne coupe plus les chiffres ni le texte voisin (mesuré caractère par
+    caractère à 61, 336 et 1 845 kcal et sur la cible du jour).
+  - **m8** : `--env` qui nomme un fichier absent : une ligne sur stderr, démarrage « sans compte » gardé.
+  - **m9** : quantité vidée, compteur de calories et de protéines à « — ».
 - 2026-11-26 — Deux mineurs de la relecture `t_a59a7747` (suite de la relecture v2, approuvée), un test
   rouge d'abord pour chacun (`web/tests/test_parcours_suite_v2.py`, `test_gis_reel.py`) :
   - **M1, Entrée sans frappe** : dans « Mes infos », focus dans le poids puis Entrée sans rien taper ne

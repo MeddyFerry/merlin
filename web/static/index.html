@@ -360,7 +360,10 @@
     <div class="pastilles" role="group" aria-labelledby="l-periode">
       <button class="pastille" data-periode="7" aria-pressed="false">7 j</button><button class="pastille" data-periode="30" aria-pressed="true">30 j</button><button class="pastille" data-periode="tout" aria-pressed="false">Tout</button>
     </div>
-    <div class="dates"><label>Du <input type="date" id="export-du"></label><label>au <input type="date" id="export-au"></label></div>
+    <div class="dates">
+      <div class="date-bloc"><label for="export-du">Du</label><span class="date-champ"><input type="date" id="export-du"><button type="button" class="effacer" data-efface="export-du" aria-label="Effacer" hidden>×</button></span></div>
+      <div class="date-bloc"><label for="export-au">au</label><span class="date-champ"><input type="date" id="export-au"><button type="button" class="effacer" data-efface="export-au" aria-label="Effacer" hidden>×</button></span></div>
+    </div>
     <h2 class="sous-titre" id="l-export-repas">Repas</h2>
     <div class="pastilles" role="group" aria-labelledby="l-export-repas">
       <button class="pastille" data-export-repas="matin" aria-pressed="true">Matin</button><button class="pastille" data-export-repas="midi" aria-pressed="true">Midi</button><button class="pastille" data-export-repas="soir" aria-pressed="true">Soir</button><button class="pastille" data-export-repas="collation" aria-pressed="true">Collation</button>

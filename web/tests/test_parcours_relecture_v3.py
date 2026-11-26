@@ -188,7 +188,9 @@ class AppuiSansClic(Infos):
                 expect(page.locator("#infos-etat")).to_have_text("Enregistré")
                 page.wait_for_timeout(500)
                 self.assertEqual(len(ecritures), 2, ecritures)
-                self.assertEqual(self.pesees(), [(self.hier.isoformat(), 87.0), (aujourdhui().isoformat(), 85.0)])
+                # un autre poids le même jour : une pesée de plus (seul le même poids le même jour ne double pas)
+                self.assertEqual(self.pesees(), [(self.hier.isoformat(), 87.0), (aujourdhui().isoformat(), 86.0),
+                                                 (aujourdhui().isoformat(), 85.0)])
                 self.assertEqual(erreurs, [])
                 ctx.close()
 
@@ -372,32 +374,46 @@ CERCLE_JS = r"""([sel, d]) => {
   svg.remove();
   const demi = Math.max(3 * bw / 200, 3 * bh / 120) / 2;
   const cx = document.createElement('canvas').getContext('2d');
-  const encres = [];
+  const encres = [];  // une boîte d'encre par caractère (un rectangle pour tout le nombre déborderait aux coins)
   const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
-  for (let n = w.nextNode(); n; n = w.nextNode()) {
-    const t = n.textContent.trim();
-    if (!t) continue;
+  const noeuds = [];
+  for (let n = w.nextNode(); n; n = w.nextNode()) noeuds.push(n);
+  for (const n of noeuds) {
+    if (!n.textContent.trim()) continue;
     const s = getComputedStyle(n.parentElement);
     cx.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-    if ('letterSpacing' in cx) cx.letterSpacing = s.letterSpacing;
-    const texte = s.textTransform === 'uppercase' ? n.textContent.toUpperCase() : n.textContent;
-    const m = cx.measureText(texte);
-    const rg = document.createRange(); rg.selectNodeContents(n);
-    const rr = rg.getBoundingClientRect();
     const sonde = document.createElement('span');
     sonde.style.display = 'inline-block'; sonde.style.width = '0'; sonde.style.height = '0';
     n.after(sonde);
-    const base = sonde.getBoundingClientRect().bottom;
+    const base = sonde.getBoundingClientRect().bottom;  // ligne de base du texte
     sonde.remove();
-    encres.push({ t, x0: rr.left - m.actualBoundingBoxLeft, x1: rr.left + m.actualBoundingBoxRight,
-                  y0: base - m.actualBoundingBoxAscent, y1: base + m.actualBoundingBoxDescent });
+    for (let i = 0; i < n.textContent.length; i++) {
+      const c = n.textContent[i];
+      if (!c.trim()) continue;
+      const m = cx.measureText(s.textTransform === 'uppercase' ? c.toUpperCase() : c);
+      const rg = document.createRange(); rg.setStart(n, i); rg.setEnd(n, i + 1);
+      const x = rg.getBoundingClientRect().left;
+      encres.push({ t: c, x0: x - m.actualBoundingBoxLeft, x1: x + m.actualBoundingBoxRight,
+                    y0: base - m.actualBoundingBoxAscent, y1: base + m.actualBoundingBoxDescent });
+    }
   }
   const dedans = (x, y) => { let o = false; for (let i = 0, j = trait.length - 1; i < trait.length; j = i++) {
     const [xi, yi] = trait[i], [xj, yj] = trait[j];
     if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) o = !o; } return o; };
   const ecart = (b, [x, y]) => Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.y0 - y, 0, y - b.y1));
-  return encres.map((b) => ({ t: b.t, marge: Math.min(...trait.map((q) => ecart(b, q))) - demi,
-    dedans: [[b.x0, b.y0], [b.x1, b.y0], [b.x0, b.y1], [b.x1, b.y1]].every(([x, y]) => dedans(x, y)) }));
+  // les autres textes de l'écran (lignes entières, interligne compris) : le trait ne passe sur aucun
+  const voisins = [];
+  const tous = document.createTreeWalker(document.querySelector('.screen.on'), NodeFilter.SHOW_TEXT);
+  for (let n = tous.nextNode(); n; n = tous.nextNode()) {
+    if (!n.textContent.trim() || e.contains(n) || n.parentElement.closest('[hidden], svg')) continue;
+    const rg = document.createRange(); rg.selectNodeContents(n);
+    for (const l of rg.getClientRects()) {
+      const b = { x0: l.left, x1: l.right, y0: l.top, y1: l.bottom };
+      if (Math.min(...trait.map((q) => ecart(b, q))) < demi) voisins.push(n.textContent.trim().slice(0, 40));
+    }
+  }
+  return { voisins, encres: encres.map((b) => ({ t: b.t, marge: Math.min(...trait.map((q) => ecart(b, q))) - demi,
+    dedans: [[b.x0, b.y0], [b.x1, b.y0], [b.x0, b.y1], [b.x1, b.y1]].every(([x, y]) => dedans(x, y)) })) };
 }"""
 
 
@@ -409,10 +425,11 @@ class CercleDessine(QA):
     def verifie(self, page, sel, etat):
         page.evaluate("document.fonts.ready.then(() => true)")
         res = page.evaluate(CERCLE_JS, [sel, CERCLE])
-        self.assertTrue(res, etat)
-        for b in res:
+        self.assertTrue(res["encres"], etat)
+        for b in res["encres"]:
             self.assertTrue(b["dedans"], f"{etat} : « {b['t']} » déborde du cercle")
             self.assertGreaterEqual(b["marge"], 2, f"{etat} : le trait passe à {b['marge']:.1f} px de « {b['t']} »")
+        self.assertEqual(res["voisins"], [], f"{etat} : le trait passe sur un texte voisin")
 
     def test_m7_cible_du_jour(self):
         self.vide_reglage()

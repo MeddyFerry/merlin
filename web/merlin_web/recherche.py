@@ -12,7 +12,9 @@ Mesure du 26/11 sur la base réelle (4,8 M d'aliments) : la requête du lot 1
   que les fiches qui peuvent correspondre (21 ms → moins de 1 ms par requête) ;
 - un seul mot cherché : parmi les génériques d'un même aliment (même tête de nom, avant la
   virgule), le cuit passe devant le cru et le fumé (test d'interface du 26/11 : « saumon »
-  donnait « Saumon fumé » avant les saumons cuits) ; plusieurs mots : ordre inchangé ;
+  donnait « Saumon fumé » avant les saumons cuits), sauf pour les fruits et légumes, où le cru
+  passe devant (décision de Meddy du 26/11, relecture t_7c6e5b36 : « pomme », « carotte »,
+  « champignon ») ; plusieurs mots : ordre inchangé ;
 - les produits de marque passent par l'index plein texte : les fiches les plus pertinentes
   sont lues dans l'ordre ; on retient d'abord les produits Open Food Facts vendus en France,
   avec une marque et une valeur énergétique (bm25 met en tête des fiches nues « Poulet » sans
@@ -37,8 +39,11 @@ système vidé ; « poulet » : 13 500 pages, 2,2 s, coupé par le budget) :
   arrière-plan à l'ouverture (4 à 6 s ; bm25 de SQLite en attendant). Le nombre de fois où chaque
   mot est dans chaque fiche se lit dans fts5vocab (liste de l'index, comme MATCH, « poulet » 24 ms) :
   bm25 est recalculé en Python avec les formules de FTS5, même ordre au rang près (vérifié sur
-  21 requêtes, 5 000 premiers rangs ; seule exception, un mot présent dans plus de
-  FICHES_FREQUENCES_MAX fiches, « de », compté une fois par fiche).
+  21 requêtes, 5 000 premiers rangs ; seule exception, un mot ou un préfixe présent dans plus de
+  FICHES_FREQUENCES_MAX fiches, « de » ou « cho », compté une fois par fiche : l'ordre des marques
+  peut alors différer de celui de SQLite). Si la lecture de ces fréquences est coupée par le
+  budget, le classement se fait par la longueur des fiches seule et le résultat est dit partiel
+  (relecture t_7c6e5b36, m3).
 - la jointure par la clé lisait trois pages par fiche (contenu de l'index, index de la clé,
   fiche) : les fiches sont lues par rowid (une page), les rowid de l'index étant ceux de
   `aliment` (stockage.charger remplit les deux dans le même ordre ; vérifié à l'ouverture, sur
@@ -141,6 +146,18 @@ _CUIT = frozenset(
 _CRU = frozenset("cru crue crus crues fume fumee fumes fumees raw smoked".split())
 _VIDES = frozenset("a au aux la le les l d de du des en et ou".split())
 CUIT, AUTRE, CRU = 0, 1, 2
+# Fruits et légumes : cru d'abord (décision de Meddy du 26/11, relecture t_7c6e5b36, Q1 : « cuit d'abord, sauf fruits
+# et légumes »). Groupe de la fiche dans sa source, sans accents ni majuscules. Ciqual n'a qu'un groupe « fruits,
+# légumes, légumineuses et oléagineux », pris en entier : les légumineuses sèches y sont « sèches », pas « crues »
+# (lentilles, pois chiches : rien ne bouge), mais quelques fiches fraîches le sont (fève, flageolet, châtaigne) ainsi
+# que la pomme de terre et la patate douce. USDA sépare légumes et fruits des légumineuses, dont les graines sèches
+# sont « raw » (« Lentils, raw ») : seuls les légumes et les fruits. Open Food Facts n'a pas de génériques (marques
+# seulement) : pas concerné.
+GROUPES_CRU_D_ABORD = ("fruits, legumes", "vegetables and vegetable products", "fruits and fruit juices")
+
+
+def cru_d_abord(groupe: Optional[str]) -> bool:
+    return stockage.normaliser(groupe or "").startswith(GROUPES_CRU_D_ABORD)
 
 
 def mots(texte: Optional[str]) -> list[str]:
@@ -187,27 +204,36 @@ def etat(nom: Optional[str]) -> tuple[tuple[str, ...], int]:
 
 
 def ordonner_generiques(trouves: list[tuple], un_mot: bool) -> list[dict]:
-    """trouves : (préfixe, clé, (tête, état), fiche) avec préfixe = (rang, langue, mots préfixes, position du premier
-    mot) et clé = (nombre de mots, longueur du nom) ; plus petit d'abord.
+    """trouves : (préfixe, clé, (tête, état), fiche, fruit ou légume) avec préfixe = (rang, langue, mots préfixes,
+    position du premier mot) et clé = (nombre de mots, longueur du nom) ; plus petit d'abord.
 
     Un seul mot cherché : dans un groupe (même préfixe, même tête) qui a une version cuite et une crue ou fumée, les
     cuites remontent juste devant la mieux placée des autres ; rien d'autre ne bouge (« Pain blanc, passé au
-    grille-pain » reste où il était : pas de pain cru)."""
+    grille-pain » reste où il était : pas de pain cru). Fruits et légumes (cru_d_abord) : ce sont les crues qui
+    remontent juste devant la mieux placée des autres (sèche, appertisée, cuite…), sans jamais descendre."""
     if not un_mot:
         trouves.sort(key=lambda x: (x[0], x[1]))
         return [x[3] for x in trouves]
-    groupes: dict[tuple, list] = {}  # (préfixe, tête) → [cuit présent, cru présent, meilleure clé non cuite]
-    for p, k, (tete, e), _ in trouves:
-        g = groupes.setdefault((p, tete), [False, False, None])
+    # (préfixe, tête) → [cuit présent, cru présent, meilleure clé non cuite, meilleure clé non crue, fruit ou légume]
+    groupes: dict[tuple, list] = {}
+    for p, k, (tete, e), _, fl in trouves:
+        g = groupes.setdefault((p, tete), [False, False, None, None, False])
+        g[4] = g[4] or fl
         if e == CUIT:
             g[0] = True
         else:
             g[1] = g[1] or e == CRU
             g[2] = k if g[2] is None or k < g[2] else g[2]
+        if e != CRU:
+            g[3] = k if g[3] is None or k < g[3] else g[3]
 
     def cle(x):
-        p, k, (tete, e), _ = x
+        p, k, (tete, e), _, _ = x
         g = groupes[(p, tete)]
+        if g[4]:
+            if e == CRU and g[3] is not None:
+                return p, min(k, g[3]), 0, k
+            return p, k, 1, k
         if e == CUIT and g[1]:
             return p, g[2], 0, k
         return p, k, 1, k
@@ -301,14 +327,15 @@ class Catalogue:
         self.budget_s = budget_s
         # une connexion par fil de lecture, gardées ouvertes (leur cache de pages sert d'une recherche à l'autre)
         self.reserve = Reserve(lambda: stockage.ouvrir_lecture(self.chemin, check_same_thread=False), taille=FILS)
-        self.generiques: list[tuple] = []  # (fiche, mots fr, mots en, (tête, état) fr, (tête, état) en)
+        # (fiche, mots fr, mots en, (tête, état) fr, (tête, état) en, fruit ou légume)
+        self.generiques: list[tuple] = []
         place = ",".join("?" * len(LOTS_GENERIQUES))
         with self.reserve.connexion() as cx:
             for r in cx.execute(
-                    f"SELECT {_COLS} FROM aliment WHERE lot IN ({place}) AND energie_kcal IS NOT NULL",
+                    f"SELECT {_COLS}, groupe FROM aliment WHERE lot IN ({place}) AND energie_kcal IS NOT NULL",
                     LOTS_GENERIQUES):
                 self.generiques.append((public(r), mots(r["nom_fr"]), mots(r["nom_en"]), etat(r["nom_fr"]),
-                                        etat(r["nom_en"])))
+                                        etat(r["nom_en"]), cru_d_abord(r["groupe"])))
             self.par_rowid = self._rowid_alignes(cx)
             fin = cx.execute("SELECT rowid FROM aliment_fts ORDER BY rowid DESC LIMIT 1").fetchone()
         paires = sorted({(m, i) for i, g in enumerate(self.generiques) for m in (*g[1], *g[2])})
@@ -391,12 +418,12 @@ class Catalogue:
         fin = bisect.bisect_left(self._mots_gen, q[0] + "\U0010ffff")
         trouves = []
         for i in sorted(set(self._ids_gen[debut:fin])):  # fiches dont un mot commence par le premier mot cherché
-            d, fr, en, etat_fr, etat_en = self.generiques[i]
+            d, fr, en, etat_fr, etat_en, fl = self.generiques[i]
             pos, langue, nom, e = _position(q, fr), 0, fr, etat_fr
             if pos is None:
                 pos, langue, nom, e = _position(q, en), 1, en, etat_en
             if pos is not None:
-                trouves.append(((d["rang"], langue, *pos), (len(nom), len(d["nom"] or "")), e, d))
+                trouves.append(((d["rang"], langue, *pos), (len(nom), len(d["nom"] or "")), e, d, fl))
         return ordonner_generiques(trouves, len(q) == 1)
 
     def _marques(self, q: list[str], limite: int = CANDIDATS_FRANCE) -> tuple[list[dict], bool]:
@@ -453,7 +480,8 @@ class Catalogue:
                 partiel = True  # coupé dans la liste de l'index : on classe ce qu'on a
             if not ids or max(ids) < len(longueurs):  # sinon, fiches ajoutées après le chargement : bm25 de SQLite
                 ids.sort()  # rowid croissant (ordre de l'index) : départage les scores égaux, comme FTS5
-                return self._bm25(ids, utiles, longueurs, echeance), partiel or len(ids) >= CORRESPONDANCES_MAX
+                classes, coupe = self._bm25(ids, utiles, longueurs, echeance)
+                return classes, partiel or coupe or len(ids) >= CORRESPONDANCES_MAX
         try:
             return [r[0] for r in cx.execute(_REQUETE_CLASSEE, (requete, LIGNES_CLASSEES))], False
         except sqlite3.OperationalError as e:
@@ -461,11 +489,16 @@ class Catalogue:
                 raise
             raise _Interrompue from None
 
-    def _bm25(self, ids: list[int], utiles: list[str], longueurs: bytearray, echeance: float) -> list[int]:
+    def _bm25(self, ids: list[int], utiles: list[str], longueurs: bytearray,
+              echeance: float) -> tuple[list[int], bool]:
         """Les LIGNES_CLASSEES premiers rowids (triés par rowid en entrée) dans l'ordre de ORDER BY rank de FTS5 :
         bm25 de fts5_aux.c, mêmes formules dans le même ordre, à score égal rowid croissant ; longueur des fiches en
-        mémoire, fréquence de chaque mot lue dans fts5vocab (sans elle : fréquence 1, l'ordre par longueur)."""
-        frequences = self._frequences(utiles, len(ids), echeance) or [({}, len(ids))] * len(utiles)
+        mémoire, fréquence de chaque mot lue dans fts5vocab (sans elle : fréquence 1, l'ordre par longueur). Rend
+        aussi « coupé » : fréquences non lues faute de temps, le classement n'est qu'approché (relecture
+        t_7c6e5b36, m3)."""
+        frequences, coupe = self._frequences(utiles, len(ids), echeance)
+        if frequences is None:
+            frequences = [({}, len(ids))] * len(utiles)
         n = max(self._n_fiches, 1)
         avgdl = max(self._jetons_total, 1) / n
         idf = []
@@ -500,15 +533,16 @@ class Catalogue:
             else:
                 out.append(reste[b])
                 b += 1
-        return out
+        return out, coupe
 
     def _frequences(self, utiles: list[str], n_requete: int,
-                    echeance: float) -> Optional[list[tuple[dict[int, int], int]]]:
+                    echeance: float) -> tuple[Optional[list[tuple[dict[int, int], int]]], bool]:
         """Pour chaque mot cherché : (fréquence dans les fiches qui le contiennent plus d'une fois, nombre de fiches
         qui le contiennent), lus dans fts5vocab et l'index (comme MATCH : pas de lecture des fiches). Un seul mot :
-        le nombre de fiches est celui de la requête (et ne change pas l'ordre)."""
+        le nombre de fiches est celui de la requête (et ne change pas l'ordre). Rend (fréquences ou None, coupé par
+        le budget) ; fts5vocab indisponible : (None, False), classement par longueur seule, pour toujours."""
         if self._sans_vocab:
-            return None
+            return None, False
         try:
             with self._vocab.connexion() as vx:
                 vx.set_progress_handler(lambda: 1 if time.monotonic() > echeance else 0, 20000)
@@ -523,17 +557,17 @@ class Catalogue:
                             out.append((dict(vx.execute(_REPETES_PREFIXE, (m, m + "\U0010ffff"))), n_hit))
                         else:
                             out.append((dict(vx.execute(_REPETES_MOT, (m,))), n_hit))
-                    return out
+                    return out, False
                 finally:
                     vx.set_progress_handler(None, 0)
         except sqlite3.OperationalError as e:
             if _coupe(e):
-                return None
+                return None, True  # budget épuisé : longueur seule cette fois, résultat dit partiel (m3)
             journal.warning("recherche : fts5vocab indisponible (%s), classement par longueur seule", e)
         except sqlite3.Error as e:
             journal.warning("recherche : fts5vocab indisponible (%s), classement par longueur seule", e)
         self._sans_vocab = True
-        return None
+        return None, False
 
     def _parcourir(self, cx: sqlite3.Connection, rowids: list[int], echeance: list[float], par_rowid: bool):
         """Fiches lues dans l'ordre de pertinence, par tours de FILS × LIGNES_PAR_FIL (clé, noms, marque, vendue en

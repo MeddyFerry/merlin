@@ -72,8 +72,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
   transform-origin:left;animation:trait .55s ease-out .15s both}
 @keyframes trait{from{opacity:0;transform:scaleX(.2)}to{opacity:1;transform:none}}
 /* cercle fait main autour des chiffres clés */
-.cercle{position:relative;display:inline-block;padding:0 14px}
-.cercle::after{content:"";position:absolute;inset:-10px -16px -6px -16px;background:var(--dore);pointer-events:none;
+.cercle{position:relative;display:inline-block;padding:0 14px;margin:.32em 0 .26em}
+.cercle::after{content:"";position:absolute;inset:-38% -28% -30% -28%;background:var(--dore);pointer-events:none;
   -webkit-mask:url(/traits/cercle.svg) no-repeat center/100% 100%;mask:url(/traits/cercle.svg) no-repeat center/100% 100%}
 .grand-moyen.cercle::after{background:var(--violet-nuit)}
 .doux{color:var(--brume);font-size:15px;line-height:1.45;margin-top:10px}
@@ -196,7 +196,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 /* ---- ajouter ---- */
 .champ{display:flex;align-items:center;gap:10px;height:62px;border-radius:31px;background-color:var(--creme);background-image:var(--papier);color:var(--nuit);padding:0 10px 0 22px;font-size:17px;margin-top:16px}
 .champ input{flex:1;min-width:0;border:0;background:transparent;font-size:17px;height:100%;color:var(--nuit)}
-.champ input::placeholder,.champ-simple::placeholder{color:var(--encre-douce);opacity:1}
+/* exemples en gris : couleur fixée par un jeton, jamais celle du navigateur (relecture t_7c6e5b36, m1) ; sur nuit
+   (grands champs du réglage) brume, 9,3:1 ; sur crème (cartes, champs de recherche) encre douce, 6,0:1 */
+input::placeholder{color:var(--brume);opacity:1}
+.carte input::placeholder,.champ input::placeholder,.champ-simple::placeholder,.dates input::placeholder{color:var(--encre-douce);opacity:1}
 .champ input:focus-visible{outline:none}
 .champ:focus-within{outline:3px solid var(--violet-nuit);outline-offset:3px}
 .rond{width:44px;height:44px;border-radius:22px;background:var(--creme-2);color:var(--nuit);display:flex;align-items:center;justify-content:center;flex:none}
@@ -370,8 +373,13 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appea
 .sous-titre{font-size:12.5px;letter-spacing:1px;text-transform:uppercase;color:var(--brume);margin:22px 0 8px;font-weight:600}
 .pastilles{display:flex;flex-wrap:wrap}
 .dates{display:flex;gap:14px;font-size:14px;color:var(--brume)}
-.dates label{flex:1}
-.dates input{display:block;width:100%;margin-top:4px;border:0;border-radius:14px;background:var(--creme);padding:9px 12px;font-size:16px;color:var(--nuit)}
+.dates .date-bloc{flex:1;min-width:0}
+.dates label{display:block}
+/* « × » dans le champ de date, comme les autres champs (relecture t_7c6e5b36, m5) */
+/* le fond crème est celui du conteneur : le « × » posé dessus a le même fond que le champ (contrastes mesurés) */
+.date-champ{position:relative;display:block;margin-top:4px;border-radius:14px;background:var(--creme)}
+.dates input{display:block;width:100%;border:0;border-radius:14px;background:transparent;padding:9px 44px 9px 12px;font-size:16px;color:var(--nuit)}
+.date-champ .effacer{position:absolute;right:0;top:50%;margin-top:-23px}
 .champ-simple{width:100%;height:48px;border-radius:24px;border:0;background-color:var(--creme);background-image:var(--papier);padding:0 18px;font-size:16px;color:var(--nuit)}
 .case{display:flex;align-items:center;gap:10px;margin-top:18px;font-size:15px}
 .case input{width:22px;height:22px;accent-color:var(--violet)}

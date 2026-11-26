@@ -44,20 +44,26 @@ python3 -m merlin_catalogue portions --sortie /chemin/donnees/db/portions.db \
 ```
 
 Table `portion(cle, libelle, quantite, unite g|ml, source)` : au plus 4 portions par aliment, de 1 à
-2000 g ou ml. Libellé « mesure (quantité unité) », 60 caractères au plus ; les mesures USDA courantes
-sont traduites (cup → tasse, tbsp → c. à soupe…), le reste garde le texte d'origine. La table `meta`
-donne la date de construction, le nom, la taille et la version de chaque fichier brut. Ciqual ne donne
-pas de portions. Côté web, `merlin_web.portions.Portions(chemin).lire(cle)` lit ce fichier en lecture
-seule ; s'il manque, la liste est vide.
+2000 g ou ml. Libellé « mesure (quantité unité) », 60 caractères au plus, sans caractère de contrôle ni
+chevron (`<`, `>` : un texte de la source qui n'est pas une mesure est écarté) ; les mesures USDA
+courantes sont traduites (cup → tasse, tbsp → c. à soupe…), le reste garde le texte d'origine. La table
+`meta` donne la date de construction, le nom, la taille et la version de chaque fichier brut. Ciqual ne
+donne pas de portions. Côté web, `merlin_web.portions.Portions(chemin).lire(cle)` lit ce fichier en
+lecture seule ; s'il manque, la liste est vide. L'appli ne montre que les portions dans l'unité de la
+fiche : le catalogue étant tout en base `100g`, les portions en ml (boissons surtout, « 1 verre
+(330 ml) » ; 11 % de `portions.db` au 26/11) ne s'affichent pas tant que le catalogue n'a pas de fiches
+en base `100ml`. Le garde-fou des chevrons vaut à la prochaine construction de `portions.db` (celle du
+26/11 en garde un libellé).
 
 ## Web app (PWA)
 
 En service : `web/scripts/lancer.sh` (même options), qui fait lire au serveur ses réglages
 `/opt/data/.config/merlin/web.env` (ou `MERLIN_ENV`) : lignes `MERLIN_…=valeur`, lues comme du texte, jamais
-exécutées ; une variable déjà posée garde sa valeur. Sans ce fichier, le serveur démarre « sans compte ».
-Avec `MERLIN_GOOGLE_CLIENT_ID` mais sans `MERLIN_GOOGLE_PROPRIETAIRE`, il refuse de démarrer (code 2) : au
-26/11, `web.env` n'a que l'identifiant client, il faut y ajouter l'adresse Gmail du propriétaire avant de
-lancer le service par ce script. Python : `/opt/data/venvs/merlin/bin/python` par défaut, ou `MERLIN_PYTHON`.
+exécutées ; une variable déjà posée garde sa valeur. Sans ce fichier, le serveur démarre « sans compte », et
+le dit sur stderr (« fichier de réglages --env … introuvable »).
+Avec `MERLIN_GOOGLE_CLIENT_ID` mais sans `MERLIN_GOOGLE_PROPRIETAIRE`, il refuse de démarrer (code 2) ;
+depuis le 26/11 au soir, `web.env` porte les deux (propriétaire choisi par Meddy) : lancé par ce script, le
+service passe en mode Google. Python : `/opt/data/venvs/merlin/bin/python` par défaut, ou `MERLIN_PYTHON`.
 Vérifié par `web/tests/test_lancer.py` (fichier lu au démarrage, rien d'exécuté, sans fichier « sans compte »).
 
 ```bash
@@ -99,13 +105,18 @@ python3 -m merlin_web \
   révélée, bien commencé, protéines, cible du jour (± 5 %), dépassement sans reproche, pesée et jalon,
   série de jours, bilan du lundi ; < 2 s, toucher pour passer, coupés par « réduire les animations ».
 - Pour guider (test d'interface du 26/11) : réglage sans valeur inventée (« Suivant » attend une valeur),
-  texte d'aide sous les champs, bouton « Effacer » (×) dans chaque champ, invitation et flèche vers le « + »
-  quand la journée est vide, « + ajouter » sur les repas vides, trois bulles à la première ouverture
-  (vues une fois, clé `merlin.bulles-vues` du stockage local), lignes fantômes pendant la recherche,
-  portions usuelles de la source (`portions.db`, à côté du catalogue) et dernière quantité notée.
+  texte d'aide sous les champs, bouton « Effacer » (×) dans chaque champ (dates de l'export comprises),
+  invitation et flèche vers le « + » quand la journée est vide, « + ajouter » sur les repas vides, trois
+  bulles à la première ouverture (vues une fois, clé `merlin.bulles-vues` du stockage local ; un toucher,
+  Entrée, Échap ou Espace passe à la suivante ; lues par VoiceOver), lignes fantômes pendant la recherche
+  (retirées si elle échoue), portions usuelles de la source (`portions.db`, à côté du catalogue) et
+  dernière quantité notée.
+- Recherche d'un seul mot : parmi les génériques d'un même aliment, le cuit d'abord (« saumon », « riz »,
+  « poulet »), sauf pour les fruits et légumes, cru d'abord (« pomme », « carotte », « champignon »).
 - Tout ce qui est saisi est écrit côté serveur (profil, brouillon du réglage, pesées, journal) et relu
-  au lancement. Moi → Mes infos pour modifier son profil ; Moi → Exporter pour un CSV (Excel français)
-  ou un classeur `.xlsx`, filtrés.
+  au lancement. Moi → Mes infos pour modifier son profil : un champ s'enregistre quand on le quitte ;
+  vidé puis quitté, il reprend la valeur enregistrée. Moi → Exporter pour un CSV (Excel français) ou un
+  classeur `.xlsx`, filtrés.
 - Compte Google (facultatif) : poser l'identifiant client OAuth (public, aucun secret client) **et**
   l'adresse du propriétaire (`MERLIN_GOOGLE_PROPRIETAIRE`, obligatoire : le serveur refuse de démarrer
   sans elle). C'est la seule adresse qui reprend les données saisies sans compte (utilisateur 1) ;

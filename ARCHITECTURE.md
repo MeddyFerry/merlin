@@ -105,7 +105,10 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   Branded, autres OFF ; un produit n'apparaît qu'une fois, avec sa fiche la plus juste ; derrière : les
   fiches sans marque, et celles dont les macros manquent ou contredisent les calories (un vrai 0 kcal à
   0 g de macros, comme l'eau, reste devant) ; mot de 2 lettres en mot entier. Pour un seul mot, les
-  génériques cuits d'un même aliment passent devant le cru et le fumé (test d'interface du 26/11). Mesure
+  génériques cuits d'un même aliment passent devant le cru et le fumé (test d'interface du 26/11), sauf
+  les fruits et légumes (groupe Ciqual « fruits, légumes, légumineuses et oléagineux », groupes USDA des
+  légumes et des fruits) : le cru passe devant (décision de Meddy du 26/11). Classement des marques
+  coupé par le budget avant la lecture des fréquences : ordre par longueur seule, dit partiel. Mesure
   du 26/11 au soir sur 4,8 M d'aliments, 14 requêtes : à froid strict 58 à 235 ms (contre 0,5 à 2,2 s
   avant : longueurs bm25 lues une fois au démarrage, jointure par clé évitée), à chaud 8 à 56 ms ;
   `tests/test_recherche_vitesse.py` sur le vrai catalogue (sauté sans lui). Pendant la frappe, l'écran
@@ -113,7 +116,8 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
 - **Portions usuelles** : `portions.db`, construite à part depuis les fichiers bruts (`python -m
   merlin_catalogue portions`, OFF `serving_size`, USDA `servingSize` et `foodPortions` ; Ciqual n'en
   donne pas) ; `/api/aliment` et `/api/code` rendent les portions dans l'unité de l'aliment et la
-  dernière quantité notée par l'utilisateur.
+  dernière quantité notée par l'utilisateur. Le catalogue étant tout en base `100g`, les portions en ml
+  (boissons) ne s'affichent pas ; un libellé avec un chevron (`<`, `>`) est écarté à la construction.
 - **Journal** : une ligne copie nom, source, licence, version et valeurs pour 100 g au moment de l'ajout.
 - **Navigation** (lot web v2) : une entrée d'historique par écran ; le bouton « ‹ Retour », le balayage
   depuis le bord gauche et le retour du système passent tous par `history.back()` ; un écran qui ne
@@ -122,10 +126,13 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   et le journal sont écrits à chaque changement ; un ajout porte une clé tirée par le téléphone
   (`journal.id_client`, unique par utilisateur) : un réessai après une réponse perdue rend la même ligne,
   mise aux valeurs du dernier envoi (409 si la clé sert déjà à un autre aliment). Une pesée est datée du
-  jour du téléphone ; le même poids le même jour ne fait pas de doublon. Dans « Mes infos », le même
-  poids ressaisi un autre jour est noté à la sortie du champ dès qu'une frappe a eu lieu depuis le focus
-  (le pavé décimal de l'iPhone n'a pas de touche Entrée) ; un focus sans frappe n'écrit rien, sauf
-  validé par la touche Entrée d'un clavier, qui note la pesée au même poids. Version
+  jour du téléphone ; le même poids le même jour ne fait pas de doublon. Dans « Mes infos », chaque champ
+  s'enregistre à sa sortie, jugée contre la valeur enregistrée (pas par l'événement `change`, qu'une
+  valeur posée par script ne déclenche pas) : changé, un envoi ; vidé (« × » ou retour arrière) puis
+  quitté, la valeur enregistrée revient et rien n'est envoyé ; le même poids ressaisi (une frappe depuis
+  le focus : le pavé décimal de l'iPhone n'a pas de touche Entrée) ou validé par Entrée note la pesée du
+  jour ; un focus sans frappe n'écrit rien. Pendant un appui sur « × », la sortie attend le clic ; un
+  appui sans clic (doigt qui glisse, défilement) lève l'attente. Version
   du schéma dans `PRAGMA user_version` (4) : une base plus récente que le code est refusée, jamais rétrogradée.
 - **Accès** : écoute sur la boucle locale ; hôtes autorisés (contre le rebinding DNS), Origin vérifié
   et JSON obligatoire en écriture ; CSP sans script ni style en ligne. Deux modes : sans compte
@@ -162,9 +169,12 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   rend aucun), l'appli montre : carte qui se pose < 2 s, toucher pour passer, même phrase dans une zone
   lue par VoiceOver ; « réduire les animations » coupe cartes et particules, l'information reste (anneau,
   badge, bandeau). Bilan du lundi : `/api/bilan?lundi=`, vu une fois par lundi.
-- **Guidage** (test d'interface du 26/11) : aucune valeur inventée au réglage, aide sous les champs,
-  bouton « Effacer » qui garde le focus et n'enregistre rien, invitation quand la journée est vide, trois
-  bulles à la première ouverture (elles ne bloquent aucun toucher), une seule action principale par écran.
+- **Guidage** (test d'interface du 26/11) : aucune valeur inventée au réglage (exemples en gris aux
+  couleurs des jetons, lisibles ; le curseur d'un champ vide n'annonce pas de valeur), aide sous les
+  champs, bouton « Effacer » dans chaque champ, dates de l'export comprises, qui garde le focus et
+  n'enregistre rien, invitation quand la journée est vide, trois bulles à la première ouverture (elles
+  ne bloquent aucun toucher, passent aussi par Entrée, Échap ou Espace, et sont lues dans la zone
+  vivante polie), une seule action principale par écran.
 - **Scan** : caméra arrière (`facingMode: ideal environment`) ; `BarcodeDetector` s'il existe, sinon
   `lecteur-code.js` + `@zxing/library` 0.23.0 servie en local (CSP `'self'`, empreinte SRI), chargés à
   l'ouverture du scan ; repli sur la saisie si la caméra est refusée.

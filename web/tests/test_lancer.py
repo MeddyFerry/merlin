@@ -101,6 +101,7 @@ class ScriptDeLancement(unittest.TestCase):
                 break
         p.terminate()
         p.wait(timeout=10)
+        p.stderr.close()
         return None, "".join(lignes)
 
     def test_script_versionne_et_executable(self):

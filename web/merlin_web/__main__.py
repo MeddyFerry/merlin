@@ -54,10 +54,15 @@ def lire_env(chemin: Path) -> dict[str, str]:
 
 def charger_env(argv: list[str]) -> None:
     """--env FICHIER (avant l'analyse des options, dont les valeurs par défaut lisent l'environnement) :
-    une variable déjà posée dans l'environnement garde sa valeur."""
+    une variable déjà posée dans l'environnement garde sa valeur. Fichier nommé mais absent : une ligne sur
+    stderr (relecture t_7c6e5b36, m8 : un chemin faux faisait tourner Merlin « sans compte » en silence)."""
     for i, a in enumerate(argv):
         chemin = a.split("=", 1)[1] if a.startswith("--env=") else argv[i + 1] if a == "--env" and i + 1 < len(argv) else None
         if chemin:
+            if not Path(chemin).exists():
+                print(f"attention : fichier de réglages --env {chemin} introuvable : aucun réglage lu (sans "
+                      "MERLIN_GOOGLE_CLIENT_ID dans l'environnement, Merlin démarre sans compte)",
+                      file=sys.stderr, flush=True)
             for k, v in lire_env(Path(chemin)).items():
                 os.environ.setdefault(k, v)
 

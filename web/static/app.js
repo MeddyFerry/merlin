@@ -39,7 +39,22 @@
     const b = input && input.id ? document.querySelector(`[data-efface="${input.id}"]`) : null;
     if (b) b.hidden = !input.value;
   };
-  const ecrit = (input, v) => { input.value = v == null ? "" : String(v).replace(".", ","); majEffacer(input); majReglage(); };
+  // curseur d'un grand champ du réglage : champ vide, sa position n'est qu'un repère, pas une valeur à annoncer
+  // (relecture t_7c6e5b36, m6 : le lecteur d'écran disait « 80 » sans rien de saisi)
+  const CURSEURS = { poids: ["poids-curseur", "aucun poids saisi"], vise: ["vise-curseur", "aucun poids visé saisi"] };
+  const majCurseur = (input) => {
+    const [id, vide] = (input && CURSEURS[input.id]) || [];
+    const c = id && document.getElementById(id);
+    if (!c) return;
+    if (input.value.trim()) c.removeAttribute("aria-valuetext");
+    else c.setAttribute("aria-valuetext", vide);
+  };
+  const ecrit = (input, v) => {
+    input.value = v == null ? "" : String(v).replace(".", ",");
+    majEffacer(input);
+    majCurseur(input);
+    majReglage();
+  };
   const dansBornes = (cle, v) => Number.isFinite(v) && v >= BORNES[cle][0] && v <= BORNES[cle][1];
 
   const etat = {
@@ -684,6 +699,8 @@
     bulle = el("div", { class: `bulle ${cote}`, "data-bulle": nom, role: "note" },
       el("p", { texte }), el("small", { texte: `${i + 1} sur ${BULLES.length} · touche pour continuer` }));
     document.body.append(bulle);
+    // lecteur d'écran : la bulle est lue dans la zone vivante polie (relecture t_7c6e5b36, m6)
+    $("#annonce").textContent = `${texte} Astuce ${i + 1} sur ${BULLES.length}.`;
     document.body.classList.toggle("bulle-plus", nom === "plus"); // elle dit la même chose que l'invitation
     const r = cible.getBoundingClientRect(), b = bulle.getBoundingClientRect();
     const x = Math.min(innerWidth - b.width - 12, Math.max(12, r.left + r.width / 2 - b.width / 2));
@@ -692,12 +709,15 @@
     bulle.style.top = `${Math.max(8, y) + scrollY}px`;
     bulle.style.setProperty("--pointe", `${Math.round(r.left + r.width / 2 - x)}px`);
   }
-  document.addEventListener("pointerdown", () => {
+  function passeBulle() {
     if (!bulle) return;
     retireBulle();
     try { localStorage.setItem(CLE_BULLES, String(bullesVues() + 1)); } catch { /* stockage refusé */ }
     setTimeout(montreBulle, 260);
-  }, { capture: true, passive: true });
+  }
+  document.addEventListener("pointerdown", passeBulle, { capture: true, passive: true });
+  // au clavier, Entrée, Échap ou Espace font comme un toucher (relecture t_7c6e5b36, m6) : la touche garde son effet
+  document.addEventListener("keydown", (e) => { if (["Enter", "Escape", " "].includes(e.key)) passeBulle(); }, { capture: true });
 
   // moment 5 : dépassement signalé sans reproche, un bandeau à bord corail (jamais un fond plein)
   function montreBandeau(b, j, arrive) {
@@ -796,7 +816,15 @@
     if (q.length < 2) { rendResultats([]); info.textContent = ""; return; }
     enCours = new AbortController();
     info.textContent = "Recherche…";
-    const r = await api("GET", `/api/chercher?q=${encodeURIComponent(q)}`, undefined, enCours.signal);
+    let r;
+    try {
+      r = await api("GET", `/api/chercher?q=${encodeURIComponent(q)}`, undefined, enCours.signal);
+    } catch (e) {
+      // recherche en erreur : ni lignes fantômes ni « Recherche… » à côté du message (relecture t_7c6e5b36, m2) ;
+      // remplacée par une recherche plus récente (AbortError) : c'est elle qui affiche
+      if (e.name !== "AbortError") { rendResultats([]); info.textContent = ""; }
+      throw e;
+    }
     rendResultats(r.resultats);
     info.textContent = r.resultats.length ? (r.partiel ? "Résultats partiels : précise ta recherche." : "")
       : r.partiel ? "Recherche trop longue : précise ta recherche." : "Aucun aliment trouvé.";
@@ -1094,12 +1122,15 @@
 
   // ---------- mes infos : chaque changement est écrit côté serveur, la cible se recalcule
   const INFOS = { taille_cm: "#infos-taille", age: "#infos-age", poids_vise_kg: "#infos-vise" };
+  // valeur enregistrée, telle qu'affichée : ce que la sortie d'un champ remet s'il est laissé vide, et ce à quoi elle
+  // compare la saisie (relecture t_7c6e5b36, I1)
+  const poseInfo = (input, v) => { ecrit(input, v); input.dataset.enregistre = input.value; };
   function remplitInfos(p, poidsAffiche) {
     const r = p.reglage;
-    ecrit($("#infos-poids"), poidsAffiche != null ? poidsAffiche : r.poids_kg);
-    ecrit($("#infos-taille"), r.taille_cm);
-    ecrit($("#infos-age"), r.age);
-    ecrit($("#infos-vise"), r.objectif === "garder" ? null : r.poids_vise_kg);
+    poseInfo($("#infos-poids"), poidsAffiche != null ? poidsAffiche : r.poids_kg);
+    poseInfo($("#infos-taille"), r.taille_cm);
+    poseInfo($("#infos-age"), r.age);
+    poseInfo($("#infos-vise"), r.objectif === "garder" ? null : r.poids_vise_kg);
     for (const b of $$("[data-infos-sexe]")) b.setAttribute("aria-pressed", String(b.dataset.infosSexe === r.sexe));
     $("#infos-activite").value = r.activite;
     $("#infos-objectif").value = r.objectif;
@@ -1136,7 +1167,8 @@
       if (info.textContent === "Chargement…") info.textContent = "";
     }
   };
-  function lireInfos() {
+  // edite : sélecteur du champ qu'on enregistre (null pour sexe, activité, objectif)
+  function lireInfos(edite) {
     const r = { ...etat.profil.reglage };
     const champs = { poids_kg: "#infos-poids", ...INFOS };
     const noms = { poids_kg: "Poids", taille_cm: "Taille", age: "Âge", poids_vise_kg: "Poids visé" };
@@ -1146,6 +1178,10 @@
     if (b) r.sexe = b.dataset.infosSexe;
     for (const [cle, sel] of Object.entries(champs)) {
       if (cle === "poids_vise_kg" && r.objectif === "garder") { r.poids_vise_kg = null; continue; }
+      // un autre champ laissé vide (« × » touché, champ pas encore quitté) garde sa valeur enregistrée : il ne bloque
+      // pas l'enregistrement de celui-ci (relecture t_7c6e5b36, I1) ; sauf le poids visé d'un objectif qui change
+      const objectifChange = r.objectif !== etat.profil.reglage.objectif;
+      if (sel !== edite && !$(sel).value.trim() && !(cle === "poids_vise_kg" && objectifChange)) continue;
       const v = lire($(sel));
       if (cle === "poids_vise_kg") {
         // objectif changé : un poids visé du mauvais côté est remplacé par une proposition raisonnable
@@ -1161,7 +1197,7 @@
   }
   async function sauveInfos(champ) {
     if (!etat.profil) return;
-    const r = lireInfos();
+    const r = lireInfos(["poids", "taille", "age", "vise"].includes(champ) ? `#infos-${champ}` : null);
     const info = $("#infos-etat");
     info.textContent = "Enregistrement…";
     if (champ === "poids") {
@@ -1205,6 +1241,8 @@
     for (const b of $$("[data-periode]")) b.setAttribute("aria-pressed", String(b.dataset.periode === code));
     $("#export-du").value = code === "tout" ? "" : ilYa(Number(code) - 1);
     $("#export-au").value = code === "tout" ? "" : aujourdhui();
+    majEffacer($("#export-du")); // valeurs posées par script : « × » suit (relecture t_7c6e5b36, m5)
+    majEffacer($("#export-au"));
   }
   function exportImpossible() {
     if (!presses("data-export-repas").length) return "Choisis au moins un repas.";
@@ -1386,6 +1424,7 @@
     const v = lire($("#quantite"));
     etat.quantiteTouchee = true;
     if (Number.isFinite(v) && v > 0) { etat.quantite = v; $("#quantite-curseur").value = String(Math.min(600, v)); majPortion(); }
+    else { $("#portion-kcal").textContent = "—"; $("#portion-prot").textContent = "—"; } // vide : pas l'ancien compte (m9)
   });
   $("#quantite-curseur").addEventListener("input", () => {
     trainee($("#quantite-curseur"));
@@ -1435,49 +1474,85 @@
     montre("poids");
   }, "moi"));
   $("#reessayer").addEventListener("click", () => demarre());
-  // boutons « Effacer » : le champ est vidé, garde le focus (le clavier reste ouvert), et n'enregistre rien
-  let effacement = null;
+  // boutons « Effacer » : le champ est vidé, garde le focus (le clavier reste ouvert), et n'enregistre rien.
+  // Pendant l'appui (du pointerdown au clic), la sortie du champ de Mes infos attend : si l'appui lui fait perdre le
+  // focus, la valeur en cours n'est ni enregistrée ni perdue. Un appui qui ne finit pas en clic (doigt qui glisse,
+  // défilement commencé sur « × » : pointercancel ; doigt relevé hors du bouton) lève l'attente, et la sortie
+  // différée se fait (relecture t_90b9cb28, H1 : la garde restait posée, les saisies suivantes étaient perdues).
+  let effacement = null; // { champ, sortie } : appui en cours sur un « × » ; sortie : le champ a perdu le focus
+  const SORTIES = new Map(); // champ de Mes infos → ce que fait sa sortie
+  function finEffacement(appui) {
+    if (effacement !== appui) return;
+    effacement = null;
+    const sortie = SORTIES.get(appui.champ);
+    if (appui.sortie && sortie && document.activeElement !== appui.champ) sortie();
+  }
   for (const b of $$("[data-efface]")) {
     const champ = $(`#${b.dataset.efface}`);
-    b.addEventListener("pointerdown", (e) => { effacement = champ; e.preventDefault(); });
+    b.addEventListener("pointerdown", (e) => {
+      const appui = { champ, sortie: false };
+      effacement = appui;
+      e.preventDefault();
+      const fin = (ev) => {
+        document.removeEventListener("pointerup", fin, true);
+        document.removeEventListener("pointercancel", fin, true);
+        // relevé : le clic suit s'il y en a un (il pose sa propre garde) ; annulé : plus de clic à attendre
+        setTimeout(() => finEffacement(appui), ev.type === "pointercancel" ? 0 : 400);
+      };
+      document.addEventListener("pointerup", fin, true);
+      document.addEventListener("pointercancel", fin, true);
+    });
     b.addEventListener("click", () => {
-      effacement = champ;
+      const appui = { champ, sortie: false };
+      effacement = appui;
       champ.value = "";
       champ.dispatchEvent(new Event("input", { bubbles: true }));
+      // une date n'a pas d'événement « input » écouté : « change », comme le sélecteur (relecture t_7c6e5b36, m5)
+      if (champ.type === "date") champ.dispatchEvent(new Event("change", { bubbles: true }));
       champ.focus();
-      setTimeout(() => { if (effacement === champ) effacement = null; }, 0);
+      setTimeout(() => finEffacement(appui), 0);
     });
   }
-  document.addEventListener("input", (e) => { if (e.target.matches("input")) { majEffacer(e.target); majReglage(); } });
+  document.addEventListener("input", (e) => {
+    if (e.target.matches("input")) { majEffacer(e.target); majCurseur(e.target); majReglage(); }
+  });
   $("#connexion-recharger button").addEventListener("click", () => location.replace("/?recharge=1"));
-  // mes infos
+  // mes infos : chaque champ s'enregistre à sa sortie (toucher ailleurs, « OK » au-dessus du clavier, Tab, Entrée),
+  // jugée contre la valeur enregistrée (affichée par remplitInfos), pas contre celle du focus ni par l'événement
+  // « change » (une valeur posée par script, comme celle de « × », n'en déclenche pas) :
+  // - vidé (« × », retour arrière) puis quitté : la valeur enregistrée revient, rien n'est envoyé (relecture
+  //   t_7c6e5b36, I1 ; t_90b9cb28, H2 et m1) ;
+  // - changé : enregistré, un envoi ;
+  // - même poids ressaisi (une frappe depuis le focus : le pavé décimal de l'iPhone n'a pas de touche Entrée,
+  //   relecture v2, m6 et R2) ou validé par Entrée, même sans frappe (relecture t_a59a7747, M1) : une pesée du
+  //   jour ; taille, âge, poids visé à valeur égale : rien.
+  function sortieInfos(input, champ) {
+    const frappe = input.dataset.frappe, entree = input.dataset.entree;
+    delete input.dataset.frappe;
+    delete input.dataset.entree;
+    if (!etat.profil) return;
+    const avant = input.dataset.enregistre || "";
+    if (!input.value.trim()) { input.value = avant; majEffacer(input); return; }
+    if (lire(input) !== lire({ value: avant })) sauve(champ)();
+    else if (champ === "poids" && (frappe || entree)) sauve(champ)();
+  }
   for (const [sel, champ] of [["#infos-poids", "poids"], ["#infos-taille", "taille"], ["#infos-age", "age"], ["#infos-vise", "vise"]]) {
-    $(sel).addEventListener("focus", (e) => { e.target.dataset.avant = e.target.value; delete e.target.dataset.frappe; });
-    $(sel).addEventListener("input", (e) => { e.target.dataset.frappe = "1"; });
-    $(sel).addEventListener("change", (e) => {
-      if (effacement === e.target) return; // toucher « × » : on va taper la nouvelle valeur, rien à enregistrer
-      if (!e.target.value.trim()) { if (etat.profil) remplitInfos(etat.profil); return; } // laissé vide : valeur relue
-      sauve(champ)();
+    const input = $(sel);
+    SORTIES.set(input, () => sortieInfos(input, champ));
+    input.addEventListener("focus", () => { delete input.dataset.frappe; delete input.dataset.entree; });
+    input.addEventListener("input", () => {
+      if (effacement && effacement.champ === input) return; // vidé par « × » : pas une frappe
+      input.dataset.frappe = "1";
     });
-    // Même poids ressaisi un autre jour : la valeur ne change pas, donc pas d'événement « change » ; la pesée est
-    // notée quand même à la sortie du champ, dès qu'une frappe a eu lieu depuis le focus (relecture v2, m6 et R2 :
-    // le pavé décimal de l'iPhone n'a pas de touche Entrée, on quitte le champ par « OK » ou un toucher ailleurs).
-    // Un focus sans frappe n'enregistre rien, sauf validé par Entrée ; valeur changée : « change » s'en charge
-    // (un seul envoi).
-    $(sel).addEventListener("blur", (e) => {
-      if (effacement === e.target) return;
-      const ressaisi = e.target.dataset.frappe && e.target.value === e.target.dataset.avant;
-      delete e.target.dataset.frappe;
-      if (ressaisi && champ === "poids") sauve(champ)();
+    input.addEventListener("blur", () => {
+      if (effacement && effacement.champ === input) { effacement.sortie = true; return; } // appui sur « × » : attend
+      sortieInfos(input, champ);
     });
-    $(sel).addEventListener("keydown", (e) => {
+    input.addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
       e.preventDefault();
-      // clavier avec Entrée : Entrée vaut validation, même sans frappe (relecture t_a59a7747, M1) ; la marque de
-      // frappe posée ici, la sortie du champ note la pesée au même poids (le poids seul ; les autres champs à
-      // valeur égale n'écrivent rien) ; valeur changée : « change » s'en charge, un seul envoi
-      e.target.dataset.frappe = "1";
-      e.target.blur();
+      input.dataset.entree = "1";
+      input.blur();
     });
   }
   for (const sel of ["#infos-activite", "#infos-objectif"]) $(sel).addEventListener("change", sauve(sel));
