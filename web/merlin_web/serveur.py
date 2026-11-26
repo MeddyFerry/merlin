@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 
 from . import RACINE_DEPOT, calcul, export, moments
 from .comptes import ConnexionRefusee, Nonces
-from .donnees import DUREE_SESSION, UTILISATEUR_DEFAUT, Donnees, EntreeInvalide
+from .donnees import DUREE_SESSION, UTILISATEUR_DEFAUT, CleDejaPrise, Donnees, EntreeInvalide
 from .recherche import Catalogue
 
 STATIQUE = Path(__file__).resolve().parents[1] / "static"
@@ -54,17 +54,35 @@ _ID_CLIENT = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 _LIGNE = re.compile(r"^/api/journal/(\d{1,12})$")
 
 
-def construire_csp(google: bool) -> str:
+def construire_csp(google: bool, *, styles_en_ligne: bool = False) -> str:
     """CSP stricte ; avec Google, les seules sources que demande Google Identity Services (doc « Setup »,
-    section Content Security Policy) : script gsi/client, feuille gsi/style, cadres et appels sous gsi/."""
+    section Content Security Policy) : script gsi/client, feuille gsi/style, cadres et appels sous gsi/.
+
+    `styles_en_ligne` : la page servie hors session en mode Google. Le vrai script gsi/client injecte une
+    balise <style> et des attributs style (relecture v2, N3 : 3 à 4 violations style-src-elem et
+    style-src-attr, bouton de repli avec un G de 334 px) ; 'unsafe-inline' dans style-src les laisse passer,
+    sur cette page seulement : elle n'affiche aucune donnée de l'utilisateur ni de tiers, et l'appli
+    recharge entièrement la page quand la session commence ou se termine. Les scripts restent stricts."""
     def plus(source: str) -> str:
         return f" {source}" if google else ""
 
     cadres = GIS if google else "'none'"
-    return (f"default-src 'self'; script-src 'self'{plus(GIS + 'client')}; style-src 'self'{plus(GIS + 'style')}; "
+    en_ligne = " 'unsafe-inline'" if google and styles_en_ligne else ""
+    return (f"default-src 'self'; script-src 'self'{plus(GIS + 'client')}; "
+            f"style-src 'self'{en_ligne}{plus(GIS + 'style')}; "
             f"img-src 'self' data: blob:; font-src 'self'; connect-src 'self'{plus(GIS)}; frame-src {cadres}; "
             "media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; "
             f"form-action 'self'{plus(ORIGINE_GOOGLE)}; frame-ancestors 'none'; object-src 'none'")
+
+
+# journal du serveur : caractères de contrôle échappés (séquences du terminal), comme le fait
+# BaseHTTPRequestHandler.log_message de la bibliothèque standard (relecture v2, m9)
+_CONTROLE = str.maketrans({c: f"\\x{c:02x}" for c in (*range(0x20), *range(0x7f, 0xa0))})
+_CONTROLE[ord("\\")] = "\\\\"
+
+
+def sans_controle(texte: str) -> str:
+    return texte.translate(_CONTROLE)
 
 
 class ErreurHttp(Exception):
@@ -126,19 +144,31 @@ class Gestionnaire(BaseHTTPRequestHandler):
         code = code.value if isinstance(code, HTTPStatus) else code
         # ligne de requête mal formée : send_error arrive ici avant que command et path existent (relecture M4)
         commande = getattr(self, "command", None) or "-"
-        chemin = urlsplit(getattr(self, "path", "") or "").path or "-"
-        sys.stderr.write(f"{self.log_date_time_string()} {commande} {chemin[:200]} {code}\n")
+        try:
+            chemin = urlsplit(getattr(self, "path", "") or "").path or "-"
+        except ValueError:
+            chemin = getattr(self, "path", "") or "-"
+        sys.stderr.write(f"{self.log_date_time_string()} {sans_controle(commande[:20])} "
+                         f"{sans_controle(chemin[:200])} {code}\n")
 
     def log_message(self, format, *args):  # noqa: A002 - signature imposée
-        sys.stderr.write(f"{self.log_date_time_string()} {format % args}\n")
+        sys.stderr.write(f"{self.log_date_time_string()} {sans_controle(format % args)}\n")
 
     def _note(self, texte: str) -> None:
         if self.server.journal:
-            sys.stderr.write(f"{self.log_date_time_string()} {texte}\n")
+            sys.stderr.write(f"{self.log_date_time_string()} {sans_controle(texte)}\n")
 
     # --- réponses
+    def _csp(self, api: bool) -> str:
+        """La page (document HTML) servie hors session en mode Google laisse passer les styles en ligne
+        de Google Identity Services (N3) ; tout le reste garde la CSP stricte."""
+        srv = self.server
+        if api or srv.google is None or getattr(self, "_type_servi", "") != "text/html":
+            return srv.csp
+        return srv.csp if self._uid() is not None else srv.csp_hors_session
+
     def _entetes_communs(self, api: bool):
-        self.send_header("Content-Security-Policy", self.server.csp)
+        self.send_header("Content-Security-Policy", self._csp(api))
         self.send_header("X-Content-Type-Options", "nosniff")
         # doc Google (Setup) : strict-origin-when-cross-origin pour charger gsi/client
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -147,6 +177,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store" if api else "no-cache")
 
     def _envoyer(self, statut: int, corps: bytes, type_: str, *, api: bool, extra: Iterable[tuple] = ()):
+        self._type_servi = type_.split(";")[0].strip()
         self.send_response(statut)
         self.send_header("Content-Type", type_)
         self.send_header("Content-Length", str(len(corps)))
@@ -320,9 +351,11 @@ class Gestionnaire(BaseHTTPRequestHandler):
         except ConnexionRefusee as e:
             self._note(f"connexion Google refusée : {e}")
             return self._refus(e.code)
-        if c["nonce"] is not None and not srv.nonces.consommer(c["nonce"]):
+        # nonce obligatoire : les jetons demandés par la page en portent toujours un ; sans lui, un jeton
+        # volé se rejouerait (relecture v2, m1)
+        if not srv.nonces.consommer(c["nonce"]):
             return self._refus("nonce")
-        uid = srv.donnees.utilisateur_google(c["sub"], c["email"], c["nom"])
+        uid = srv.donnees.utilisateur_google(c["sub"], c["email"], c["nom"], proprietaire=srv.google.proprietaire)
         jeton = srv.donnees.creer_session(uid)
         self._rediriger("/", [("Set-Cookie", cookie_session(jeton))])
 
@@ -412,8 +445,11 @@ class Gestionnaire(BaseHTTPRequestHandler):
                                                       jour, id_client=id_client, avec_statut=True)
             except EntreeInvalide as e:
                 raise ErreurHttp(400, str(e)) from None
+            except CleDejaPrise as e:
+                raise ErreurHttp(409, str(e)) from None
             # réessai d'un ajout déjà reçu (réponse perdue) : la même ligne, pas de doublon (relecture M8),
-            # et pas de moment (il a déjà été rendu au premier envoi)
+            # mise à jour si la quantité, le repas ou le jour ont changé entre-temps (relecture v2, m3) ;
+            # pas de moment pour un réessai (il a déjà été rendu au premier envoi)
             j = date.fromisoformat(ligne["jour"])
             apres = srv.donnees.jour(uid, j)
             faits = []
@@ -445,28 +481,34 @@ class Gestionnaire(BaseHTTPRequestHandler):
 
     def _pesee(self, uid: int):
         """Pesée historisée (date, heure) ; si c'est la plus récente, le profil prend ce poids et la
-        cible se recalcule. Un poids qui rend l'objectif impossible est noté quand même, avec une alerte."""
+        cible se recalcule. Un poids qui rend l'objectif impossible est noté quand même, avec une alerte.
+        Le jour est celui du téléphone, jusqu'à demain comme pour le journal (relecture v2, m6) ; le même
+        poids le même jour rend la pesée déjà notée (200) ; le brouillon d'un réglage en cours reste (m7)."""
         srv, corps = self.server, self._corps()
         try:
             poids = calcul.valider_poids(corps.get("poids_kg"))
         except calcul.ReglageInvalide as e:
             raise ErreurHttp(400, str(e)) from None
         jour = _jour(corps.get("jour"), srv.fuseau)
-        if jour > srv.aujourdhui():
+        if jour > srv.aujourdhui() + timedelta(days=1):  # téléphone en avance d'un fuseau : permis
             raise ErreurHttp(400, "date : pas dans le futur")
         avant = [p["poids_kg"] for p in srv.donnees.pesees(uid, None, None)]
-        pesee = srv.donnees.ajouter_pesee(uid, poids, jour)
+        pesee, nouvelle = srv.donnees.ajouter_pesee(uid, poids, jour, avec_statut=True)
         profil, alerte, faits = srv.donnees.lire_profil(uid), None, []
         derniere = srv.donnees.derniere_pesee(uid)
         if profil and derniere and derniere["id"] == pesee["id"]:
             try:
                 r = calcul.valider_reglage({**profil["reglage"], "poids_kg": poids})
-                profil = srv.donnees.ecrire_profil(uid, r, calcul.calculer(r, srv.aujourdhui()), jour=jour)
-                # moments (lot web v3) : pesée notée, jalon à chaque kilo perdu depuis le départ
-                faits = moments.apres_pesee(avant, poids, profil["reglage"].get("objectif"))
+                profil = srv.donnees.ecrire_profil(uid, r, calcul.calculer(r, srv.aujourdhui()), jour=jour,
+                                                   garder_brouillon=True)
+                # moments (lot web v3) : pesée notée, jalon à chaque kilo perdu depuis le départ ;
+                # rien pour le même poids ressaisi (pas de nouvelle pesée)
+                if nouvelle:
+                    faits = moments.apres_pesee(avant, poids, profil["reglage"].get("objectif"))
             except calcul.ReglageInvalide as e:
                 alerte = f"Pesée notée. Ton objectif est à revoir ({e})."
-        return self._json(201, {"pesee": pesee, "profil": profil, "alerte": alerte, "moments": faits})
+        return self._json(201 if nouvelle else 200, {"pesee": pesee, "profil": profil, "alerte": alerte,
+                                                     "moments": faits})
 
     def _export(self, uid: int, q: dict):
         srv = self.server
@@ -510,6 +552,7 @@ class ServeurMerlin(ThreadingHTTPServer):
         self.google = google  # VerificateurGoogle, ou None : mode sans compte
         self.nonces = Nonces()
         self.csp = construire_csp(google is not None)
+        self.csp_hors_session = construire_csp(google is not None, styles_en_ligne=True)
         self.fuseau = ZoneInfo(fuseau)
         self.fichiers = fichiers_statiques()
         port = self.server_address[1]

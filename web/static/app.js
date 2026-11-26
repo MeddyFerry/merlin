@@ -76,6 +76,7 @@
   function suitLeJour() {
     if (!etat.suitAujourdhui || etat.date === aujourdhui()) return false;
     etat.date = aujourdhui();
+    etat.repasForce = null; // repas choisi depuis l'écran d'un repas : c'était celui de la veille (relecture v2, m10)
     return true;
   }
   const nouvelId = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -158,6 +159,9 @@
     return id;
   }
   function afficher(id) {
+    // retour du système pendant que l'infobulle est ouverte : elle ne reste pas sur l'écran suivant (relecture v2, m8)
+    const info = $("#infobulle");
+    if (info && info.open) { ouvreur = null; if (typeof info.close === "function") info.close(); else info.removeAttribute("open"); }
     for (const s of $$(".screen")) {
       const on = s.dataset.id === id;
       s.classList.toggle("on", on);
@@ -789,8 +793,10 @@
           attente(reduit() ? 0 : 200), // les étincelles se voient ; l'action n'attend pas plus de 300 ms
         ]);
       } catch (e) {
-        // réseau coupé : on reste sur la quantité, rien n'est perdu ; le réessai garde la même clé (relecture M8)
+        // réseau coupé : on reste sur la quantité, rien n'est perdu ; le réessai garde la même clé (relecture M8) ;
+        // la quantité ou le repas corrigés entre-temps remplacent ceux du premier envoi (relecture v2, m3)
         if (e instanceof HorsLigne) throw new Error("Pas de réseau : rien n'est perdu. Touche « Ajouter » pour réessayer.");
+        if (e.statut === 409) { etat.idAjout = null; throw new Error("Cet ajout n'a pas pu être noté : touche « Ajouter » à nouveau."); }
         throw e;
       }
       etat.idAjout = null;
@@ -948,13 +954,25 @@
     }
     if (!liste.length) z.append(el("li", { class: "gris", texte: "Aucune pesée pour l'instant." }));
   }
+  // champs bloqués tant que le profil n'est pas arrivé : une saisie faite avant serait écrasée (relecture v2, m6)
+  const bloqueInfos = (oui) => {
+    for (const e of $$('.screen[data-id="infos"] .champs input, .screen[data-id="infos"] .champs select, [data-infos-sexe]')) e.disabled = oui;
+  };
   ENTREES.infos = async () => {
-    const [p, ps] = await Promise.all([api("GET", "/api/profil"), api("GET", "/api/pesees")]);
-    etat.profil = p.profil;
-    if (!p.profil) return versRacine(racine());
-    remplitInfos(p.profil);
-    rendPesees(ps.pesees);
-    $("#infos-etat").textContent = "";
+    const info = $("#infos-etat");
+    bloqueInfos(true);
+    info.textContent = "Chargement…";
+    try {
+      const [p, ps] = await Promise.all([api("GET", "/api/profil"), api("GET", "/api/pesees")]);
+      etat.profil = p.profil;
+      if (!p.profil) return versRacine(racine());
+      remplitInfos(p.profil);
+      rendPesees(ps.pesees);
+      info.textContent = "";
+      bloqueInfos(false);
+    } finally {
+      if (info.textContent === "Chargement…") info.textContent = "";
+    }
   };
   function lireInfos() {
     const r = { ...etat.profil.reglage };
@@ -985,8 +1003,9 @@
     const info = $("#infos-etat");
     info.textContent = "Enregistrement…";
     if (champ === "poids") {
-      if (r.poids_kg === etat.profil.reglage.poids_kg) { info.textContent = ""; return; }
-      const x = await api("POST", "/api/pesees", { poids_kg: r.poids_kg });
+      // une pesée, même au poids d'hier, datée du jour du téléphone comme le journal (relecture v2, m6) ;
+      // le même poids le même jour ne fait pas de doublon (le serveur rend la pesée déjà notée)
+      const x = await api("POST", "/api/pesees", { poids_kg: r.poids_kg, jour: aujourdhui() });
       if (x.profil) etat.profil = x.profil;
       remplitInfos(etat.profil, x.alerte ? r.poids_kg : null);
       rendPesees((await api("GET", "/api/pesees")).pesees);
@@ -1203,7 +1222,13 @@
     }
     versRacine("jour");
   }));
-  $("#ajouter-au-repas").addEventListener("click", () => { etat.repasForce = etat.repasOuvert; videRecherche(); montre("ajout"); });
+  $("#ajouter-au-repas").addEventListener("click", () => {
+    // écran resté ouvert après minuit : il montrait la veille ; on revient au jour qui commence (relecture v2, m10)
+    if (suitLeJour()) return versRacine("jour");
+    etat.repasForce = etat.repasOuvert;
+    videRecherche();
+    montre("ajout");
+  });
   $("#vers-aujourdhui").addEventListener("click", action(async () => { poseDate(aujourdhui()); await ENTREES.jour(); }, "jour"));
   // moment 1 : toucher l'écran (hors boutons) passe la révélation de la cible
   $('.screen[data-id="calcul"]').addEventListener("click", (e) => { if (!e.target.closest("button")) passeRevelation(); });
@@ -1224,8 +1249,16 @@
   $("#reessayer").addEventListener("click", () => demarre());
   // mes infos
   for (const [sel, champ] of [["#infos-poids", "poids"], ["#infos-taille", "taille"], ["#infos-age", "age"], ["#infos-vise", "vise"]]) {
+    $(sel).addEventListener("focus", (e) => { e.target.dataset.avant = e.target.value; });
     $(sel).addEventListener("change", sauve(champ));
-    $(sel).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
+    $(sel).addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      // même poids ressaisi un autre jour : pas d'événement « change », la pesée est notée quand même (relecture v2, m6)
+      const inchange = e.target.value === e.target.dataset.avant;
+      e.target.blur();
+      if (inchange && champ === "poids") sauve(champ)();
+    });
   }
   for (const sel of ["#infos-activite", "#infos-objectif"]) $(sel).addEventListener("change", sauve(sel));
   for (const b of $$("[data-infos-sexe]")) b.addEventListener("click", () => {
@@ -1258,13 +1291,15 @@
   // compte
   $("#deconnexion").addEventListener("click", action(async () => {
     await api("POST", "/api/deconnexion", {});
-    Object.assign(etat, { profil: null, jour: null, derniere: null, aliment: null, repasOuvert: null, sortieGoogle: true });
-    etat.session = await api("GET", "/api/session");
-    versRacine("connexion");
+    // rechargement complet : la page servie en session a la CSP stricte, que le bouton de Google ne passe pas ;
+    // la nouvelle page, servie hors session, la laisse passer (relecture v2, N3). « sortie » : plus de
+    // sélection automatique du compte (doc de Google, disableAutoSelect à la déconnexion).
+    location.replace("/?sortie=1");
   }, "moi"));
   document.addEventListener("visibilitychange", () => {
     // retour sur l'appli un autre jour : « aujourd'hui » avance, quel que soit l'écran (relecture I1)
     if (document.visibilityState !== "visible" || !suitLeJour()) return;
+    if (etat.ecran === "repas") return versRacine("jour"); // l'écran montrait un repas de la veille (relecture v2, m10)
     if (etat.ecran === "jour") action(ENTREES.jour, "jour")();
     if (etat.ecran === "portion" && !etat.repasChoisi && !etat.repasForce) {
       etat.repas = repasParDefaut();
@@ -1273,13 +1308,23 @@
   });
 
   // ---------- lancement : session, profil et brouillon relus côté serveur
+  // La CSP de cette page dépend de la session au moment où le serveur l'a servie (relecture v2, N3) :
+  // en session, stricte ; hors session (mode Google), elle laisse passer les styles du bouton de Google.
+  let pageEnSession = null;
   async function demarre() {
     const avant = history.state && history.state.merlin ? history.state : null;
     const q = new URLSearchParams(location.search);
     const refus = q.get("connexion") === "refusee" ? (RAISONS[q.get("raison")] || RAISONS.jeton) : "";
+    if (q.get("sortie") === "1") etat.sortieGoogle = true;
     if (location.search) history.replaceState(avant, "", "/"); // adresse nettoyée
     try {
       etat.session = await api("GET", "/api/session");
+      const google = etat.session.mode === "google";
+      if (pageEnSession === null) pageEnSession = google && etat.session.connecte;
+      if (google && !etat.session.connecte && pageEnSession) {
+        location.replace("/"); // session perdue sur une page servie en session : on la recharge hors session
+        return;
+      }
       if (etat.session.mode === "google" && !etat.session.connecte) {
         etat.profil = null;
         nav.pos = 0;

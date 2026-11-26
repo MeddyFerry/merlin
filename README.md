@@ -53,19 +53,24 @@ python3 -m merlin_web \
 - Tout ce qui est saisi est écrit côté serveur (profil, brouillon du réglage, pesées, journal) et relu
   au lancement. Moi → Mes infos pour modifier son profil ; Moi → Exporter pour un CSV (Excel français)
   ou un classeur `.xlsx`, filtrés.
-- Compte Google (facultatif) : poser l'identifiant client OAuth (public, aucun secret client) et,
-  conseillé, la liste des adresses permises, puis lancer avec le venv qui porte PyJWT et cryptography :
+- Compte Google (facultatif) : poser l'identifiant client OAuth (public, aucun secret client) **et**
+  l'adresse du propriétaire (`MERLIN_GOOGLE_PROPRIETAIRE`, obligatoire : le serveur refuse de démarrer
+  sans elle). C'est la seule adresse qui reprend les données saisies sans compte (utilisateur 1) ;
+  `MERLIN_GOOGLE_EMAILS` (virgules) permet d'autres adresses, chacune sur un compte neuf ; toute autre
+  adresse est refusée, même vérifiée par Google. Lancer avec le venv qui porte PyJWT et cryptography :
 
   ```bash
   /usr/bin/python3 -m venv /opt/data/venvs/merlin
   /opt/data/venvs/merlin/bin/pip install --require-hashes -r web/requirements.txt
-  set -a; . /opt/data/.config/merlin/web.env; set +a        # MERLIN_GOOGLE_CLIENT_ID
-  MERLIN_GOOGLE_EMAILS=adresse@gmail.com /opt/data/venvs/merlin/bin/python -m merlin_web …
+  set -a; . /opt/data/.config/merlin/web.env; set +a        # MERLIN_GOOGLE_CLIENT_ID, MERLIN_GOOGLE_PROPRIETAIRE
+  /opt/data/venvs/merlin/bin/python -m merlin_web …
   ```
 
   Dans la console Google Cloud, le client OAuth doit avoir l'origine `https://merlin-vps.tailcb3ca1.ts.net`
   **et** l'URI de redirection `https://merlin-vps.tailcb3ca1.ts.net/connexion/google` (mode redirect de
   Google Identity Services). Sans identifiant, l'appli reste sans compte (utilisateur 1, réseau privé).
+- Base de données d'une version plus récente que le code (retour arrière après une mise à jour) : le
+  serveur refuse de l'ouvrir (code 2) au lieu de la remettre à sa version.
 
 Tests :
 
@@ -78,7 +83,10 @@ PLAYWRIGHT_BROWSERS_PATH=/opt/data/ms-playwright \
 ```
 
 Les tests Google n'appellent jamais Google : un faux émetteur local (`web/tests/emetteur.py`) signe de
-vrais jetons RS256 et publie sa clé (JWK).
+vrais jetons RS256 et publie sa clé (JWK). Seul `web/tests/test_gis_reel.py` charge la vraie bibliothèque
+`https://accounts.google.com/gsi/client` (identifiant client factice, aucun compte, aucune connexion)
+pour vérifier qu'elle passe la CSP : il ne tourne que sur demande, avec `MERLIN_GIS_REEL=1`, et se saute
+sans réseau.
 
 Icônes de l'appli, rendues du logo sans retouche :
 `PLAYWRIGHT_BROWSERS_PATH=/opt/data/ms-playwright /opt/data/venvs/scrapling/bin/python web/outils/icones.py`.

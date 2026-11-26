@@ -289,7 +289,8 @@ class RetourEtDonnees(Navigateur):
         self.assertTrue(brut.startswith("\ufeffDate;Heure;Repas;".encode()))
         lignes = brut.decode("utf-8-sig").splitlines()
         self.assertEqual(len(lignes), 2)
-        self.assertIn(";Matin;Skyr, nature;;200;122;21;8;0,4;Ciqual;19024;g", lignes[1])
+        # identifiant en ="…" : texte pour Excel (relecture v2, m4)
+        self.assertIn(';Matin;Skyr, nature;;200;122;21;8;0,4;Ciqual;"=""19024""";g', lignes[1])
         # texte et totaux, format Excel
         page.fill("#export-texte", "skyr")
         page.locator("#export-totaux").check()
@@ -369,7 +370,7 @@ class ConnexionGoogle(Navigateur):
             raise unittest.SkipTest(f"dépendances absentes : {e}")
         cls.em = EmetteurFactice()
         cls.client_id = CLIENT_ID
-        cls.google = VerificateurGoogle(CLIENT_ID, certs_url=cls.em.url)
+        cls.google = VerificateurGoogle(CLIENT_ID, certs_url=cls.em.url, proprietaire="meddy@example.com")
         super().setUpClass()
 
     @classmethod
