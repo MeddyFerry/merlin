@@ -111,8 +111,10 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   et le journal sont écrits à chaque changement ; un ajout porte une clé tirée par le téléphone
   (`journal.id_client`, unique par utilisateur) : un réessai après une réponse perdue rend la même ligne,
   mise aux valeurs du dernier envoi (409 si la clé sert déjà à un autre aliment). Une pesée est datée du
-  jour du téléphone ; le même poids le même jour ne fait pas de doublon. Version du schéma dans
-  `PRAGMA user_version` (4) : une base plus récente que le code est refusée, jamais rétrogradée.
+  jour du téléphone ; le même poids le même jour ne fait pas de doublon. Dans « Mes infos », le même
+  poids ressaisi un autre jour est noté à la sortie du champ dès qu'une frappe a eu lieu depuis le focus
+  (le pavé décimal de l'iPhone n'a pas de touche Entrée) ; un focus sans frappe n'écrit rien. Version
+  du schéma dans `PRAGMA user_version` (4) : une base plus récente que le code est refusée, jamais rétrogradée.
 - **Accès** : écoute sur la boucle locale ; hôtes autorisés (contre le rebinding DNS), Origin vérifié
   et JSON obligatoire en écriture ; CSP sans script ni style en ligne. Deux modes : sans compte
   (utilisateur 1, protégé par le réseau privé Tailscale) ou compte Google si `MERLIN_GOOGLE_CLIENT_ID`
@@ -126,7 +128,11 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   ne s'ouvre aux domaines de Google que dans ce mode. La page servie hors session y ajoute
   `style-src 'unsafe-inline'`, que le vrai script `gsi/client` exige pour son bouton (elle n'affiche
   aucune donnée) ; la page servie en session reste stricte, d'où un rechargement complet de la page
-  quand la session commence ou finit.
+  quand la session commence ou finit. L'écran de connexion le vérifie lui-même à son entrée, quel que
+  soit le chemin qui y mène (retour du système, copie hors ligne du service worker) : il pose un
+  attribut `style` par `setAttribute` (bloqué par la CSP stricte, contrairement à `element.style`) ;
+  bloqué, la page est rechargée hors session une seule fois (`/?recharge=1`), puis un message et un
+  bouton « Recharger » remplacent le bouton de Google, sans boucle quand le réseau manque.
 - **Export** : CSV pour Excel français (BOM, `;`, virgule décimale, CRLF ; un texte tiers commençant par
   `= + - @`, une tabulation, un retour ou un saut de ligne, ou leur forme pleine chasse, est neutralisé,
   OWASP « CSV Injection » ; identifiant de source en `="…"`, lu en texte par Excel) et `.xlsx` écrit à la
@@ -152,7 +158,7 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
 | 2 | Moteur de calcul : Mifflin-St Jeor × coefficient d'activité, consigne de Meddy du 26/11 ; dépense adaptative abandonnée sauf demande | première version dans le lot web (`web/merlin_web/calcul.py`) |
 | 3 | API + PostgreSQL + authentification | à faire |
 | 4 | Serveur MCP + OAuth 2.1 | à faire |
-| web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11 ; v2 (retour, sauvegarde, compte Google, export, effets) fusionnée ; correctifs de sa relecture (N1 à N3, m1 à m12, Q4) en relecture |
+| web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11 ; v2 (retour, sauvegarde, compte Google, export, effets) fusionnée ; correctifs de sa relecture (N1 à N3, m1 à m12, Q4) approuvés ; suite de cette relecture (R1, R2, R5) en relecture |
 | 5 | Appli iPhone (maquette v3) | à faire, sur le Mac (Xcode) |
 | 6 | HealthKit, Apple Watch | à faire, sur le Mac |
 | 7 | Photo et voix | à faire |
