@@ -73,6 +73,10 @@ class VraieBibliotheque(AvecGoogle):
         zone = page.evaluate(BOITE + "('#bouton-google')")
         self.assertIsNotNone(zone)
         self.assertLessEqual(zone[1], 80, f"zone du bouton {zone}")
+        # test d'interface du 26/11 : le bouton garde la taille d'un bouton et reste dans l'écran du téléphone
+        self.assertLess(zone[1], 60, f"zone du bouton {zone}")
+        self.assertTrue(page.evaluate("document.querySelector('#bouton-google').getBoundingClientRect().bottom"
+                                      " <= innerHeight"), "bouton Google hors de l'écran")
         g = page.evaluate(BOITE + "('#bouton-google svg')")
         if g is not None:  # bouton de repli : le G de Google, pas une image de 334 px
             self.assertLessEqual(max(g), 32, f"image du G {g}")

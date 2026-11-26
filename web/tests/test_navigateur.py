@@ -168,7 +168,7 @@ class Parcours(unittest.TestCase):
         s = self.ecran(page, "ajout")
         page.fill("#recherche", "saumon")
         premier = page.locator("#resultats .ligne").first
-        expect(premier).to_contain_text("Saumon fumé")
+        expect(premier).to_contain_text("Saumon, cuit au four")  # cuit avant fumé (test d'interface du 26/11)
         expect(premier).to_contain_text("Ciqual (Anses)")
         page.locator('#resultats [data-cle="ciqual:26037"]').tap()
         s = self.ecran(page, "portion")
