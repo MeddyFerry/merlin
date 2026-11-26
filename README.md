@@ -29,6 +29,27 @@ Sources : Anses Ciqual 2025 (Etalab 2.0), USDA FoodData Central (CC0),
 Open Food Facts (ODbL / DbCL). La base est en mode WAL : une lecture pendant un chargement
 ne bloque plus.
 
+Portions usuelles (pot, tranche, c. à soupe…), quand la source les donne : fichier séparé
+`portions.db`, construit à partir des fichiers bruts déjà téléchargés. La commande n'écrit jamais
+dans `catalogue.db` ni `merlin.db`. Elle construit dans un fichier temporaire, puis remplace d'un
+bloc (`os.replace`). En cas d'échec, l'ancien fichier reste en place.
+
+```bash
+R=/chemin/donnees/raw
+python3 -m merlin_catalogue portions --sortie /chemin/donnees/db/portions.db \
+  --off $R/off/products_AAAA-MM-JJ.csv.gz \
+  --usda $R/usda/FoodData_Central_foundation_food_json_2026-10-29.json \
+  --usda $R/usda/FoodData_Central_sr_legacy_food_json_2018-04.json \
+  --usda $R/usda/FoodData_Central_branded_food_json_2026-10-29.json   # ≈ 4 min 20
+```
+
+Table `portion(cle, libelle, quantite, unite g|ml, source)` : au plus 4 portions par aliment, de 1 à
+2000 g ou ml. Libellé « mesure (quantité unité) », 60 caractères au plus ; les mesures USDA courantes
+sont traduites (cup → tasse, tbsp → c. à soupe…), le reste garde le texte d'origine. La table `meta`
+donne la date de construction, le nom, la taille et la version de chaque fichier brut. Ciqual ne donne
+pas de portions. Côté web, `merlin_web.portions.Portions(chemin).lire(cle)` lit ce fichier en lecture
+seule ; s'il manque, la liste est vide.
+
 ## Web app (PWA)
 
 Lancer le serveur (Python 3.13, bibliothèque standard seulement) :
@@ -49,6 +70,13 @@ python3 -m merlin_web \
 - Installer sur l'iPhone : ouvrir l'adresse Tailscale dans Safari, Partager, « Sur l'écran d'accueil ».
 - Le scan de code-barres par la caméra demande `BarcodeDetector` (absent de Safari iOS à ce jour) :
   sinon, saisie du code.
+- Décodeur pour les navigateurs sans `BarcodeDetector` : `web/static/lecteur-code.js`
+  (`MerlinCode.pret`, `MerlinCode.lire(canvas ou vidéo)` → chiffres ou `null`, EAN-13, EAN-8, UPC-A,
+  UPC-E). Il s'appuie sur `@zxing/library` 0.23.0, servie en local depuis `web/static/vendor/zxing/`
+  (provenance, empreintes et procédure de mise à jour dans `PROVENANCE.md`) ; pas encore branché dans
+  `app.js`. Le manifeste lu par OSV-Scanner et `failles` est dans `web/dependances-js/` (verrou npm). Pour
+  le régénérer : `npm install --package-lock-only --ignore-scripts`. Jamais de `npm install` complet dans
+  ce dossier.
 - Retour : bouton « ‹ Retour », balayage depuis le bord gauche, ou retour du système (historique).
 - Tout ce qui est saisi est écrit côté serveur (profil, brouillon du réglage, pesées, journal) et relu
   au lancement. Moi → Mes infos pour modifier son profil ; Moi → Exporter pour un CSV (Excel français)

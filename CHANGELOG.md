@@ -3,6 +3,32 @@
 ## [Non publié]
 
 ### Corrigé
+- 2026-11-26 — Recherche d'aliments plus rapide et mieux ordonnée (test d'interface de Jarvis : « saumon »
+  1,2 s, « skyr » 0,7 s, « Saumon fumé » avant les saumons cuits), `web/merlin_web/recherche.py` :
+  - **Ordre** : pour une requête d'un seul mot, parmi les génériques d'un même aliment (même tête de nom,
+    avant la virgule), les cuits passent devant le cru et le fumé, à condition qu'une version crue ou
+    fumée existe. « saumon » donne d'abord grillé/poêlé, vapeur, rôti/cuit au four, puis Saumon fumé.
+    L'ordre est inchangé pour plusieurs mots. Effet à valider sur les fruits : « pomme » met les pommes
+    cuites en tête, puis les pommes de terre cuites.
+  - **Vitesse** : à froid, le temps partait en pages lues au hasard dans le fichier de 2,1 Go. bm25 lisait
+    la longueur de chaque fiche correspondante, et la jointure par clé lisait 3 pages par fiche.
+    Maintenant :
+    - les longueurs sont gardées en mémoire (4,8 Mo, chargées en arrière-plan en 3 à 6 s ; bm25 de
+      SQLite en attendant) ;
+    - la fréquence des mots est lue dans `fts5vocab` (table temporaire d'une connexion `mode=ro`), et
+      bm25 est recalculé en Python : même ordre que FTS5 sur 20 requêtes sur 21 ;
+    - les fiches sont lues par rowid, avec retour à la clé si l'index et `aliment` sont désalignés ;
+    - 6 fils de lecture, utilisés seulement quand le cache du système est froid ;
+    - les génériques sont retrouvés par dichotomie.
+    `catalogue.db` n'est pas modifié.
+  - Mesures sur le catalogue réel, cache du système vidé (médiane de 3) : « saumon » 1 564 → 170 ms,
+    « skyr » 953 → 113 ms, « poulet » 2 248 ms (partiel) → 235 ms, les 14 requêtes témoin sous 240 ms.
+    Au chaud : médiane 29–116 ms → 8–56 ms. Les produits de marque affichés sont identiques à avant
+    (20 requêtes, limites 30 et 60).
+  - Tests : `test_recherche.py` (ordre cuit/cru, chemin rapide = bm25 de SQLite, lecture parallèle,
+    rowid désalignés) et `test_recherche_vitesse.py` (catalogue réel : médiane au chaud < 300 ms, au plus
+    7 000 pages lues ; sauté sans le catalogue). `test_api.test_chercher` attend encore « Saumon fumé »
+    (`ciqual:26036`) en tête pour « saumon » : à passer à `ciqual:26037`.
 - 2026-11-26 — Relecture en aveugle du lot web v2 (carte `t_df0e01a1`, 3 importants, 12 mineurs), un
   test qui reproduit chaque point avant son correctif (`web/tests/test_relecture_v2.py`,
   `test_parcours_relecture_v2.py`, `test_gis_reel.py`) :
@@ -39,6 +65,48 @@
     refusée (code 2), jamais remise à la version du code.
 
 ### Ajouté
+- 2026-11-26 — Portions usuelles (pot, tranche, c. à soupe…) quand la source les donne (demande de
+  Meddy) :
+  - `catalogue/merlin_catalogue/portions.py` et la sous-commande `python -m merlin_catalogue portions`.
+    Elle produit un fichier séparé `portions.db` : tables `portion` (clé du catalogue, libellé, quantité,
+    unité g ou ml, source) et `meta` (date, nom, taille et version des fichiers bruts, licences). La
+    construction passe par un fichier temporaire du même dossier, puis `os.replace`. En cas d'échec ou
+    si aucune portion n'est lue, l'ancien fichier reste. Rien n'est écrit dans `catalogue.db` ni
+    `merlin.db`.
+  - Sources : Open Food Facts (`serving_size` et `serving_quantity`, ligne gardée seulement si le texte
+    contient une quantité en g ou ml égale au nombre, car l'export ne donne pas l'unité), USDA Branded
+    (`servingSize`, `householdServingFullText`), SR Legacy et Foundation (`foodPortions`). Ciqual n'en
+    donne pas.
+  - Garde-fous : quantité de 1 à 2000, au plus 4 portions par aliment sans doublon, libellé nettoyé de
+    60 caractères au plus. « 100 g » tout seul et les conversions USDA (oz, lb) sont écartés. Les
+    mesures courantes sont traduites (cup → tasse, tbsp → c. à soupe, tsp → c. à café, slice → tranche,
+    serving → portion, RACC → portion de référence…) ; le reste garde le texte d'origine.
+  - Côté web : `web/merlin_web/portions.py`, `Portions(chemin).lire(cle)` rend au plus 4 portions
+    triées par quantité. Lecture seule (`mode=ro`), sûre entre fils, rouverte si le fichier est
+    reconstruit, liste vide si le fichier manque ou est illisible. Pas encore branché dans le serveur.
+  - Construit sur les données réelles (`/opt/data/merlin_data/db/portions.db`) : 79 Mo, 4 min 17 s,
+    1 695 548 portions pour 1 692 315 aliments (OFF 1 264 729, USDA Branded 421 316, SR Legacy 9 130,
+    Foundation 373). Exemples : yaourt Nestlé « 1 pot (125 g) », vinaigre de riz « 1 c. à soupe
+    (15 ml) », « 1 tranche, épaisse (43 g) ».
+  - Tests : `catalogue/tests/test_portions.py` (13) et `web/tests/test_portions.py` (6).
+- 2026-11-26 — Lecteur de codes-barres pour Safari iOS (pas de `BarcodeDetector`), sans CDN :
+  - `@zxing/library` 0.23.0 (Apache-2.0, module UMD pur JS) servie en local :
+    `web/static/vendor/zxing/zxing.min.js`, copie exacte de `umd/index.min.js` de l'archive npm, dont
+    l'empreinte `dist.integrity` (sha512) et la signature du registre ont été vérifiées. Ni `eval`, ni
+    `new Function`, ni WebAssembly : la CSP reste `script-src 'self'`. Licences (avec `ts-custom-error`
+    3.3.1, MIT, inclus dans le module) et provenance dans `web/static/vendor/zxing/PROVENANCE.md`.
+  - `web/static/lecteur-code.js` : `window.MerlinCode = { pret, lire(source) }`. Source : canvas ou vidéo ;
+    rend les chiffres lus (EAN-13, EAN-8, UPC-A, UPC-E, `TRY_HARDER`) ou `null`, sans erreur quand il n'y a
+    pas de code. Il charge ZXing lui-même, avec une empreinte SRI (sha384), s'il est absent. Pas encore
+    branché dans `app.js`.
+  - Manifeste pour OSV-Scanner et `failles` : `web/dependances-js/package.json` et `package-lock.json`
+    (verrou npm produit sans installation ni script). Ils sont hors de `static/`, que le serveur sert.
+    OSV-Scanner : 3 paquets, aucune faille ; `failles porte --actif merlin-web` : code 0. Manifeste cité
+    à l'inventaire des failles (actif `merlin-web`).
+  - Test navigateur `web/tests/test_lecteur_code.py` sous la vraie CSP. Un EAN-13 (3017620422003) dessiné
+    selon la norme est lu depuis un canvas, à l'envers et depuis une `<video>`. Un canvas vide ou une
+    clé fausse rendent `null`. Le test couvre aussi le chargement paresseux et exige 0 violation de CSP et
+    0 erreur de console.
 - 2026-11-26 — Lot web v2 (retours de Meddy après son premier essai sur iPhone) :
   - **Retour arrière partout** : une entrée d'historique par écran (`pushState`/`popstate`), bouton
     « ‹ Retour » sur chaque écran hors onglets, balayage depuis le bord gauche (départ ≤ 24 px,
