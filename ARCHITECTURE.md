@@ -124,7 +124,8 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   mise aux valeurs du dernier envoi (409 si la clé sert déjà à un autre aliment). Une pesée est datée du
   jour du téléphone ; le même poids le même jour ne fait pas de doublon. Dans « Mes infos », le même
   poids ressaisi un autre jour est noté à la sortie du champ dès qu'une frappe a eu lieu depuis le focus
-  (le pavé décimal de l'iPhone n'a pas de touche Entrée) ; un focus sans frappe n'écrit rien. Version
+  (le pavé décimal de l'iPhone n'a pas de touche Entrée) ; un focus sans frappe n'écrit rien, sauf
+  validé par la touche Entrée d'un clavier, qui note la pesée au même poids. Version
   du schéma dans `PRAGMA user_version` (4) : une base plus récente que le code est refusée, jamais rétrogradée.
 - **Accès** : écoute sur la boucle locale ; hôtes autorisés (contre le rebinding DNS), Origin vérifié
   et JSON obligatoire en écriture ; CSP sans script ni style en ligne. Deux modes : sans compte

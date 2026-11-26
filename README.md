@@ -140,7 +140,8 @@ vrais jetons RS256 et publie sa clé (JWK). Seul `web/tests/test_gis_reel.py` ch
 pour vérifier qu'elle passe la CSP, page ouverte hors session et chemins qui mènent à l'écran de
 connexion depuis une page ouverte en session (session perdue pendant le réglage, lancement hors ligne) :
 il ne tourne que sur demande, avec `MERLIN_GIS_REEL=1`, et se saute, avec sa raison, quand le script de
-Google ne se charge pas (pas de réseau).
+Google ne se charge pas (pas de réseau, réponse de Google autre que 200). Un script refusé par la CSP de
+Merlin, lui, fait échouer l'essai : c'est ce qu'il vérifie.
 
 Icônes de l'appli, rendues du logo sans retouche :
 `PLAYWRIGHT_BROWSERS_PATH=/opt/data/ms-playwright /opt/data/venvs/scrapling/bin/python web/outils/icones.py`.

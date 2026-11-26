@@ -3,6 +3,19 @@
 ## [Non publié]
 
 ### Corrigé
+- 2026-11-26 — Deux mineurs de la relecture `t_a59a7747` (suite de la relecture v2, approuvée), un test
+  rouge d'abord pour chacun (`web/tests/test_parcours_suite_v2.py`, `test_gis_reel.py`) :
+  - **M1, Entrée sans frappe** : dans « Mes infos », focus dans le poids puis Entrée sans rien taper ne
+    notait plus la pesée du jour (seule la sortie du champ après frappe comptait). Entrée vaut de
+    nouveau validation (`web/static/app.js`, écouteur `keydown`) : un envoi, pas de doublon le même jour.
+    Inchangé : focus sans frappe puis Tab ou toucher ailleurs, rien ; un seul envoi par sortie, poids
+    changé compris ; taille, âge et poids visé à valeur égale n'écrivent rien, même avec Entrée.
+  - **M2, essai avec la vraie bibliothèque** : quand la CSP de Merlin refusait `gsi/client`, Chromium
+    rend la raison `csp`, rangée avec les pannes de réseau : l'essai se sautait. `bouton_reel` en fait
+    maintenant un échec (raison `csp`, ou violation `script-src` qui nomme le script). Le saut reste
+    pour le réseau absent et les réponses de Google autres que 200 ; un script jamais demandé reste un
+    échec. Tests sans appel extérieur : page servie avec sa CSP privée de `gsi/client`, réponse 500,
+    script jamais demandé.
 - 2026-11-26 — Recherche d'aliments plus rapide et mieux ordonnée (test d'interface de Jarvis : « saumon »
   1,2 s, « skyr » 0,7 s, « Saumon fumé » avant les saumons cuits), `web/merlin_web/recherche.py` :
   - **Ordre** : pour une requête d'un seul mot, parmi les génériques d'un même aliment (même tête de nom,
