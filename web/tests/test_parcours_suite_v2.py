@@ -12,6 +12,7 @@ la pesée est notée à la sortie du champ dès qu'une frappe a eu lieu.
 Lancer avec /opt/data/venvs/scrapling/bin/python (Playwright) et PLAYWRIGHT_BROWSERS_PATH=/opt/data/ms-playwright.
 """
 import re
+import time
 import unittest
 import urllib.parse
 from datetime import timedelta
@@ -22,9 +23,11 @@ from .test_parcours_relecture import aujourdhui, profil
 from .test_parcours_v2 import FAUX_GIS, SANS_NAVIGATEUR, Navigateur, attendre, sync_playwright
 
 try:
+    from playwright.sync_api import Error as ErreurPlaywright
     from playwright.sync_api import expect
 except ImportError:  # pragma: no cover
     expect = None
+    ErreurPlaywright = Exception
 
 GSI = "https://accounts.google.com/gsi/client"
 # message de Chromium quand la sonde de l'appli essaie un style en ligne sur une page à CSP stricte (attendu,
@@ -36,6 +39,27 @@ STYLES_EN_LIGNE = "(() => { const e = document.createElement('i'); e.setAttribut
                   "return e.style.width === '7px'; })()"
 COPIE_STRICTE = ("caches.open('merlin-coquille-v2').then(c => c.match('/')).then(r => !!r && "
                  "!(r.headers.get('content-security-policy') || '').includes('unsafe-inline'))")
+
+
+def evalue(page, expression, defaut=None):
+    """page.evaluate qui tolère la page en train de se recharger (contexte détruit) : rend `defaut`.
+    Pas de page.wait_for_function : son sondage passe par eval(), que la CSP de Merlin refuse."""
+    try:
+        return page.evaluate(expression)
+    except ErreurPlaywright as e:
+        if "context" in str(e).lower() or "navigat" in str(e).lower():
+            return defaut
+        raise
+
+
+def nouvelle_page(page, delai_s=5.0):
+    """Vrai dès que la page marquée `window.__ancienne` a été remplacée par une nouvelle (rechargement)."""
+    fin = time.monotonic() + delai_s
+    while time.monotonic() < fin:
+        if evalue(page, "window.__ancienne === undefined"):
+            return True
+        page.wait_for_timeout(50)
+    return False
 
 
 def perdre_session(db):
@@ -146,8 +170,9 @@ class ConnexionSurPageRechargee(AvecGoogle):
     """R1 avec le bouton simulé : l'écran de connexion n'apparaît que sur une page servie hors session."""
 
     def connexion_rechargee(self, page, documents, erreurs):
+        # nouvelle page (l'écran de connexion peut apparaître un instant sur l'ancienne, juste avant son rechargement)
+        self.assertTrue(nouvelle_page(page, 10.0), "écran de connexion sans rechargement de la page")
         self.ecran(page, "connexion")
-        attendre(page, "window.__ancienne === undefined")  # nouvelle page
         self.assertIn("unsafe-inline", documents[-1])  # servie hors session
         self.assertTrue(page.evaluate(STYLES_EN_LIGNE))
         attendre(page, "!!(window.__gis && window.__gis.nonce)")  # nonce de la nouvelle session remis à Google

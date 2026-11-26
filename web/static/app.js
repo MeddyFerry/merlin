@@ -53,6 +53,7 @@
     repasOuvert: null,
     ecran: null,
     sortieGoogle: false,
+    rechargee: false, // page déjà rechargée pour l'écran de connexion (pas de boucle quand le réseau manque)
     exportPret: false,
     suitAujourdhui: true, // le jour affiché suit la date du téléphone tant qu'on n'a pas choisi un autre jour
     repasChoisi: false,
@@ -949,9 +950,29 @@
     }
     return gis;
   }
+  // Le bouton de Google pose des styles en ligne (balise <style>, attributs style) : seule la page servie hors
+  // session les laisse passer (relecture v2, N3). La décision se prend ici, à l'entrée de l'écran, quel que soit
+  // le chemin qui y mène (retour du système après une session perdue, « Réessayer » sur la copie hors ligne du
+  // service worker…), et non d'après la session (relecture v2, suite R1). Sonde : un attribut style posé par
+  // setAttribute est bloqué par la CSP stricte (element.style, lui, ne l'est pas) ; sur une page stricte, la
+  // sonde laisse une violation dans la console, juste avant le rechargement.
+  function stylesEnLignePermis() {
+    const e = document.createElement("i");
+    e.setAttribute("style", "width: 7px");
+    return e.style.width === "7px";
+  }
   ENTREES.connexion = async () => {
     const s = etat.session;
     if (s.mode !== "google" || s.connecte) return;
+    const recharger = $("#connexion-recharger");
+    recharger.hidden = true;
+    if (!stylesEnLignePermis()) {
+      // page servie en session : rechargée hors session (nouvelle CSP, nouveau nonce), une seule fois ; encore
+      // stricte après (copie du service worker quand le réseau flanche) : pas de bouton déformé, pas de boucle
+      if (!etat.rechargee) { location.replace("/?recharge=1"); return; }
+      recharger.hidden = false;
+      return;
+    }
     await chargeGoogle();
     const id = window.google.accounts.id;
     if (etat.sortieGoogle) { id.disableAutoSelect(); etat.sortieGoogle = false; }
@@ -1061,17 +1082,25 @@
     montre("poids");
   }, "moi"));
   $("#reessayer").addEventListener("click", () => demarre());
+  $("#connexion-recharger button").addEventListener("click", () => location.replace("/?recharge=1"));
   // mes infos
   for (const [sel, champ] of [["#infos-poids", "poids"], ["#infos-taille", "taille"], ["#infos-age", "age"], ["#infos-vise", "vise"]]) {
-    $(sel).addEventListener("focus", (e) => { e.target.dataset.avant = e.target.value; });
+    $(sel).addEventListener("focus", (e) => { e.target.dataset.avant = e.target.value; delete e.target.dataset.frappe; });
+    $(sel).addEventListener("input", (e) => { e.target.dataset.frappe = "1"; });
     $(sel).addEventListener("change", sauve(champ));
+    // Même poids ressaisi un autre jour : la valeur ne change pas, donc pas d'événement « change » ; la pesée est
+    // notée quand même à la sortie du champ, dès qu'une frappe a eu lieu depuis le focus (relecture v2, m6 et R2 :
+    // le pavé décimal de l'iPhone n'a pas de touche Entrée, on quitte le champ par « OK » ou un toucher ailleurs).
+    // Un focus sans frappe n'enregistre rien ; valeur changée : « change » s'en charge (un seul envoi).
+    $(sel).addEventListener("blur", (e) => {
+      const ressaisi = e.target.dataset.frappe && e.target.value === e.target.dataset.avant;
+      delete e.target.dataset.frappe;
+      if (ressaisi && champ === "poids") sauve(champ)();
+    });
     $(sel).addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
       e.preventDefault();
-      // même poids ressaisi un autre jour : pas d'événement « change », la pesée est notée quand même (relecture v2, m6)
-      const inchange = e.target.value === e.target.dataset.avant;
-      e.target.blur();
-      if (inchange && champ === "poids") sauve(champ)();
+      e.target.blur(); // clavier avec Entrée : même chemin que la sortie du champ
     });
   }
   for (const sel of ["#infos-activite", "#infos-objectif"]) $(sel).addEventListener("change", sauve(sel));
@@ -1122,23 +1151,18 @@
   });
 
   // ---------- lancement : session, profil et brouillon relus côté serveur
-  // La CSP de cette page dépend de la session au moment où le serveur l'a servie (relecture v2, N3) :
-  // en session, stricte ; hors session (mode Google), elle laisse passer les styles du bouton de Google.
-  let pageEnSession = null;
+  // La CSP de cette page dépend de la session au moment où le serveur l'a servie (relecture v2, N3) : en
+  // session, stricte ; hors session (mode Google), elle laisse passer les styles du bouton de Google. L'écran
+  // de connexion le vérifie lui-même à son entrée (ENTREES.connexion) et recharge la page s'il le faut.
   async function demarre() {
     const avant = history.state && history.state.merlin ? history.state : null;
     const q = new URLSearchParams(location.search);
     const refus = q.get("connexion") === "refusee" ? (RAISONS[q.get("raison")] || RAISONS.jeton) : "";
     if (q.get("sortie") === "1") etat.sortieGoogle = true;
+    if (q.get("recharge") === "1") etat.rechargee = true;
     if (location.search) history.replaceState(avant, "", "/"); // adresse nettoyée
     try {
       etat.session = await api("GET", "/api/session");
-      const google = etat.session.mode === "google";
-      if (pageEnSession === null) pageEnSession = google && etat.session.connecte;
-      if (google && !etat.session.connecte && pageEnSession) {
-        location.replace("/"); // session perdue sur une page servie en session : on la recharge hors session
-        return;
-      }
       if (etat.session.mode === "google" && !etat.session.connecte) {
         etat.profil = null;
         nav.pos = 0;

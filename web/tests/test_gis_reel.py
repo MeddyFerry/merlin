@@ -16,18 +16,15 @@ Appel extérieur (accounts.google.com) : lancé seulement à la demande, avec ME
 """
 import os
 import re
-import time
 import unittest
 
-from .test_parcours_suite_v2 import GSI, SONDE, AvecGoogle
+from .test_parcours_suite_v2 import GSI, SONDE, AvecGoogle, evalue, nouvelle_page
 from .test_parcours_v2 import SANS_NAVIGATEUR, sync_playwright
 
 try:
-    from playwright.sync_api import Error as ErreurPlaywright
     from playwright.sync_api import expect
 except ImportError:  # pragma: no cover
     expect = None
-    ErreurPlaywright = Exception
 
 DEMANDE = os.environ.get("MERLIN_GIS_REEL") == "1"
 CSP_ESPION = ("window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push("
@@ -41,17 +38,6 @@ TOLERE = ("accounts.google.com", "403", "[GSI_LOGGER]: The given client ID is no
 # chemins D et F : en plus, les 401 de la session perdue, le réseau coupé exprès (F) et la sonde de l'appli
 # sur l'ancienne page, juste avant son rechargement
 TOLERE_SESSION_PERDUE = TOLERE + ("401", "ERR_INTERNET_DISCONNECTED", SONDE)
-
-
-def evalue(page, expression, defaut=None):
-    """page.evaluate qui tolère la page en train de se recharger (contexte détruit) : rend `defaut`.
-    Pas de page.wait_for_function : son sondage passe par eval(), que la CSP de Merlin refuse."""
-    try:
-        return page.evaluate(expression)
-    except ErreurPlaywright as e:
-        if "context" in str(e).lower() or "navigat" in str(e).lower():
-            return defaut
-        raise
 
 
 class VraieBibliotheque(AvecGoogle):
@@ -70,15 +56,6 @@ class VraieBibliotheque(AvecGoogle):
         page.on("requestfailed", lambda r: script.append(f"échec : {r.failure}") if r.url == GSI else None)
         return script
 
-    @staticmethod
-    def nouvelle_page(page, delai_s=5.0):
-        fin = time.monotonic() + delai_s
-        while time.monotonic() < fin:
-            if evalue(page, "window.__ancienne === undefined"):
-                return True
-            page.wait_for_timeout(50)
-        return False
-
     def bouton_reel(self, page, script, erreurs, tolere=TOLERE):
         """Attend le vrai script et son bouton (ou son échec), puis vérifie la CSP et la taille du bouton."""
         for _ in range(100):  # le script, puis son cadre ou son bouton de repli (5 s au plus)
@@ -86,7 +63,12 @@ class VraieBibliotheque(AvecGoogle):
                 break
             page.wait_for_timeout(50)
         page.wait_for_timeout(1500)
-        self.assertEqual(script, [200], "le script de Google ne s'est pas chargé (réseau ?)")
+        # script demandé mais pas chargé (réseau absent, accès bloqué) : l'essai se saute avec sa raison (R5) ;
+        # script jamais demandé par l'appli : c'est un échec, pas un saut
+        echecs = [s for s in script if s != 200]
+        if echecs:
+            self.skipTest(f"le script {GSI} ne s'est pas chargé ({echecs[0]}) : réseau absent ?")
+        self.assertEqual(script, [200], "le script de Google n'a pas été demandé une fois et une seule")
         self.assertEqual(page.evaluate("window.__csp"), [])
         zone = page.evaluate(BOITE + "('#bouton-google')")
         self.assertIsNotNone(zone)
@@ -119,7 +101,7 @@ class BibliothequeReelle(VraieBibliotheque):
         self.perdre_session_pendant_le_reglage(page)
         page.go_back()
         self.ecran(page, "connexion")
-        nouvelle = self.nouvelle_page(page)
+        nouvelle = nouvelle_page(page)
         self.bouton_reel(page, script, erreurs, TOLERE_SESSION_PERDUE)
         self.assertTrue(nouvelle, "écran de connexion sur la page ouverte en session (pas de rechargement)")
         ctx.close()
@@ -130,7 +112,7 @@ class BibliothequeReelle(VraieBibliotheque):
         self.mettre_en_cache_la_page_en_session(page)
         script = self.suivre_script(page)
         self.lancer_hors_ligne_puis_reessayer(ctx, page)
-        nouvelle = self.nouvelle_page(page)
+        nouvelle = nouvelle_page(page)
         self.bouton_reel(page, script, erreurs, TOLERE_SESSION_PERDUE)
         self.assertTrue(nouvelle, "écran de connexion sur la copie hors ligne (pas de rechargement)")
         ctx.close()
