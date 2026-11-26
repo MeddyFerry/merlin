@@ -2,14 +2,20 @@
 
 - CSV : UTF-8 avec BOM (Excel reconnaît l'encodage), séparateur point-virgule, virgule décimale,
   dates JJ/MM/AAAA, fins de ligne CRLF. Un texte venu d'un tiers (nom de produit Open Food Facts…)
-  qui commence par = + - @ tabulation ou retour est préfixé d'une apostrophe : Excel ne
-  l'exécute jamais comme une formule (recommandation OWASP « CSV Injection »).
+  qui commence par = + - @, tabulation, retour chariot, saut de ligne ou l'un de ＝ ＋ － ＠ (pleine
+  chasse) est préfixé d'une apostrophe : Excel ne l'exécute jamais comme une formule (OWASP « CSV
+  Injection », liste du 26/11/2026 ; relecture v2, m4).
+- CSV, identifiant de source fait de chiffres (code-barres, code Ciqual, identifiant USDA) : écrit
+  ="0012345678905". Excel ouvre un CSV en format Standard et lit un champ de chiffres comme un nombre,
+  guillemets ou non : zéro de tête perdu, 3,01E+12 au-delà de 11 chiffres (relecture v2, m4). Ce n'est
+  pas un texte de tiers : seulement des chiffres, contrôlés ici.
 - .xlsx : écrit avec la bibliothèque standard (zipfile + XML SpreadsheetML, ECMA-376) ; feuilles
   « Journal » et « Pesées », en-têtes figés (volet ySplit=1), filtre automatique, dates et heures en
   vraies valeurs Excel (formats jj/mm/aaaa et hh:mm), nombres en nombres, textes en chaînes en
   ligne (jamais de formule). Zip reproductible (dates des entrées fixées).
-- Arrondi : 1 décimale, au demi supérieur, pour l'affichage seulement ; les totaux par jour
-  additionnent les valeurs exactes puis arrondissent. Valeur absente = cellule vide, jamais 0.
+- Arrondi : CSV, 1 décimale au demi supérieur ; les totaux par jour additionnent les valeurs exactes
+  puis arrondissent. .xlsx : valeur exacte (6 décimales) affichée au format 0.0, pour que la somme des
+  cellules égale le total du jour (relecture v2, Q4). Valeur absente = cellule vide, jamais 0.
 """
 from __future__ import annotations
 
@@ -34,7 +40,8 @@ TOTAL = "Total du jour"
 TEXTE_MAX = 80
 TYPE_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-_DANGEREUX = ("=", "+", "-", "@", "\t", "\r")
+_DANGEREUX = ("=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20")
+_CHIFFRES = re.compile(r"[0-9]{1,32}")
 _HORS_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 
 
@@ -133,6 +140,11 @@ def _texte_sur(s: Optional[str]) -> str:
     return "'" + s if s.startswith(_DANGEREUX) else s
 
 
+def _identifiant_csv(s: str) -> str:
+    """Identifiant fait de chiffres : ="…" (texte pour Excel, zéros de tête gardés) ; sinon texte protégé."""
+    return f'="{s}"' if _CHIFFRES.fullmatch(s) else _texte_sur(s)
+
+
 def _heure_locale(cree_le: str, fuseau) -> datetime:
     return datetime.fromisoformat(cree_le).astimezone(fuseau)
 
@@ -184,7 +196,7 @@ def vers_csv(lignes: list[dict], f: Filtres, fuseau) -> bytes:
     for x in lignes_tableau(lignes, f, fuseau):
         rangs.append([x["jour"].strftime("%d/%m/%Y"), "" if x["total"] else x["heure"].strftime("%H:%M"),
                       x["repas"], _texte_sur(x["aliment"]), _texte_sur(x["marque"]), _fr(arrondi(x["quantite"])),
-                      *(_fr(arrondi(x[n])) for n in NUTRIMENTS), x["source"], _texte_sur(x["identifiant"]),
+                      *(_fr(arrondi(x[n])) for n in NUTRIMENTS), x["source"], _identifiant_csv(x["identifiant"]),
                       x["unite"]])
     return _csv(COLONNES, rangs)
 
@@ -251,8 +263,12 @@ def _cellule(ref: str, valeur, style: int = 0) -> str:
 
 
 def _nombre(v: Optional[float]) -> Optional[_Nombre]:
-    texte = _chiffre(arrondi(v))
-    return _Nombre(texte) if texte else None
+    """Valeur exacte (6 décimales, bruit des flottants effacé) ; la cellule l'affiche au format 0.0."""
+    if v is None:
+        return None
+    d = Decimal(f"{v:.6f}").normalize()
+    texte = format(d, "f")
+    return _Nombre("0" if texte in ("-0", "0") else texte)
 
 
 def _serie(j: date) -> _Nombre:

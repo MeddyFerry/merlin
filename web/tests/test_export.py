@@ -29,10 +29,12 @@ NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
       "ct": "http://schemas.openxmlformats.org/package/2006/content-types"}
 
 EN_TETE = "Date;Heure;Repas;Aliment;Marque;Grammes;kcal;Protéines (g);Glucides (g);Lipides (g);Source;Identifiant source;Unité"
-L1 = "24/11/2026;12:05;Midi;Saumon, cuit au four;;150;307,5;33,8;0;19,1;Ciqual;26037;g"
-L2 = f"24/11/2026;20:30;Soir;Nutella pâte à tartiner;Nutella;15;80,9;0,9;8,6;4,6;OFF;{CODE_NUTELLA};g"
-L3 = "25/11/2026;07:45;Matin;Skyr, nature;;100;61;10,5;4;0,2;Ciqual;19024;g"
-L4 = "26/11/2026;16:00;Collation;SMOKED SALMON;Acme;50;58,5;9;;;USDA;900001;g"
+# identifiant de source en ="…" : Excel le lit en texte, zéros de tête gardés (relecture v2, m4)
+ID = lambda s: f'"=""{s}"""'  # noqa: E731
+L1 = f"24/11/2026;12:05;Midi;Saumon, cuit au four;;150;307,5;33,8;0;19,1;Ciqual;{ID('26037')};g"
+L2 = f"24/11/2026;20:30;Soir;Nutella pâte à tartiner;Nutella;15;80,9;0,9;8,6;4,6;OFF;{ID(CODE_NUTELLA)};g"
+L3 = f"25/11/2026;07:45;Matin;Skyr, nature;;100;61;10,5;4;0,2;Ciqual;{ID('19024')};g"
+L4 = f"26/11/2026;16:00;Collation;SMOKED SALMON;Acme;50;58,5;9;;;USDA;{ID('900001')};g"
 T1 = "24/11/2026;;Total du jour;;;165;388,4;34,7;8,6;23,7;;;"
 T2 = "25/11/2026;;Total du jour;;;100;61;10,5;4;0,2;;;"
 T3 = "26/11/2026;;Total du jour;;;50;58,5;9;;;;;"
@@ -203,11 +205,12 @@ class Fichiers(Base):
         self.assertEqual([c[3] for c in journal[0]], EN_TETE.split(";"))
         self.assertEqual(len(journal), 1 + 4 + 3)
         valeurs = [[c[3] for c in ligne] for ligne in journal[1:]]
+        # valeurs exactes, affichées au format 0.0 : la somme des cellules égale le total (relecture v2, Q4)
         self.assertEqual(valeurs[0], [serie(d(2026, 11, 24)), repr((12 * 60 + 5) / 1440), "Midi", "Saumon, cuit au four",
-                                      None, "150", "307.5", "33.8", "0", "19.1", "Ciqual", "26037", "g"])
-        self.assertEqual(valeurs[1][3:7], ["Nutella pâte à tartiner", "Nutella", "15", "80.9"])
-        self.assertEqual(valeurs[2], [serie(d(2026, 11, 24)), None, "Total du jour", None, None, "165", "388.4", "34.7",
-                                      "8.6", "23.7", None, None, None])
+                                      None, "150", "307.5", "33.75", "0", "19.05", "Ciqual", "26037", "g"])
+        self.assertEqual(valeurs[1][3:7], ["Nutella pâte à tartiner", "Nutella", "15", "80.85"])
+        self.assertEqual(valeurs[2], [serie(d(2026, 11, 24)), None, "Total du jour", None, None, "165", "388.35",
+                                      "34.695", "8.625", "23.685", None, None, None])
         self.assertEqual(valeurs[5][:8], [serie(d(2026, 11, 26)), repr(16 / 24), "Collation", "SMOKED SALMON", "Acme",
                                           "50", "58.5", "9"])
         self.assertEqual(valeurs[5][8:10], [None, None])  # valeur absente : cellule vide, jamais 0

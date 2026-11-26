@@ -2,6 +2,42 @@
 
 ## [Non publié]
 
+### Corrigé
+- 2026-11-26 — Relecture en aveugle du lot web v2 (carte `t_df0e01a1`, 3 importants, 12 mineurs), un
+  test qui reproduit chaque point avant son correctif (`web/tests/test_relecture_v2.py`,
+  `test_parcours_relecture_v2.py`, `test_gis_reel.py`) :
+  - **N1, recherche** : les produits réellement à 0 kcal (eau, thé, soda zéro) ne sont plus écartés ;
+    une fiche à 0 kcal ne passe derrière que si ses macros manquent ou la contredisent. Catalogue réel :
+    « eau » 15 marques à 0 kcal et 0 g sur 15 (0 avant, dont « Eau Cristaline » à 570 kcal), « evian »
+    20 sur 28 (0 avant).
+  - **N2, compte Google** : `MERLIN_GOOGLE_PROPRIETAIRE` obligatoire (le serveur refuse de démarrer
+    sans elle) ; seule cette adresse reprend l'utilisateur 1 ; toute adresse hors de la liste est refusée.
+  - **N3, CSP et vraie bibliothèque Google** : la page servie hors session en mode Google laisse passer
+    les styles en ligne que `gsi/client` injecte (`style-src 'unsafe-inline'`, cette page seulement ;
+    scripts toujours stricts) ; la page ouverte en session garde la CSP stricte, et l'appli recharge
+    entièrement la page à la déconnexion et à la session perdue. Essai automatisé avec la vraie
+    bibliothèque (`MERLIN_GIS_REEL=1`, identifiant factice) : 0 violation, bouton de taille normale.
+  - m1 nonce obligatoire ; m2 nonces signés (HMAC, heure d'émission), plus rien à évincer ; seuls les
+    nonces consommés sont gardés jusqu'à leur expiration.
+  - m3 un réessai de la même clé avec une quantité, un repas ou un jour modifiés met la ligne à jour ;
+    la même clé pour un autre aliment répond 409.
+  - m4 CSV : saut de ligne et `＝ ＋ － ＠` pleine chasse neutralisés (liste OWASP actuelle) ; identifiant
+    de source en `="…"`, lu en texte par Excel (zéro de tête gardé). Q4 `.xlsx` : valeur exacte au format
+    `0.0`, la somme des cellules égale le total.
+  - m5 et m11, recherche : regroupement par produit avant la coupe (60 produits distincts, 6 fiches par
+    produit) ; budget partagé entre requête classée et requête de secours sans classement, fiches Ciqual
+    et USDA écartées dans l'index (`substr(cle,1,4)='off:'`). Mesures à froid (cache vidé) sur le
+    catalogue réel : « ice cream » 3,41 s et 0 marque → 2,24 s et 15 marques ; « poulet » 3,30 s,
+    0 marque → 2,18 s, 15 ; « cheese » 3,14 s, 0 → 2,20 s, 15 ; « coca cola » 13 → 23 marques ; à chaud
+    0,1 à 0,2 s comme avant.
+  - m6 Mes infos : même poids ressaisi noté (une pesée par jour au plus pour un même poids), pesée datée
+    du jour du téléphone (demain accepté, comme le journal), champs bloqués jusqu'à l'arrivée du profil ;
+    schéma en version 4 : le poids déjà au profil devient la première pesée.
+  - m7 une pesée ne supprime plus le brouillon d'un réglage en cours. m8 l'infobulle se ferme au retour
+    du système. m9 caractères de contrôle échappés dans le journal du serveur. m10 l'écran d'un repas
+    resté ouvert après minuit revient au jour qui commence. m12 une base d'une version plus récente est
+    refusée (code 2), jamais remise à la version du code.
+
 ### Ajouté
 - 2026-11-26 — Lot web v2 (retours de Meddy après son premier essai sur iPhone) :
   - **Retour arrière partout** : une entrée d'historique par écran (`pushState`/`popstate`), bouton
@@ -14,8 +50,9 @@
   - **Compte Google** (Google Identity Services, bouton officiel, mode redirect) : jeton RS256 vérifié
     côté serveur avec PyJWT + cryptography (`aud`, `iss`, `exp`, `email_verified`, nonce, double cookie
     `g_csrf_token`) ; session par cookie `__Host-merlin` (HttpOnly, Secure, SameSite=Lax) ; le premier
-    compte reprend les données de l'utilisateur 1 ; comptes isolés. Actif seulement si
-    `MERLIN_GOOGLE_CLIENT_ID` est posé ; liste d'adresses permises `MERLIN_GOOGLE_EMAILS`. Aucun secret
+    compte reprend les données de l'utilisateur 1 (corrigé depuis : seule l'adresse du propriétaire) ;
+    comptes isolés. Actif seulement si `MERLIN_GOOGLE_CLIENT_ID` est posé ; liste d'adresses permises
+    `MERLIN_GOOGLE_EMAILS`. Aucun secret
     client. Dépendances épinglées avec empreintes (`web/requirements.txt`), OSV-Scanner et
     `failles porte` à 0, actif `merlin-web` inscrit à l'inventaire des failles.
   - **Export filtré** (Moi → Exporter) : période (du / au, 7 j, 30 j, tout), repas, texte, source ;
