@@ -202,5 +202,100 @@ class Api(unittest.TestCase):
         self.assertEqual(self.appel("GET", "/fonts/Kosko-Bold.woff2")[0], 200)
 
 
+class Sauvegarde(unittest.TestCase):
+    """Tout ce que l'utilisateur saisit est écrit côté serveur et relu : brouillon du réglage,
+    profil modifiable à tout moment, pesées historisées avec leur date, cible recalculée."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = Path(self.tmp.name)
+        self.cat = Catalogue(construire(d))
+        self.db = Donnees(d / "merlin.db")
+        self.srv = serveur.creer_serveur("127.0.0.1", 0, self.cat, self.db, journal=False)
+        self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.aujourdhui = self.srv.aujourdhui().isoformat()
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.cat.fermer()
+        self.db.fermer()
+        self.tmp.cleanup()
+
+    json = Api.json
+    appel = Api.appel
+
+    def test_brouillon_du_reglage(self):
+        self.assertEqual(self.json("GET", "/api/brouillon"), (200, {"brouillon": None}))
+        b = {"reglage": {"poids_kg": 85.7, "taille_cm": 174, "age": 29, "sexe": "homme"}, "etape": "activite"}
+        code, r = self.json("PUT", "/api/brouillon", b)
+        self.assertEqual(code, 200)
+        code, r = self.json("GET", "/api/brouillon")
+        self.assertEqual((r["brouillon"]["reglage"], r["brouillon"]["etape"]), (b["reglage"], "activite"))
+        # le réglage terminé efface le brouillon
+        self.assertEqual(self.json("PUT", "/api/profil", REGLAGE)[0], 200)
+        self.assertEqual(self.json("GET", "/api/brouillon")[1], {"brouillon": None})
+
+    def test_brouillon_refuse(self):
+        for b in ({"reglage": {"poids_kg": "beaucoup"}}, {"reglage": {}, "etape": "nulle-part"},
+                  {"reglage": {"sexe": "autre"}}, {"reglage": []}, {"reglage": {"poids_kg": 1e9}}):
+            with self.subTest(b=b):
+                self.assertEqual(self.json("PUT", "/api/brouillon", b)[0], 400)
+        code, _ = self.json("PUT", "/api/brouillon", {"reglage": {"poids_kg": 80, "inconnu": 1}})
+        self.assertEqual(code, 200)
+        self.assertNotIn("inconnu", self.json("GET", "/api/brouillon")[1]["brouillon"]["reglage"])
+
+    def test_pesees_historisees_et_cible_recalculee(self):
+        code, r = self.json("PUT", "/api/profil", REGLAGE)
+        cible_87 = r["profil"]["cible_kcal"]
+        code, r = self.json("GET", "/api/pesees")
+        self.assertEqual(code, 200)
+        self.assertEqual([(p["jour"], p["poids_kg"]) for p in r["pesees"]], [(self.aujourdhui, 87)])
+        # même poids, autre réglage : pas de nouvelle pesée
+        self.json("PUT", "/api/profil", dict(REGLAGE, activite="modere"))
+        self.assertEqual(len(self.json("GET", "/api/pesees")[1]["pesees"]), 1)
+        # nouvelle pesée : historisée, profil et cible recalculés
+        code, r = self.json("POST", "/api/pesees", {"poids_kg": 85.5})
+        self.assertEqual(code, 201)
+        self.assertEqual(r["profil"]["reglage"]["poids_kg"], 85.5)
+        self.assertEqual(r["profil"]["reglage"]["activite"], "modere")
+        self.assertNotEqual(r["profil"]["cible_kcal"], cible_87)
+        pesees = self.json("GET", "/api/pesees")[1]["pesees"]
+        self.assertEqual([p["poids_kg"] for p in pesees], [87, 85.5])
+        self.assertTrue(all(p["jour"] == self.aujourdhui and p["cree_le"] for p in pesees))
+        # relu au lancement : le profil a le dernier poids
+        self.assertEqual(self.json("GET", "/api/profil")[1]["profil"]["reglage"]["poids_kg"], 85.5)
+
+    def test_modifier_le_profil_a_tout_moment(self):
+        self.json("PUT", "/api/profil", REGLAGE)
+        for champ, valeur in (("taille_cm", 175), ("age", 33), ("activite", "tres"), ("objectif", "garder"),
+                              ("sexe", "femme")):
+            with self.subTest(champ=champ):
+                code, r = self.json("PUT", "/api/profil", dict(self.json("GET", "/api/profil")[1]["profil"]["reglage"],
+                                                               **{champ: valeur}))
+                self.assertEqual(code, 200)
+                self.assertEqual(self.json("GET", "/api/profil")[1]["profil"]["reglage"][champ], valeur)
+
+    def test_pesee_sous_le_poids_vise(self):
+        self.json("PUT", "/api/profil", REGLAGE)  # perdre jusqu'à 77 kg
+        code, r = self.json("POST", "/api/pesees", {"poids_kg": 76.5})
+        self.assertEqual(code, 201)
+        self.assertIn("objectif", r["alerte"])
+        self.assertEqual([p["poids_kg"] for p in self.json("GET", "/api/pesees")[1]["pesees"]], [87, 76.5])
+
+    def test_pesee_refusee(self):
+        for corps in ({"poids_kg": 5}, {"poids_kg": "lourd"}, {}, {"poids_kg": 80, "jour": "demain"}):
+            with self.subTest(corps=corps):
+                self.assertEqual(self.json("POST", "/api/pesees", corps)[0], 400)
+
+    def test_ajout_relu(self):
+        """Ajouter un aliment, relire comme au relancement : il est au journal."""
+        self.json("PUT", "/api/profil", REGLAGE)
+        self.json("POST", "/api/journal", {"cle": "ciqual:26037", "quantite": 120, "repas": "soir"})
+        j = self.json("GET", f"/api/jour?date={self.aujourdhui}")[1]
+        self.assertEqual([x["nom"] for x in j["repas"]["soir"]["lignes"]], ["Saumon, cuit au four"])
+
+
 if __name__ == "__main__":
     unittest.main()
