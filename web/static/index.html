@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5ebe0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Merlin">
+<meta name="format-detection" content="telephone=no">
+<title>Merlin</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icones/apple-touch-icon.png">
+<link rel="preload" href="/fonts/Kosko-Bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<main id="app">
+
+  <!-- OUVERTURE : logo intact -->
+  <section class="screen ouverture" data-id="ouverture" aria-labelledby="t-ouverture">
+    <div class="poussiere" data-poussiere="26"></div>
+    <div class="medaillon"><img src="/logo.svg" width="190" height="206" alt="Merlin : sorcier musclé, l'air fatigué, haltère à la main"></div>
+    <h1 class="nom" id="t-ouverture" tabindex="-1">Merlin</h1>
+    <p class="phrase">Un compteur de calories,<br>seulement, simplement.</p>
+    <div class="bas"><button class="bouton clair" data-go="poids">Commencer</button></div>
+  </section>
+
+  <!-- 1 POIDS -->
+  <section class="screen" data-id="poids" aria-labelledby="t-poids">
+    <div class="progres" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i><i></i></div>
+    <h1 class="titre" id="t-poids" tabindex="-1">Tu pèses combien&nbsp;?</h1>
+    <div class="saisie-grande"><input id="poids" class="num" type="text" inputmode="decimal" autocomplete="off" aria-label="Poids en kilos"><span>kg</span></div>
+    <input id="poids-curseur" class="curseur" type="range" min="40" max="200" step="0.1" aria-label="Glisser pour ajuster le poids">
+    <p class="detail">Glisse pour ajuster</p>
+    <div class="bas"><button class="bouton plein" data-suivant="poids">Suivant</button></div>
+  </section>
+
+  <!-- 2 TAILLE, ÂGE, SEXE -->
+  <section class="screen" data-id="taille" aria-labelledby="t-taille">
+    <div class="progres" aria-hidden="true"><i></i><i class="on"></i><i></i><i></i><i></i></div>
+    <h1 class="titre" id="t-taille" tabindex="-1">Et pour le reste&nbsp;?</h1>
+    <div class="champs">
+      <div class="ligne"><label for="taille">Taille</label><input id="taille" class="num" type="text" inputmode="numeric" autocomplete="off"><span class="gris">cm</span></div>
+      <div class="ligne"><label for="age">Âge</label><input id="age" class="num" type="text" inputmode="numeric" autocomplete="off"><span class="gris">ans</span></div>
+      <div class="ligne"><span id="l-sexe">Sexe</span><span class="bascule2" role="group" aria-labelledby="l-sexe">
+        <button type="button" data-sexe="homme" aria-pressed="true">Homme</button><button type="button" data-sexe="femme" aria-pressed="false">Femme</button></span></div>
+    </div>
+    <p class="erreur" data-erreur="taille" role="alert"></p>
+    <div class="bas"><button class="bouton plein" data-suivant="taille">Suivant</button></div>
+  </section>
+
+  <!-- 3 ACTIVITÉ (consigne de Meddy du 26/11) -->
+  <section class="screen" data-id="activite" aria-labelledby="t-activite">
+    <div class="progres" aria-hidden="true"><i></i><i></i><i class="on"></i><i></i><i></i></div>
+    <h1 class="titre" id="t-activite" tabindex="-1">Ton activité&nbsp;?</h1>
+    <div class="choix">
+      <button data-activite="sedentaire">Sédentaire<small>peu ou pas de sport</small></button>
+      <button data-activite="leger">Légèrement actif<small>sport 1 à 3 fois par semaine</small></button>
+      <button data-activite="modere">Modérément actif<small>sport 3 à 5 fois par semaine</small></button>
+      <button data-activite="tres">Très actif<small>sport 6 à 7 fois par semaine</small></button>
+      <button data-activite="extreme">Extrêmement actif<small>sport intense et métier physique</small></button>
+    </div>
+  </section>
+
+  <!-- 4 OBJECTIF -->
+  <section class="screen" data-id="objectif" aria-labelledby="t-objectif">
+    <div class="progres" aria-hidden="true"><i></i><i></i><i></i><i class="on"></i><i></i></div>
+    <h1 class="titre" id="t-objectif" tabindex="-1">Ton objectif&nbsp;?</h1>
+    <div class="choix">
+      <button data-objectif="perdre">Perdre du poids</button>
+      <button data-objectif="garder">Garder mon poids</button>
+      <button data-objectif="muscle">Prendre du muscle</button>
+    </div>
+    <p class="erreur" data-erreur="objectif" role="alert"></p>
+  </section>
+
+  <!-- 5 POIDS VISÉ -->
+  <section class="screen" data-id="cible" aria-labelledby="t-cible">
+    <div class="progres" aria-hidden="true"><i></i><i></i><i></i><i></i><i class="on"></i></div>
+    <div class="titre-info"><h1 class="titre" id="t-cible" tabindex="-1">Jusqu'à combien&nbsp;?</h1>
+      <button class="info" data-info aria-haspopup="dialog" aria-label="Comment Merlin calcule">i</button></div>
+    <div class="saisie-grande"><input id="vise" class="num" type="text" inputmode="decimal" autocomplete="off" aria-label="Poids visé en kilos"><span>kg</span></div>
+    <input id="vise-curseur" class="curseur" type="range" min="40" max="200" step="0.5" aria-label="Glisser pour ajuster le poids visé">
+    <p class="unite" id="vise-date" aria-live="polite">&nbsp;</p>
+    <p class="erreur" data-erreur="cible" role="alert"></p>
+    <div class="bas"><button class="bouton magie" id="calculer">Que Merlin calcule</button></div>
+  </section>
+
+  <!-- CALCUL MAGIQUE -->
+  <section class="screen calcul" data-id="calcul" aria-labelledby="t-calcul">
+    <div class="poussiere" data-poussiere="34"></div>
+    <div class="centre-calcul">
+      <p class="attente doux">Merlin fait ses calculs…</p>
+      <h1 class="grand num" id="t-calcul" tabindex="-1"><span id="calcul-kcal">—</span></h1>
+      <p class="unite">calories par jour</p>
+    </div>
+    <div class="bas">
+      <button class="bouton plein" data-go="jour">C'est parti</button>
+      <button class="bouton lien" data-go="calculdetail">Voir le calcul</button>
+    </div>
+  </section>
+
+  <!-- DÉTAIL DU CALCUL -->
+  <section class="screen" data-id="calculdetail" aria-labelledby="t-detail">
+    <button class="retour" data-retour>‹ Retour</button>
+    <div class="titre-info"><h1 class="titre titre-moyen" id="t-detail" tabindex="-1">Le calcul</h1>
+      <button class="info" data-info aria-haspopup="dialog" aria-label="Comment Merlin calcule">i</button></div>
+    <div class="detail-calcul" id="detail-calcul"></div>
+    <p class="doux petit">Recalculé quand tu refais le réglage (onglet Moi).</p>
+  </section>
+
+  <!-- AUJOURD'HUI -->
+  <section class="screen" data-id="jour" aria-labelledby="t-jour">
+    <h1 class="date" id="t-jour" tabindex="-1">&nbsp;</h1>
+    <button class="autre-jour" id="vers-aujourdhui" hidden>Revenir à aujourd'hui</button>
+    <div class="anneau" id="anneau">
+      <svg width="250" height="250" viewBox="0 0 250 250" aria-hidden="true">
+        <circle class="fond" cx="125" cy="125" r="112" fill="none" stroke-width="12"/>
+        <circle class="arc" id="arc" cx="125" cy="125" r="112" fill="none" stroke-width="12" stroke-linecap="round" stroke-dasharray="704" stroke-dashoffset="704"/>
+      </svg>
+      <div class="centre"><b class="num" id="reste">—</b><span class="gris" id="reste-libelle">à manger</span></div>
+    </div>
+    <div class="macros num"><span><b id="prot">0</b> / <span id="prot-cible">—</span> g prot.</span></div>
+    <div class="repas" id="repas-liste"></div>
+    <p class="erreur" data-erreur="jour" role="alert"></p>
+    <div class="bas">
+      <button class="plus" data-go="ajout" aria-label="Ajouter">+</button>
+      <nav class="onglets" aria-label="Onglets"><button class="on" data-onglet="jour">Jour</button><button data-onglet="semaine">Semaine</button><button data-onglet="moi">Moi</button></nav>
+    </div>
+  </section>
+
+  <!-- AJOUTER -->
+  <section class="screen" data-id="ajout" aria-labelledby="t-ajout">
+    <button class="retour" data-go="jour">Fermer</button>
+    <h1 class="titre" id="t-ajout" tabindex="-1">Qu'as-tu mangé&nbsp;?</h1>
+    <div class="champ">
+      <input id="recherche" type="search" placeholder="saumon…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Chercher un aliment">
+      <button class="rond" data-go="scan" aria-label="Scanner un code-barres"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5h3M17 5h3v2M20 17v2h-3M7 19H4v-2M7 9v6M10 9v6M13 9v6M16 9v6"/></svg></button>
+    </div>
+    <p class="detail etat-recherche" id="etat-recherche" aria-live="polite"></p>
+    <p class="erreur" data-erreur="ajout" role="alert"></p>
+    <div class="resultats" id="resultats"></div>
+    <div class="recents" id="recents-bloc" hidden><h2>Récents</h2><div id="recents"></div></div>
+  </section>
+
+  <!-- SCAN -->
+  <section class="screen" data-id="scan" aria-labelledby="t-scan">
+    <button class="retour" data-retour>‹ Retour</button>
+    <h1 class="titre titre-moyen" id="t-scan" tabindex="-1">Code-barres</h1>
+    <div class="camera" id="camera" hidden><video id="video" playsinline muted></video></div>
+    <p class="doux" id="scan-message"></p>
+    <form class="champ champ-code" id="form-code">
+      <input id="code" type="text" inputmode="numeric" pattern="[0-9 ]*" placeholder="3017620422003" autocomplete="off" aria-label="Code-barres">
+      <button class="rond" type="submit" aria-label="Chercher le code"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></button>
+    </form>
+    <p class="erreur" data-erreur="scan" role="alert"></p>
+  </section>
+
+  <!-- QUANTITÉ -->
+  <section class="screen" data-id="portion" aria-labelledby="t-portion">
+    <button class="retour" data-retour>‹ Retour</button>
+    <h1 class="nom-portion" id="t-portion" tabindex="-1">&nbsp;</h1>
+    <p class="source" id="portion-marque"></p>
+    <div class="saisie-grande"><input id="quantite" class="num" type="text" inputmode="decimal" autocomplete="off" aria-label="Quantité"><span id="portion-unite">g</span></div>
+    <input id="quantite-curseur" class="curseur" type="range" min="5" max="600" step="5" aria-label="Glisser pour ajuster la quantité">
+    <p class="unite"><b class="num kcal-portion" id="portion-kcal">0</b> kcal · <span class="num" id="portion-prot">0</span> g prot.</p>
+    <p class="source" id="portion-source"></p>
+    <div class="repas-choix" role="group" aria-label="Repas">
+      <button class="pastille" data-repas="matin" aria-pressed="false">Matin</button>
+      <button class="pastille" data-repas="midi" aria-pressed="false">Midi</button>
+      <button class="pastille" data-repas="soir" aria-pressed="false">Soir</button>
+      <button class="pastille" data-repas="collation" aria-pressed="false">Collation</button>
+    </div>
+    <p class="erreur" data-erreur="portion" role="alert"></p>
+    <div class="bas"><button class="bouton magie" id="ajouter">Ajouter</button></div>
+  </section>
+
+  <!-- C'EST NOTÉ -->
+  <section class="screen centre-texte" data-id="ajoute" aria-labelledby="t-ajoute">
+    <h1 class="titre haut" id="t-ajoute" tabindex="-1">C'est noté.</h1>
+    <p class="doux" id="ajoute-texte">&nbsp;</p>
+    <div class="bas"><button class="bouton plein" id="apres-ajout">Retour</button><button class="bouton lien" id="annuler-ajout">Annuler</button></div>
+  </section>
+
+  <!-- DÉTAIL D'UN REPAS -->
+  <section class="screen" data-id="repas" aria-labelledby="t-repas">
+    <button class="retour" data-go="jour">‹ Retour</button>
+    <h1 class="titre titre-moyen" id="t-repas" tabindex="-1">&nbsp;</h1>
+    <div id="repas-lignes" class="liste-repas"></div>
+    <p class="erreur" data-erreur="repas" role="alert"></p>
+    <div class="bas"><button class="bouton plein" id="ajouter-au-repas">Ajouter à ce repas</button></div>
+  </section>
+
+  <!-- 7 DERNIERS JOURS -->
+  <section class="screen" data-id="semaine" aria-labelledby="t-semaine">
+    <h1 class="titre titre-moyen centre-texte" id="t-semaine" tabindex="-1">7 derniers jours</h1>
+    <svg class="barres" id="barres" viewBox="0 0 330 150" role="img" aria-label="Calories des 7 derniers jours"></svg>
+    <div class="grand num grand-moyen" id="moyenne">—</div>
+    <p class="unite" id="moyenne-texte">&nbsp;</p>
+    <div id="semaine-liste"></div>
+    <p class="erreur" data-erreur="semaine" role="alert"></p>
+    <div class="bas">
+      <nav class="onglets" aria-label="Onglets"><button data-onglet="jour">Jour</button><button class="on" data-onglet="semaine">Semaine</button><button data-onglet="moi">Moi</button></nav>
+    </div>
+  </section>
+
+  <!-- MOI -->
+  <section class="screen" data-id="moi" aria-labelledby="t-moi">
+    <h1 class="titre titre-moyen" id="t-moi" tabindex="-1">Moi</h1>
+    <div class="moi-liste">
+      <button class="ligne" data-go="calculdetail"><span>Objectif</span><span class="gris num" id="moi-objectif">—</span></button>
+      <button class="ligne" id="refaire"><span>Refaire le réglage</span><span class="gris">›</span></button>
+      <a class="ligne" href="/api/export" download><span>Exporter mes données</span><span class="gris">›</span></a>
+      <button class="ligne" data-info aria-haspopup="dialog"><span>Comment Merlin calcule</span><span class="gris">›</span></button>
+    </div>
+    <p class="doux petit">Aliments : Anses Ciqual 2025 (Etalab 2.0), USDA FoodData Central (CC0), Open Food Facts (ODbL).</p>
+    <div class="bas">
+      <nav class="onglets" aria-label="Onglets"><button data-onglet="jour">Jour</button><button data-onglet="semaine">Semaine</button><button class="on" data-onglet="moi">Moi</button></nav>
+    </div>
+  </section>
+
+  <!-- HORS LIGNE -->
+  <section class="screen centre-texte" data-id="horsligne" aria-labelledby="t-horsligne">
+    <h1 class="titre haut" id="t-horsligne" tabindex="-1">Pas de réseau.</h1>
+    <p class="doux">Merlin a besoin du réseau privé (Tailscale) pour lire et noter tes repas. Rien n'est perdu.</p>
+    <div class="bas"><button class="bouton plein" id="reessayer">Réessayer</button></div>
+  </section>
+</main>
+
+<dialog class="feuille" id="infobulle" aria-labelledby="t-infobulle">
+  <div class="poignee" aria-hidden="true"></div>
+  <h2 id="t-infobulle" tabindex="-1">Comment Merlin calcule</h2>
+  <ol>
+    <li><b>Ton corps au repos</b> : c'est le métabolisme de base, l'énergie dépensée sans bouger. Merlin l'estime avec l'équation de Mifflin-St Jeor (poids, taille, âge, sexe).</li>
+    <li><b>Ta journée</b> : ce chiffre est multiplié par un coefficient d'activité, de 1,2 (sédentaire) à 1,9 (extrêmement actif). Ces coefficients sont une convention d'usage courant. On obtient ta dépense du jour.</li>
+    <li><b>Pour perdre</b> : Merlin retire un déficit plafonné à 1&nbsp;% de ton poids par semaine, en comptant qu'1&nbsp;kg de masse grasse vaut environ 7&nbsp;700&nbsp;kcal. C'est une approximation : le vrai chiffre change d'une personne et d'un moment à l'autre.</li>
+    <li><b>Une estimation</b> : environ ±10&nbsp;% selon les personnes. Ce n'est pas un avis médical.</li>
+  </ol>
+  <h3>Sources</h3>
+  <ul class="sources">
+    <li>Mifflin MD, St Jeor ST et al., « A new predictive equation for resting energy expenditure in healthy individuals », <i>Am J Clin Nutr</i> 1990;51(2):241-247. <a href="https://doi.org/10.1093/ajcn/51.2.241" target="_blank" rel="noopener noreferrer">doi:10.1093/ajcn/51.2.241</a></li>
+    <li>Frankenfield D, Roth-Yousey L, Compher C, revue systématique des équations du métabolisme de repos, <i>J Am Diet Assoc</i> 2005;105(5):775-789. <a href="https://doi.org/10.1016/j.jada.2005.02.005" target="_blank" rel="noopener noreferrer">doi:10.1016/j.jada.2005.02.005</a></li>
+    <li>FAO/OMS/UNU, « Human energy requirements », consultation d'experts de 2001 (niveaux d'activité physique). <a href="https://www.fao.org/4/y5686e/y5686e00.htm" target="_blank" rel="noopener noreferrer">fao.org</a></li>
+    <li>Hall KD, « What is the required energy deficit per unit weight loss? », <i>Int J Obes</i> 2008;32:573-576 (limites de la règle des 7&nbsp;700&nbsp;kcal). <a href="https://doi.org/10.1038/sj.ijo.0803720" target="_blank" rel="noopener noreferrer">doi:10.1038/sj.ijo.0803720</a></li>
+    <li>Données des aliments : <a href="https://www.anses.fr/fr/content/la-table-de-composition-nutritionnelle-des-aliments-ciqual" target="_blank" rel="noopener noreferrer">Anses Ciqual 2025</a>, <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener noreferrer">USDA FoodData Central</a>, <a href="https://fr.openfoodfacts.org/" target="_blank" rel="noopener noreferrer">Open Food Facts</a>.</li>
+  </ul>
+  <div class="bas"><button class="bouton plein" id="fermer-infobulle">Fermer</button></div>
+</dialog>
+</body>
+</html>

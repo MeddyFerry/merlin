@@ -1,5 +1,6 @@
 import io
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -209,6 +210,40 @@ class Stockage(unittest.TestCase):
         cles = sorted(x["cle"] for x in stockage.chercher(self.cx, "apple"))
         self.assertEqual(cles, ["usda:2"])
         self.assertEqual(len(stockage.chercher(self.cx, "pear")), 1)
+
+
+class LectureConcurrente(unittest.TestCase):
+    """Constat du 26/11 : une lecture pendant le chargement OFF rendait « database is locked »."""
+
+    def test_lecture_pendant_un_chargement(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d, "catalogue.db")
+            cx = stockage.ouvrir(base)
+            stockage.charger(cx, [Aliment("ciqual", "26037", "Saumon, cuit au four", energie_kcal=205)],
+                             source="ciqual", version="t")
+            self.assertEqual(cx.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+            # un chargement tient le verrou d'écriture (transaction exclusive en cours)
+            ecrivain = stockage.ouvrir(base)
+            ecrivain.execute("BEGIN EXCLUSIVE")
+            ecrivain.execute("DELETE FROM aliment")
+            try:
+                for lecteur in (stockage.ouvrir(base, delai_s=0.5), stockage.ouvrir_lecture(base, delai_s=0.5)):
+                    with self.subTest(lecteur=lecteur):
+                        self.assertEqual(len(stockage.chercher(lecteur, "saumon")), 1)  # état validé
+                        lecteur.close()
+            finally:
+                ecrivain.rollback()
+                ecrivain.close()
+                cx.close()
+
+    def test_connexion_de_lecture_refuse_d_ecrire(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d, "catalogue.db")
+            stockage.ouvrir(base).close()
+            lecteur = stockage.ouvrir_lecture(base)
+            with self.assertRaises(sqlite3.OperationalError):
+                lecteur.execute("DELETE FROM aliment")
+            lecteur.close()
 
 
 if __name__ == "__main__":
