@@ -81,6 +81,29 @@
     refusée (code 2), jamais remise à la version du code.
 
 ### Ajouté
+- 2026-11-26 — Lot web v3, direction artistique de Meddy (« editorial hand-drawn wellness app », « playful
+  minimalism ») : couleurs sémantiques en jetons CSS uniques (nuit, crème, violet ; menthe, doré, corail,
+  bleu clair pour le signal), contrastes WCAG recalculés et mesurés sur chaque texte affiché
+  (`tests/test_couleurs.py`, `tests/test_parcours_v3.py`) ; titres Kosko soulignés à la main, cercles autour
+  des chiffres clés, flèches et coches en SVG (`static/traits/`), texture de papier sur la crème ; une
+  illustration originale au trait par question du réglage (balance, mètre, chaussure, cible, chapeau).
+  Huit moments décidés par le serveur (`merlin_web/moments.py`) : la cible sort du chapeau, « Bien
+  commencé », protéines atteintes, cible du jour à ± 5 % (anneau menthe qui scintille), dépassement en
+  bandeau corail sans reproche, pesée et jalon de chaque kilo perdu (pluie d'étoiles dorée), séries de
+  3, 7 et 30 jours, bilan du lundi en une carte. Moins de 2 s, toucher pour passer, coupés par « réduire
+  les animations ». Logo inchangé.
+- 2026-11-26 — Test d'interface de Jarvis et demandes de Meddy (« l'interface doit m'inviter à cliquer ») :
+  réglage sans valeur inventée (champs vides avec un exemple, « Suivant » désactivé tant que la valeur
+  manque, poids pré-rempli seulement par une vraie pesée), texte d'aide sous les champs, bouton « Effacer »
+  (×, 46 px, garde le focus, n'enregistre rien) dans les douze champs, invitation et flèche dessinée vers
+  le « + » quand la journée est vide, chevron et « + ajouter » sur les repas, trois bulles à la première
+  ouverture (vues une fois, ne bloquent aucun toucher), lignes fantômes dès la frappe, phrase de la cible
+  (« par jour pour atteindre 77 kg vers le … ») et étape suivante, portions usuelles de la source et
+  dernière quantité notée (`/api/aliment`, `/api/code`), scan par la caméra arrière sur Safari iOS avec le
+  décodeur local (cadre de visée, éclair et vibration à la lecture, repli sur la saisie).
+- 2026-11-26 — `web/scripts/lancer.sh` : le serveur lit lui-même ses réglages de service
+  (`/opt/data/.config/merlin/web.env`, option `--env`), lus comme du texte ; en service, il tournait
+  « sans compte » faute d'identifiant Google dans son environnement.
 - 2026-11-26 — Portions usuelles (pot, tranche, c. à soupe…) quand la source les donne (demande de
   Meddy) :
   - `catalogue/merlin_catalogue/portions.py` et la sous-commande `python -m merlin_catalogue portions`.

@@ -12,7 +12,7 @@ En attendant l'appli native : une web app installable sur l'écran d'accueil (PW
 | Dossier | Rôle |
 |---|---|
 | `catalogue/` | pipeline du catalogue d'aliments (Ciqual, USDA, Open Food Facts), Python standard, sans dépendance |
-| `web/` | web app (PWA) : serveur Python standard, écrans de la maquette v3, tests unitaires et Playwright |
+| `web/` | web app (PWA) : serveur Python standard, direction artistique v3 (couleurs sémantiques, traits faits main, moments), tests unitaires et Playwright |
 | `design/` | maquette v3 et logo (le logo ne se retouche pas : la web app le sert tel quel) |
 
 ## Catalogue
@@ -52,7 +52,16 @@ seule ; s'il manque, la liste est vide.
 
 ## Web app (PWA)
 
-Lancer le serveur (Python 3.13, bibliothèque standard seulement) :
+En service : `web/scripts/lancer.sh` (même options), qui fait lire au serveur ses réglages
+`/opt/data/.config/merlin/web.env` (ou `MERLIN_ENV`) : lignes `MERLIN_…=valeur`, lues comme du texte, jamais
+exécutées ; une variable déjà posée garde sa valeur. Sans ce fichier, le serveur démarre « sans compte ».
+
+```bash
+web/scripts/lancer.sh --catalogue /opt/data/merlin_data/db/catalogue.db \
+  --donnees /opt/data/merlin_data/db/merlin.db --port 8740 --hote-public merlin-vps.tailcb3ca1.ts.net
+```
+
+À la main (Python 3.13, bibliothèque standard seulement) :
 
 ```bash
 cd web
@@ -68,16 +77,28 @@ python3 -m merlin_web \
 - Données de l'utilisateur dans `merlin.db`, séparée du catalogue ; un seul utilisateur
   (`user_id` 1) tant qu'il n'y a pas de compte. Fuseau du jour : `--fuseau` (défaut `Europe/Paris`).
 - Installer sur l'iPhone : ouvrir l'adresse Tailscale dans Safari, Partager, « Sur l'écran d'accueil ».
-- Le scan de code-barres par la caméra demande `BarcodeDetector` (absent de Safari iOS à ce jour) :
-  sinon, saisie du code.
+- Scan de code-barres par la caméra arrière : `BarcodeDetector` s'il existe, sinon (Safari iOS) le décodeur
+  local, chargé à l'ouverture du scan ; cadre de visée, éclair et vibration (là où elle existe) à la
+  lecture, repli sur la saisie du code si la caméra est refusée.
 - Décodeur pour les navigateurs sans `BarcodeDetector` : `web/static/lecteur-code.js`
   (`MerlinCode.pret`, `MerlinCode.lire(canvas ou vidéo)` → chiffres ou `null`, EAN-13, EAN-8, UPC-A,
   UPC-E). Il s'appuie sur `@zxing/library` 0.23.0, servie en local depuis `web/static/vendor/zxing/`
-  (provenance, empreintes et procédure de mise à jour dans `PROVENANCE.md`) ; pas encore branché dans
-  `app.js`. Le manifeste lu par OSV-Scanner et `failles` est dans `web/dependances-js/` (verrou npm). Pour
+  (provenance, empreintes et procédure de mise à jour dans `PROVENANCE.md`). Le manifeste lu par OSV-Scanner et `failles` est dans `web/dependances-js/` (verrou npm). Pour
   le régénérer : `npm install --package-lock-only --ignore-scripts`. Jamais de `npm install` complet dans
   ce dossier.
 - Retour : bouton « ‹ Retour », balayage depuis le bord gauche, ou retour du système (historique).
+- Direction artistique v3 (Meddy, 26/11) : jetons de couleur uniques dans `:root` de `app.css` (nuit, crème,
+  violet pour l'action ; menthe, doré, corail, bleu clair pour le signal), contrastes WCAG recalculés par
+  `tests/test_couleurs.py` et mesurés sur chaque texte affiché par `tests/test_parcours_v3.py` ; traits faits
+  main (`static/traits/`), texture de papier (`static/papier.png`, `web/outils/papier.py`), une illustration
+  originale par question du réglage. Huit moments décidés par le serveur (`merlin_web/moments.py`) : cible
+  révélée, bien commencé, protéines, cible du jour (± 5 %), dépassement sans reproche, pesée et jalon,
+  série de jours, bilan du lundi ; < 2 s, toucher pour passer, coupés par « réduire les animations ».
+- Pour guider (test d'interface du 26/11) : réglage sans valeur inventée (« Suivant » attend une valeur),
+  texte d'aide sous les champs, bouton « Effacer » (×) dans chaque champ, invitation et flèche vers le « + »
+  quand la journée est vide, « + ajouter » sur les repas vides, trois bulles à la première ouverture
+  (vues une fois, clé `merlin.bulles-vues` du stockage local), lignes fantômes pendant la recherche,
+  portions usuelles de la source (`portions.db`, à côté du catalogue) et dernière quantité notée.
 - Tout ce qui est saisi est écrit côté serveur (profil, brouillon du réglage, pesées, journal) et relu
   au lancement. Moi → Mes infos pour modifier son profil ; Moi → Exporter pour un CSV (Excel français)
   ou un classeur `.xlsx`, filtrés.
@@ -90,8 +111,7 @@ python3 -m merlin_web \
   ```bash
   /usr/bin/python3 -m venv /opt/data/venvs/merlin
   /opt/data/venvs/merlin/bin/pip install --require-hashes -r web/requirements.txt
-  set -a; . /opt/data/.config/merlin/web.env; set +a        # MERLIN_GOOGLE_CLIENT_ID, MERLIN_GOOGLE_PROPRIETAIRE
-  /opt/data/venvs/merlin/bin/python -m merlin_web …
+  web/scripts/lancer.sh …        # lit /opt/data/.config/merlin/web.env : MERLIN_GOOGLE_CLIENT_ID, MERLIN_GOOGLE_PROPRIETAIRE
   ```
 
   Dans la console Google Cloud, le client OAuth doit avoir l'origine `https://merlin-vps.tailcb3ca1.ts.net`

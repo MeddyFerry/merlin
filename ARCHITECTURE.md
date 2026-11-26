@@ -84,11 +84,15 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
  tailscale serve ──► http://127.0.0.1:8740  merlin_web (ThreadingHTTPServer)
                          │  calcul.py      cible du jour (module pur)
                          │  recherche.py   catalogue.db en lecture seule (WAL, query_only)
+                         │  portions.py    portions.db (portions usuelles OFF et USDA), lecture seule, facultatif
+                         │  moments.py     moments à fêter ou signaler, au passage d'un seuil (module pur)
                          │  donnees.py     merlin.db : profil, brouillon, pesées, journal, comptes,
                          │                 sessions (WAL, user_id)
                          │  comptes.py     vérification des jetons Google (PyJWT + cryptography)
                          │  export.py      CSV (Excel français) et .xlsx (zip + SpreadsheetML)
-                         └  static/        écrans, police, manifest, service worker
+                         └  static/        écrans, police, jetons de couleur, traits, papier, manifest,
+                                           service worker, lecteur-code.js + vendor/zxing (scan sans BarcodeDetector)
+ lancement en service : web/scripts/lancer.sh → --env /opt/data/.config/merlin/web.env (lu, jamais exécuté)
 ```
 
 - **Calcul** : MB Mifflin-St Jeor × coefficient d'activité (1,2 à 1,9, convention d'usage
@@ -100,9 +104,16 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   suffisent pas, les 400 plus pertinents de toutes sources. Classement OFF vendus en France, USDA
   Branded, autres OFF ; un produit n'apparaît qu'une fois, avec sa fiche la plus juste ; derrière : les
   fiches sans marque, et celles dont les macros manquent ou contredisent les calories (un vrai 0 kcal à
-  0 g de macros, comme l'eau, reste devant) ; mot de 2 lettres en mot entier. Mesure du 26/11 sur
-  4,8 M d'aliments : 0,1 à 0,4 s à chaud ; à froid (cache du système vidé) 1 à 2,3 s, toujours avec
-  des marques.
+  0 g de macros, comme l'eau, reste devant) ; mot de 2 lettres en mot entier. Pour un seul mot, les
+  génériques cuits d'un même aliment passent devant le cru et le fumé (test d'interface du 26/11). Mesure
+  du 26/11 au soir sur 4,8 M d'aliments, 14 requêtes : à froid strict 58 à 235 ms (contre 0,5 à 2,2 s
+  avant : longueurs bm25 lues une fois au démarrage, jointure par clé évitée), à chaud 8 à 56 ms ;
+  `tests/test_recherche_vitesse.py` sur le vrai catalogue (sauté sans lui). Pendant la frappe, l'écran
+  montre des lignes fantômes.
+- **Portions usuelles** : `portions.db`, construite à part depuis les fichiers bruts (`python -m
+  merlin_catalogue portions`, OFF `serving_size`, USDA `servingSize` et `foodPortions` ; Ciqual n'en
+  donne pas) ; `/api/aliment` et `/api/code` rendent les portions dans l'unité de l'aliment et la
+  dernière quantité notée par l'utilisateur.
 - **Journal** : une ligne copie nom, source, licence, version et valeurs pour 100 g au moment de l'ajout.
 - **Navigation** (lot web v2) : une entrée d'historique par écran ; le bouton « ‹ Retour », le balayage
   depuis le bord gauche et le retour du système passent tous par `history.back()` ; un écran qui ne
@@ -141,6 +152,21 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
 - **Logo** : servi tel quel depuis `design/Merlin_Logo.svg` (aucune copie) ; icônes PNG rendues du
   fichier par Chromium (`web/outils/icones.py`).
 - **Hors ligne** : le service worker garde la coquille ; les données ne sont jamais en cache.
+- **Direction artistique v3** (Meddy, 26/11) : 80 % nuit, crème et violet, 20 % de signal (menthe pour un
+  résultat, doré pour un événement, corail pour un dépassement, bleu clair pour l'information). Chaque
+  couleur est un jeton de `:root` (`app.css`), jamais écrite ailleurs ; le texte blanc ne se pose que sur
+  le violet ; un mot ou un pictogramme accompagne toujours la couleur (WCAG 1.4.1). Les tests recalculent
+  le tableau de contrastes et mesurent chaque texte affiché contre son fond réel.
+- **Moments** : le serveur décide (`moments.py`, au passage d'un seuil, une fois ; un réessai d'ajout n'en
+  rend aucun), l'appli montre : carte qui se pose < 2 s, toucher pour passer, même phrase dans une zone
+  lue par VoiceOver ; « réduire les animations » coupe cartes et particules, l'information reste (anneau,
+  badge, bandeau). Bilan du lundi : `/api/bilan?lundi=`, vu une fois par lundi.
+- **Guidage** (test d'interface du 26/11) : aucune valeur inventée au réglage, aide sous les champs,
+  bouton « Effacer » qui garde le focus et n'enregistre rien, invitation quand la journée est vide, trois
+  bulles à la première ouverture (elles ne bloquent aucun toucher), une seule action principale par écran.
+- **Scan** : caméra arrière (`facingMode: ideal environment`) ; `BarcodeDetector` s'il existe, sinon
+  `lecteur-code.js` + `@zxing/library` 0.23.0 servie en local (CSP `'self'`, empreinte SRI), chargés à
+  l'ouverture du scan ; repli sur la saisie si la caméra est refusée.
 
 ## Sécurité
 
