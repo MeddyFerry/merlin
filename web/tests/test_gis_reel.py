@@ -138,6 +138,69 @@ class ScriptGoogleInjoignable(VraieBibliotheque):
         self.assertIn("gsi/client", str(saut.exception))
         ctx.close()
 
+    def issue(self, page, script, erreurs):
+        """Ce que rend `bouton_reel` : « sauté : … », « échec : … » ou « vert »."""
+        try:
+            self.bouton_reel(page, script, erreurs)
+        except unittest.SkipTest as e:
+            return f"sauté : {e}"
+        except AssertionError as e:
+            return f"échec : {e}"
+        return "vert"
+
+    def test_m2_csp_de_merlin_qui_bloque_le_script_est_un_echec(self):
+        """Relecture t_a59a7747, M2 : la CSP de Merlin qui refuse gsi/client est une régression de Merlin, pas
+        une panne de réseau ; l'essai, dont c'est l'objet, échoue au lieu de se sauter. La page est servie avec
+        sa propre CSP privée de gsi/client (route qui réécrit l'en-tête). Aucun appel extérieur : si le script
+        partait malgré tout, la route qui le coupe ferait sauter l'essai, et ce test tomberait."""
+        ctx, page, erreurs = self.ouvrir_espionne()
+        page.route(GSI, lambda route: route.abort("internetdisconnected"))
+        csp = []
+
+        def sans_google(route):
+            r = route.fetch()
+            avant = r.headers["content-security-policy"]
+            csp.append((avant, avant.replace(f" {GSI}", "")))
+            route.fulfill(response=r, headers={**r.headers, "content-security-policy": csp[-1][1]})
+        page.route(re.compile(re.escape(self.base) + r"/(\?[^/]*)?$"), sans_google)
+        script = self.suivre_script(page)
+        page.goto(self.base + "/")
+        self.ecran(page, "connexion")
+        issue = self.issue(page, script, erreurs)
+        ctx.close()
+        self.assertTrue(csp, "page non servie par la route")
+        for avant, apres in csp:  # la page autorisait bien le script, et ne l'autorise plus
+            self.assertIn(GSI, avant)
+            self.assertNotIn(GSI, apres)
+        self.assertTrue(issue.startswith("échec"), issue)
+        self.assertIn("CSP", issue)
+
+    def test_reponse_de_google_autre_que_200_saute_l_essai(self):
+        """Garde de M2 : Google qui répond autre chose que 200 n'est pas une faute de Merlin (saut, R5)."""
+        ctx, page, erreurs = self.ouvrir_espionne()
+        page.route(GSI, lambda route: route.fulfill(status=500, body="non"))
+        script = self.suivre_script(page)
+        page.goto(self.base + "/")
+        self.ecran(page, "connexion")
+        issue = self.issue(page, script, erreurs)
+        ctx.close()
+        self.assertTrue(issue.startswith("sauté"), issue)
+        self.assertIn("500", issue)
+
+    def test_script_jamais_demande_est_un_echec(self):
+        """Garde de M2 : un script que l'appli ne demande pas reste un échec (R5). Le suivi est posé après le
+        chargement : pour lui, le script (ici le faux bouton) n'a jamais été demandé."""
+        ctx, page, erreurs = self.ouvrir_espionne()
+        self.faux_bouton(page)
+        page.goto(self.base + "/")
+        self.ecran(page, "connexion")
+        page.wait_for_timeout(500)
+        script = self.suivre_script(page)
+        issue = self.issue(page, script, erreurs)
+        ctx.close()
+        self.assertTrue(issue.startswith("échec"), issue)
+        self.assertIn("demandé", issue)
+
 
 if __name__ == "__main__":
     unittest.main()

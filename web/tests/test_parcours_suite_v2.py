@@ -8,6 +8,8 @@ Ici le bouton de Google est simulé (aucun appel extérieur) ; les mêmes chemin
 sont dans test_gis_reel.py (MERLIN_GIS_REEL=1).
 R2 : même poids ressaisi un autre jour depuis le pavé décimal de l'iPhone, qui n'a pas de touche Entrée :
 la pesée est notée à la sortie du champ dès qu'une frappe a eu lieu.
+M1 (relecture t_a59a7747) : avec un clavier qui a la touche Entrée, Entrée dans le champ du poids note la
+pesée même sans frappe ; Tab ou un toucher ailleurs sans frappe, non.
 
 Lancer avec /opt/data/venvs/scrapling/bin/python (Playwright) et PLAYWRIGHT_BROWSERS_PATH=/opt/data/ms-playwright.
 """
@@ -316,6 +318,56 @@ class PeseeSansToucheEntree(Navigateur):
         page.wait_for_timeout(800)
         self.assertEqual(len(envois), 2, envois)
         self.assertEqual(self.pesees(), [(self.hier.isoformat(), 87.0), (aujourdhui().isoformat(), 86.5)])
+        self.assertEqual(erreurs, [])
+        ctx.close()
+
+    def test_m1_entree_sans_frappe_note_la_pesee(self):
+        """Relecture t_a59a7747, M1 : clavier avec touche Entrée, Entrée dans le champ du poids vaut validation,
+        même sans frappe (pas d'événement input : ni fill ni type ici). Une seconde fois le même jour : un
+        envoi de plus, mais pas de doublon en base."""
+        ctx, page, erreurs, envois, champ = self.ouvrir_infos()
+        champ.tap()
+        champ.press("Enter")
+        expect(page.locator("#pesees li")).to_have_count(2)
+        page.wait_for_timeout(500)
+        self.assertEqual(len(envois), 1, envois)
+        self.assertEqual(self.pesees(), [(self.hier.isoformat(), 87.0), (aujourdhui().isoformat(), 87.0)])
+        champ.tap()
+        champ.press("Enter")
+        page.wait_for_timeout(800)
+        self.assertEqual(len(envois), 2, envois)
+        self.assertEqual(self.pesees(), [(self.hier.isoformat(), 87.0), (aujourdhui().isoformat(), 87.0)])
+        expect(page.locator("#pesees li")).to_have_count(2)
+        self.assertEqual(erreurs, [])
+        ctx.close()
+
+    def test_m1_sortie_par_tab_sans_frappe_n_enregistre_rien(self):
+        """Garde de M1 : seule Entrée valide sans frappe ; Tab fait seulement quitter le champ."""
+        ctx, page, erreurs, envois, champ = self.ouvrir_infos()
+        champ.tap()
+        page.keyboard.press("Tab")
+        page.wait_for_timeout(800)
+        self.assertNotEqual(page.evaluate("document.activeElement && document.activeElement.id"), "infos-poids")
+        self.assertEqual(envois, [])
+        self.assertEqual(self.pesees(), [(self.hier.isoformat(), 87.0)])
+        self.assertEqual(erreurs, [])
+        ctx.close()
+
+    def test_m1_entree_sans_frappe_sur_les_autres_champs_n_envoie_rien(self):
+        """Garde de M1 : taille, âge et poids visé à valeur égale n'écrivent rien, même avec Entrée."""
+        ctx, page, erreurs, _, _ = self.ouvrir_infos()
+        ecritures = []
+        page.on("request", lambda r: ecritures.append(f"{r.method} {r.url}")
+                if r.method != "GET" and "/api/" in r.url else None)
+        for sel in ("#infos-taille", "#infos-age", "#infos-vise"):
+            c = page.locator(sel)
+            expect(c).to_be_editable()
+            c.tap()
+            c.press("Enter")
+            self.assertNotEqual(page.evaluate("document.activeElement && document.activeElement.id"), sel[1:])
+        page.wait_for_timeout(800)
+        self.assertEqual(ecritures, [])
+        self.assertEqual(self.pesees(), [(self.hier.isoformat(), 87.0)])
         self.assertEqual(erreurs, [])
         ctx.close()
 
