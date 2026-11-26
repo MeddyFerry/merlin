@@ -50,7 +50,8 @@ class VraieBibliotheque(AvecGoogle):
 
     @staticmethod
     def suivre_script(page):
-        """Statut de chaque chargement du vrai script, ou la raison de son échec (réseau absent, accès bloqué)."""
+        """Statut de chaque chargement du vrai script, ou la raison de son échec (réseau absent, refus par la
+        CSP : raison « csp » dans Chromium)."""
         script = []
         page.on("response", lambda r: script.append(r.status) if r.url == GSI else None)
         page.on("requestfailed", lambda r: script.append(f"échec : {r.failure}") if r.url == GSI else None)
@@ -63,9 +64,16 @@ class VraieBibliotheque(AvecGoogle):
                 break
             page.wait_for_timeout(50)
         page.wait_for_timeout(1500)
-        # script demandé mais pas chargé (réseau absent, accès bloqué) : l'essai se saute avec sa raison (R5) ;
-        # script jamais demandé par l'appli : c'est un échec, pas un saut
+        # script refusé par la CSP de Merlin : c'est l'objet de l'essai, donc un échec, jamais un saut (relecture
+        # t_a59a7747, M2) ; Chromium le dit de deux façons : raison « csp » du chargement manqué, et violation
+        # script-src qui nomme le script
         echecs = [s for s in script if s != 200]
+        refus = [s for s in echecs if "csp" in str(s).lower()]
+        refus += [v for v in (page.evaluate("window.__csp") or [])
+                  if v.split(" | ")[0].startswith("script-src") and v.split(" | ")[1:2] == [GSI]]
+        self.assertEqual(refus, [], f"le script {GSI} est refusé par la CSP de Merlin")
+        # script demandé mais pas chargé (réseau absent, réponse de Google autre que 200) : l'essai se saute
+        # avec sa raison (R5) ; script jamais demandé par l'appli : c'est un échec, pas un saut
         if echecs:
             self.skipTest(f"le script {GSI} ne s'est pas chargé ({echecs[0]}) : réseau absent ?")
         self.assertEqual(script, [200], "le script de Google n'a pas été demandé une fois et une seule")
@@ -124,8 +132,10 @@ class BibliothequeReelle(VraieBibliotheque):
 
 @unittest.skipIf(sync_playwright is None, SANS_NAVIGATEUR)
 class ScriptGoogleInjoignable(VraieBibliotheque):
-    """R5 : quand le script de Google ne se charge pas (pas de réseau), l'essai se saute avec sa raison au lieu
-    d'échouer. Le script est bloqué ici par une route : aucun appel extérieur, d'où un test toujours lancé."""
+    """R5 : quand le script de Google ne se charge pas (pas de réseau, réponse autre que 200), l'essai se saute
+    avec sa raison au lieu d'échouer. M2 (relecture t_a59a7747) : quand c'est la CSP de Merlin qui le refuse,
+    l'essai échoue. Le script est coupé ou remplacé ici par une route : aucun appel extérieur, d'où des tests
+    toujours lancés."""
 
     def test_l_essai_se_saute_sans_le_script(self):
         ctx, page, erreurs = self.ouvrir_espionne()

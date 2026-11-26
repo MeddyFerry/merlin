@@ -341,6 +341,18 @@ class PeseeSansToucheEntree(Navigateur):
         self.assertEqual(erreurs, [])
         ctx.close()
 
+    def test_m1_poids_change_puis_entree_un_seul_envoi(self):
+        """Garde de M1 : poids changé puis Entrée, « change » et la sortie du champ ne font qu'un envoi."""
+        ctx, page, erreurs, envois, champ = self.ouvrir_infos()
+        self.taper(page, champ, "86")
+        champ.press("Enter")
+        expect(page.locator("#pesees li")).to_have_count(2)
+        page.wait_for_timeout(800)
+        self.assertEqual(len(envois), 1, envois)
+        self.assertEqual(self.pesees(), [(self.hier.isoformat(), 87.0), (aujourdhui().isoformat(), 86.0)])
+        self.assertEqual(erreurs, [])
+        ctx.close()
+
     def test_m1_sortie_par_tab_sans_frappe_n_enregistre_rien(self):
         """Garde de M1 : seule Entrée valide sans frappe ; Tab fait seulement quitter le champ."""
         ctx, page, erreurs, envois, champ = self.ouvrir_infos()

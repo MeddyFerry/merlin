@@ -1462,7 +1462,8 @@
     // Même poids ressaisi un autre jour : la valeur ne change pas, donc pas d'événement « change » ; la pesée est
     // notée quand même à la sortie du champ, dès qu'une frappe a eu lieu depuis le focus (relecture v2, m6 et R2 :
     // le pavé décimal de l'iPhone n'a pas de touche Entrée, on quitte le champ par « OK » ou un toucher ailleurs).
-    // Un focus sans frappe n'enregistre rien ; valeur changée : « change » s'en charge (un seul envoi).
+    // Un focus sans frappe n'enregistre rien, sauf validé par Entrée ; valeur changée : « change » s'en charge
+    // (un seul envoi).
     $(sel).addEventListener("blur", (e) => {
       if (effacement === e.target) return;
       const ressaisi = e.target.dataset.frappe && e.target.value === e.target.dataset.avant;
@@ -1472,7 +1473,11 @@
     $(sel).addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
       e.preventDefault();
-      e.target.blur(); // clavier avec Entrée : même chemin que la sortie du champ
+      // clavier avec Entrée : Entrée vaut validation, même sans frappe (relecture t_a59a7747, M1) ; la marque de
+      // frappe posée ici, la sortie du champ note la pesée au même poids (le poids seul ; les autres champs à
+      // valeur égale n'écrivent rien) ; valeur changée : « change » s'en charge, un seul envoi
+      e.target.dataset.frappe = "1";
+      e.target.blur();
     });
   }
   for (const sel of ["#infos-activite", "#infos-objectif"]) $(sel).addEventListener("change", sauve(sel));
