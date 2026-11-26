@@ -101,7 +101,8 @@
   (« par jour pour atteindre 77 kg vers le … ») et étape suivante, portions usuelles de la source et
   dernière quantité notée (`/api/aliment`, `/api/code`), scan par la caméra arrière sur Safari iOS avec le
   décodeur local (cadre de visée, éclair et vibration à la lecture, repli sur la saisie).
-- 2026-11-26 — `web/scripts/lancer.sh` : le serveur lit lui-même ses réglages de service
+- 2026-11-26 — `web/scripts/lancer.sh` (Python `/opt/data/venvs/merlin` ou `MERLIN_PYTHON`, réglages
+  `MERLIN_ENV` ; tests `web/tests/test_lancer.py`) : le serveur lit lui-même ses réglages de service
   (`/opt/data/.config/merlin/web.env`, option `--env`), lus comme du texte ; en service, il tournait
   « sans compte » faute d'identifiant Google dans son environnement.
 - 2026-11-26 — Portions usuelles (pot, tranche, c. à soupe…) quand la source les donne (demande de

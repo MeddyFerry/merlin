@@ -55,6 +55,10 @@ seule ; s'il manque, la liste est vide.
 En service : `web/scripts/lancer.sh` (même options), qui fait lire au serveur ses réglages
 `/opt/data/.config/merlin/web.env` (ou `MERLIN_ENV`) : lignes `MERLIN_…=valeur`, lues comme du texte, jamais
 exécutées ; une variable déjà posée garde sa valeur. Sans ce fichier, le serveur démarre « sans compte ».
+Avec `MERLIN_GOOGLE_CLIENT_ID` mais sans `MERLIN_GOOGLE_PROPRIETAIRE`, il refuse de démarrer (code 2) : au
+26/11, `web.env` n'a que l'identifiant client, il faut y ajouter l'adresse Gmail du propriétaire avant de
+lancer le service par ce script. Python : `/opt/data/venvs/merlin/bin/python` par défaut, ou `MERLIN_PYTHON`.
+Vérifié par `web/tests/test_lancer.py` (fichier lu au démarrage, rien d'exécuté, sans fichier « sans compte »).
 
 ```bash
 web/scripts/lancer.sh --catalogue /opt/data/merlin_data/db/catalogue.db \
