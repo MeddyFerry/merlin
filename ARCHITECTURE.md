@@ -74,7 +74,8 @@ cible (version 1, 26/11/2026). Toute évolution passe par une note de décision.
 ## Web app (lot web, 26/11/2026)
 
 Livrable iPhone immédiat, avant l'appli native. Écart assumé à la cible ci-dessus, à
-résorber au lot 3 : Python standard (pas de FastAPI), SQLite (pas de PostgreSQL), pas de compte.
+résorber au lot 3 : Python standard (pas de FastAPI), SQLite (pas de PostgreSQL), compte Google
+facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier les jetons).
 
 ```
  iPhone (Safari, écran d'accueil)
@@ -83,20 +84,39 @@ résorber au lot 3 : Python standard (pas de FastAPI), SQLite (pas de PostgreSQL
  tailscale serve ──► http://127.0.0.1:8740  merlin_web (ThreadingHTTPServer)
                          │  calcul.py      cible du jour (module pur)
                          │  recherche.py   catalogue.db en lecture seule (WAL, query_only)
-                         │  donnees.py     merlin.db : profil, journal (WAL, user_id)
+                         │  donnees.py     merlin.db : profil, brouillon, pesées, journal, comptes,
+                         │                 sessions (WAL, user_id)
+                         │  comptes.py     vérification des jetons Google (PyJWT + cryptography)
+                         │  export.py      CSV (Excel français) et .xlsx (zip + SpreadsheetML)
                          └  static/        écrans, police, manifest, service worker
 ```
 
 - **Calcul** : MB Mifflin-St Jeor × coefficient d'activité (1,2 à 1,9, convention d'usage
   courant) ; déficit borné à 1 % du poids par semaine (7 700 kcal/kg) ; arrondi à l'affichage seulement.
 - **Recherche** : génériques (Ciqual, USDA Foundation, SR Legacy) en mémoire ; produits de marque par
-  FTS5 (400 candidats les plus pertinents, budget 3 s), reclassés : OFF vendus en France, USDA
-  Branded, autres OFF. La requête du lot 1 (jointure et tri sur toutes les correspondances) prenait
-  4 à 7 s sur 4,8 M d'aliments ; celle-ci 0,2 à 0,4 s.
+  FTS5 en deux requêtes (budget 3 s) : d'abord les OFF vendus en France avec marque et calories (120),
+  puis, s'ils ne suffisent pas, les 400 plus pertinents de toutes sources ; classement OFF vendus en
+  France, USDA Branded, autres OFF ; un produit (nom + marque) n'apparaît qu'une fois ; fiches sans
+  marque ou à 0 kcal derrière ; mot de 2 lettres en mot entier. Mesure du 26/11 sur 4,8 M d'aliments :
+  0,03 à 1,5 s (la requête du lot 1 prenait 4 à 7 s).
 - **Journal** : une ligne copie nom, source, licence, version et valeurs pour 100 g au moment de l'ajout.
+- **Navigation** (lot web v2) : une entrée d'historique par écran ; le bouton « ‹ Retour », le balayage
+  depuis le bord gauche et le retour du système passent tous par `history.back()` ; un écran qui ne
+  peut pas être rouvert après un rechargement (quantité sans aliment…) retombe sur son parent.
+- **Sauvegarde** : rien ne vit seulement dans la page. Le brouillon du réglage, le profil, les pesées
+  et le journal sont écrits à chaque changement ; un ajout porte une clé tirée par le téléphone
+  (`journal.id_client`, unique par utilisateur) : un réessai après une réponse perdue rend la même ligne.
 - **Accès** : écoute sur la boucle locale ; hôtes autorisés (contre le rebinding DNS), Origin vérifié
-  et JSON obligatoire en écriture ; CSP sans script ni style en ligne. Pas de compte : la protection
-  est le réseau privé Tailscale.
+  et JSON obligatoire en écriture ; CSP sans script ni style en ligne. Deux modes : sans compte
+  (utilisateur 1, protégé par le réseau privé Tailscale) ou compte Google si `MERLIN_GOOGLE_CLIENT_ID`
+  est posé : Google poste l'ID token sur `/connexion/google` (mode redirect, qui marche dans une PWA
+  plein écran) ; le serveur vérifie la signature RS256 (clés `oauth2/v3/certs` en cache), `aud`, `iss`,
+  `exp`, `email_verified`, le nonce qu'il a émis et le double cookie CSRF de Google ; seul `sub`
+  identifie le compte ; session par cookie `__Host-merlin` (empreinte SHA-256 en base, 90 jours) ;
+  toute l'API exige la session ; la CSP ne s'ouvre aux domaines de Google que dans ce mode.
+- **Export** : CSV pour Excel français (BOM, `;`, virgule décimale, CRLF ; un texte tiers commençant par
+  `= + - @` est neutralisé, OWASP « CSV Injection ») et `.xlsx` écrit à la main (ECMA-376 : feuilles
+  Journal et Pesées, volet figé, filtre auto, dates et heures en vraies valeurs, jamais de formule).
 - **Logo** : servi tel quel depuis `design/Merlin_Logo.svg` (aucune copie) ; icônes PNG rendues du
   fichier par Chromium (`web/outils/icones.py`).
 - **Hors ligne** : le service worker garde la coquille ; les données ne sont jamais en cache.
@@ -117,7 +137,7 @@ résorber au lot 3 : Python standard (pas de FastAPI), SQLite (pas de PostgreSQL
 | 2 | Moteur de calcul : Mifflin-St Jeor × coefficient d'activité, consigne de Meddy du 26/11 ; dépense adaptative abandonnée sauf demande | première version dans le lot web (`web/merlin_web/calcul.py`) |
 | 3 | API + PostgreSQL + authentification | à faire |
 | 4 | Serveur MCP + OAuth 2.1 | à faire |
-| web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11, en relecture |
+| web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11 ; v2 (retour, sauvegarde, compte Google, export, effets, relecture corrigée) en relecture |
 | 5 | Appli iPhone (maquette v3) | à faire, sur le Mac (Xcode) |
 | 6 | HealthKit, Apple Watch | à faire, sur le Mac |
 | 7 | Photo et voix | à faire |

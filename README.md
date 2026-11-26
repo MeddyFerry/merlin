@@ -49,15 +49,36 @@ python3 -m merlin_web \
 - Installer sur l'iPhone : ouvrir l'adresse Tailscale dans Safari, Partager, « Sur l'écran d'accueil ».
 - Le scan de code-barres par la caméra demande `BarcodeDetector` (absent de Safari iOS à ce jour) :
   sinon, saisie du code.
+- Retour : bouton « ‹ Retour », balayage depuis le bord gauche, ou retour du système (historique).
+- Tout ce qui est saisi est écrit côté serveur (profil, brouillon du réglage, pesées, journal) et relu
+  au lancement. Moi → Mes infos pour modifier son profil ; Moi → Exporter pour un CSV (Excel français)
+  ou un classeur `.xlsx`, filtrés.
+- Compte Google (facultatif) : poser l'identifiant client OAuth (public, aucun secret client) et,
+  conseillé, la liste des adresses permises, puis lancer avec le venv qui porte PyJWT et cryptography :
+
+  ```bash
+  /usr/bin/python3 -m venv /opt/data/venvs/merlin
+  /opt/data/venvs/merlin/bin/pip install --require-hashes -r web/requirements.txt
+  set -a; . /opt/data/.config/merlin/web.env; set +a        # MERLIN_GOOGLE_CLIENT_ID
+  MERLIN_GOOGLE_EMAILS=adresse@gmail.com /opt/data/venvs/merlin/bin/python -m merlin_web …
+  ```
+
+  Dans la console Google Cloud, le client OAuth doit avoir l'origine `https://merlin-vps.tailcb3ca1.ts.net`
+  **et** l'URI de redirection `https://merlin-vps.tailcb3ca1.ts.net/connexion/google` (mode redirect de
+  Google Identity Services). Sans identifiant, l'appli reste sans compte (utilisateur 1, réseau privé).
 
 Tests :
 
 ```bash
 cd web
 python3 -m unittest discover -s tests -t .           # unitaires (le test navigateur est sauté sans Playwright)
+/opt/data/venvs/merlin/bin/python -m unittest discover -s tests -t .     # + vérification des jetons Google
 PLAYWRIGHT_BROWSERS_PATH=/opt/data/ms-playwright \
   /opt/data/venvs/scrapling/bin/python -m unittest discover -s tests -t .   # tout, navigateur compris
 ```
+
+Les tests Google n'appellent jamais Google : un faux émetteur local (`web/tests/emetteur.py`) signe de
+vrais jetons RS256 et publie sa clé (JWK).
 
 Icônes de l'appli, rendues du logo sans retouche :
 `PLAYWRIGHT_BROWSERS_PATH=/opt/data/ms-playwright /opt/data/venvs/scrapling/bin/python web/outils/icones.py`.
