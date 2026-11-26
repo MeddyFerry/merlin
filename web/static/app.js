@@ -674,7 +674,7 @@
   ];
   let bulle = null;
   const bullesVues = () => { try { return Number(localStorage.getItem(CLE_BULLES)) || 0; } catch { return BULLES.length; } };
-  function retireBulle() { if (bulle) { bulle.remove(); bulle = null; } }
+  function retireBulle() { if (bulle) { bulle.remove(); bulle = null; } document.body.classList.remove("bulle-plus"); }
   function montreBulle() {
     const i = bullesVues();
     if (bulle || etat.ecran !== "jour" || i >= BULLES.length || $("#infobulle").open) return;
@@ -684,6 +684,7 @@
     bulle = el("div", { class: `bulle ${cote}`, "data-bulle": nom, role: "note" },
       el("p", { texte }), el("small", { texte: `${i + 1} sur ${BULLES.length} · touche pour continuer` }));
     document.body.append(bulle);
+    document.body.classList.toggle("bulle-plus", nom === "plus"); // elle dit la même chose que l'invitation
     const r = cible.getBoundingClientRect(), b = bulle.getBoundingClientRect();
     const x = Math.min(innerWidth - b.width - 12, Math.max(12, r.left + r.width / 2 - b.width / 2));
     const y = cote === "dessus" ? r.top - b.height - 16 : r.bottom + 16;

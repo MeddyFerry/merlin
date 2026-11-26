@@ -194,6 +194,7 @@ class Effacer(QA):
 class Invitations(QA):
     def test_1_jour_vide_invite_et_lignes_touchables(self):
         ctx, page, erreurs = self.ouvrir()
+        page.add_init_script("localStorage.setItem('merlin.bulles-vues', '3')")  # bulles déjà vues (test_2)
         page.goto(self.base + "/")
         s = self.ecran(page, "jour")
         inv = page.locator("#invitation")
@@ -227,6 +228,8 @@ class Invitations(QA):
         for nom in ("plus", "repas", "anneau"):
             b = page.locator(f'.bulle[data-bulle="{nom}"]')
             expect(b).to_be_visible()
+            if nom == "plus":  # elle dit la même chose que l'invitation : une seule des deux à la fois
+                expect(page.locator("#invitation")).to_be_hidden()
             self.assertEqual(page.locator(".bulle").count(), 1)  # une à la fois
             page.wait_for_timeout(350)
             self.contrastes(page, f"bulle {nom}")
