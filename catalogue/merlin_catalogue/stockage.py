@@ -58,12 +58,12 @@ def ouvrir(chemin: Path | str, *, delai_s: float = DELAI_S) -> sqlite3.Connectio
 
 def ouvrir_lecture(chemin: Path | str, *, delai_s: float = DELAI_S,
                    check_same_thread: bool = True) -> sqlite3.Connection:
-    """Connexion de lecture seule (serveurs) : passe la base en WAL si besoin, puis
-    refuse toute écriture (``query_only``)."""
+    """Connexion de lecture seule (serveurs) : n'écrit rien, pas même le passage en WAL
+    (c'est le rôle de ``ouvrir``, côté chargement) ; refuse toute écriture (``query_only``).
+    Relecture du lot web, M7 : sur une base encore en journal classique avec un écrivain
+    actif, changer de mode échouait aussitôt (« database is locked »)."""
     cx = sqlite3.connect(str(chemin), timeout=delai_s, check_same_thread=check_same_thread)
     cx.row_factory = sqlite3.Row
-    if cx.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
-        cx.execute("PRAGMA journal_mode=WAL")
     cx.execute("PRAGMA query_only=ON")
     return cx
 
@@ -104,6 +104,10 @@ def charger(cx: sqlite3.Connection, aliments: Iterable[Aliment], *, source: str,
     cx.execute("INSERT INTO chargement(source, lot, version, lus, ecrits, rejetes) VALUES (?,?,?,?,?,?)",
                (source, lot, version, lus, ecrits, rejetes))
     cx.commit()
+    # Le -wal garderait la taille du lot tant qu'un lecteur reste ouvert (serveur web) : on reporte
+    # tout dans la base et on le tronque (relecture M7). Un lecteur au milieu d'une lecture rend
+    # le report partiel (busy=1) : sans effet sur les données, le -wal sera repris au suivant.
+    cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
     return {"source": source, "lot": lot, "lus": lus, "ecrits": ecrits, "rejetes": rejetes, "motifs_rejet": rejets}
 
 

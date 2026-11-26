@@ -33,6 +33,7 @@ RYTHME_PERTE_DEFAUT_PCT = 0.75  # « sans forcer » (maquette) ; à confirmer pa
 RYTHME_PRISE_PCT = 0.25        # prise de muscle, surplus modéré ; à confirmer par Meddy
 PLANCHER_KCAL = {"homme": 1500.0, "femme": 1200.0}  # jamais en dessous ; à confirmer par Meddy
 PROTEINES_G_PAR_KG = 1.8       # à confirmer par Meddy
+SEMAINES_MAX = 520               # au-delà de 10 ans, pas de date visée (relecture M3)
 IMC_MIN = 18.5                 # poids visé refusé en dessous (maigreur, seuil OMS)
 
 BORNES = {"poids_kg": (30.0, 300.0), "taille_cm": (120.0, 230.0), "age": (18.0, 100.0)}
@@ -110,6 +111,44 @@ def valider_reglage(d: dict) -> Reglage:
     return Reglage(poids, taille, age, sexe, activite, objectif, vise, rythme)
 
 
+ETAPES_REGLAGE = ("poids", "taille", "activite", "objectif", "cible")
+_BROUILLON_NOMBRES = {"poids_kg": BORNES["poids_kg"], "taille_cm": BORNES["taille_cm"], "age": BORNES["age"],
+                      "poids_vise_kg": BORNES["poids_kg"]}
+_BROUILLON_CHOIX = {"sexe": SEXES, "activite": tuple(COEFFICIENTS), "objectif": OBJECTIFS}
+
+
+def valider_brouillon(d: dict) -> tuple[dict, Optional[str]]:
+    """Réglage en cours (réponses partielles) : chaque valeur présente est contrôlée, les clés
+    inconnues sont ignorées. Rend (réglage partiel, étape atteinte)."""
+    if not isinstance(d, dict) or not isinstance(d.get("reglage"), dict):
+        raise ReglageInvalide("brouillon : objet « reglage » attendu")
+    etape = d.get("etape")
+    if etape is not None and etape not in ETAPES_REGLAGE:
+        raise ReglageInvalide("etape : " + ", ".join(ETAPES_REGLAGE))
+    src, out = d["reglage"], {}
+    for cle in _BROUILLON_NOMBRES:
+        if src.get(cle) is not None:
+            out[cle] = _nombre(src, cle) if cle in BORNES else _nombre_borne(src, cle, *_BROUILLON_NOMBRES[cle])
+    for cle, permis in _BROUILLON_CHOIX.items():
+        v = src.get(cle)
+        if v is not None:
+            if v not in permis:
+                raise ReglageInvalide(f"{cle} : " + ", ".join(permis))
+            out[cle] = v
+    return out, etape
+
+
+def _nombre_borne(d: dict, cle: str, lo: float, hi: float) -> float:
+    v = _nombre(d, cle)
+    if not lo <= v <= hi:
+        raise ReglageInvalide(f"{cle} : entre {lo:g} et {hi:g}")
+    return v
+
+
+def valider_poids(v) -> float:
+    return _nombre_borne({"poids_kg": v}, "poids_kg", *BORNES["poids_kg"])
+
+
 def metabolisme_base(poids_kg: float, taille_cm: float, age: float, sexe: str) -> float:
     """Mifflin-St Jeor : énergie dépensée au repos, en kcal par jour."""
     return 10 * poids_kg + 6.25 * taille_cm - 5 * age + (5 if sexe == "homme" else -161)
@@ -126,6 +165,8 @@ def calculer(r: Reglage, aujourd_hui: date) -> dict:
     dej = mb * coef
     plancher = PLANCHER_KCAL[r.sexe]
     plancher_applique = False
+    # dépense déjà sous le plancher : aucun déficit, la cible reste la dépense (relecture M5)
+    sous_plancher = r.objectif == "perdre" and dej <= plancher
     rythme = 0.0
     ajustement = 0.0
     if r.objectif == "perdre":
@@ -144,7 +185,8 @@ def calculer(r: Reglage, aujourd_hui: date) -> dict:
     date_visee = semaines = None
     if ecart and variation and (ecart > 0) == (variation > 0):
         semaines = ecart / variation
-        date_visee = (aujourd_hui + timedelta(days=math.ceil(semaines * 7))).isoformat()
+        if semaines <= SEMAINES_MAX:  # rythme minuscule : date hors calendrier, pas de date (relecture M3)
+            date_visee = (aujourd_hui + timedelta(days=math.ceil(semaines * 7))).isoformat()
     poids_ref = min(r.poids_kg, r.poids_vise_kg) if r.objectif == "perdre" else r.poids_kg
     return {
         "mb": mb,
@@ -157,7 +199,8 @@ def calculer(r: Reglage, aujourd_hui: date) -> dict:
         "ajustement": ajustement,
         "variation_kg_semaine": variation,
         "plancher_kcal": plancher,
-        "plancher_applique": plancher_applique,
+        "plancher_applique": plancher_applique and not sous_plancher,
+        "sous_plancher": sous_plancher,
         "cible_kcal": cible,
         "proteines_g": PROTEINES_G_PAR_KG * poids_ref,
         "poids_kg": r.poids_kg,

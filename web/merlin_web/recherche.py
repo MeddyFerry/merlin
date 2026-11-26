@@ -9,9 +9,19 @@ Mesure du 26/11 sur la base réelle (4,8 M d'aliments) : la requête du lot 1
 « poulet » ou « lait ». D'où deux voies :
 - les génériques (Ciqual + USDA Foundation et SR Legacy, ~11 700 fiches) sont
   gardés en mémoire et classés en Python ;
-- les produits de marque passent par l'index plein texte, limité aux N fiches les
-  plus pertinentes, puis reclassés par rang de source ; un budget de temps coupe
-  une requête trop longue (résultat partiel signalé).
+- les produits de marque passent par l'index plein texte, en deux requêtes : d'abord
+  les produits Open Food Facts vendus en France, avec une marque et des calories
+  (bm25 met en tête des fiches nues « Poulet » sans marque ; jamais écartés par des fiches
+  étrangères mieux notées par bm25, relecture I2), puis les N plus pertinentes de
+  toutes sources si la première ne suffit pas ; un budget de temps coupe une requête
+  trop longue (résultat partiel signalé).
+- les fiches d'un même produit (même nom, même marque) n'en font qu'une ; celles sans
+  marque ou à 0 kcal passent derrière (souvent des saisies incomplètes d'OFF).
+- un mot de 2 lettres est cherché en mot entier (« lu »), un mot de 3 lettres et plus
+  en préfixe : un préfixe de 2 lettres balaierait des millions d'entrées.
+
+Mesure du 26/11 (catalogue réel, lecture seule) : la requête « vendus en France »
+prend 0,03 à 0,64 s (« ice cream ») ; la requête toutes sources 0,03 à 1,9 s.
 """
 from __future__ import annotations
 
@@ -33,6 +43,7 @@ RANG_LOT = {"ciqual": 0, "usda_foundation": 1, "usda_sr_legacy": 1, "usda_brande
 RANG_OFF_FRANCE, RANG_OFF_AUTRE, RANG_INCONNU = 2, 4, 5
 SOURCE_LIBELLE = {"ciqual": "Ciqual (Anses)", "usda": "USDA FoodData Central", "off": "Open Food Facts"}
 CANDIDATS_FTS = 400
+CANDIDATS_FRANCE = 120
 BUDGET_S = 3.0
 MAX_MOTS = 6
 
@@ -123,46 +134,65 @@ class Catalogue:
 
     def _marques(self, q: list[str]) -> tuple[list[dict], bool]:
         utiles = [m for m in q if len(m) >= 2][:MAX_MOTS]
-        if not utiles or max(len(m) for m in utiles) < 3:
+        if not utiles:
             return [], False
-        requete = " ".join(f'"{m}"*' for m in utiles)
+        # 2 lettres : mot entier ; 3 et plus : préfixe (syntaxe FTS5, mots entre guillemets)
+        requete = " ".join(f'"{m}"*' if len(m) >= 3 else f'"{m}"' for m in utiles)
         with self.reserve.connexion() as cx:
             return self._marques_sql(cx, requete, utiles)
 
     def _marques_sql(self, cx: sqlite3.Connection, requete: str, utiles: list[str]) -> tuple[list[dict], bool]:
         fin = time.monotonic() + self.budget_s
         cx.set_progress_handler(lambda: 1 if time.monotonic() > fin else 0, 20000)
+        lots = ",".join("?" * len(LOTS_GENERIQUES))
+        cles: list[str] = []
+        partiel = False
         try:
-            cles = [r[0] for r in cx.execute(
-                "SELECT cle FROM aliment_fts WHERE aliment_fts MATCH ? ORDER BY rank LIMIT ?",
-                (requete, CANDIDATS_FTS))]
+            try:
+                cles += [r[0] for r in cx.execute(
+                    "SELECT f.cle FROM aliment_fts f JOIN aliment a ON a.cle = f.cle "
+                    "WHERE aliment_fts MATCH ? AND a.lot = 'off' AND instr(a.autres, '\"en:france\"') > 0 "
+                    "AND a.energie_kcal > 0 AND trim(coalesce(a.marque, '')) != '' ORDER BY f.rank LIMIT ?",
+                    (requete, CANDIDATS_FRANCE))]
+                if len(cles) < CANDIDATS_FRANCE:  # assez de produits vendus en France : le reste passerait derrière
+                    cles += [r[0] for r in cx.execute(
+                        "SELECT cle FROM aliment_fts WHERE aliment_fts MATCH ? ORDER BY rank LIMIT ?",
+                        (requete, CANDIDATS_FTS))]
+            except sqlite3.OperationalError as e:
+                if "interrupt" not in str(e).lower():
+                    raise
+                partiel = True
             if not cles:
-                return [], False
-            rows = cx.execute(
-                f"SELECT {_COLS} FROM aliment WHERE cle IN ({','.join('?' * len(cles))}) "
-                f"AND energie_kcal IS NOT NULL AND lot NOT IN ({','.join('?' * len(LOTS_GENERIQUES))})",
-                (*cles, *LOTS_GENERIQUES)).fetchall()
-        except sqlite3.OperationalError as e:
-            if "interrupt" in str(e).lower():
-                return [], True
-            raise
+                return [], partiel
+            ordre: dict[str, int] = {}
+            for c in cles:
+                ordre.setdefault(c, len(ordre))
+            try:
+                rows = cx.execute(
+                    f"SELECT {_COLS} FROM aliment WHERE cle IN ({','.join('?' * len(ordre))}) "
+                    f"AND energie_kcal IS NOT NULL AND lot NOT IN ({lots})",
+                    (*ordre, *LOTS_GENERIQUES)).fetchall()
+            except sqlite3.OperationalError as e:
+                if "interrupt" in str(e).lower():
+                    return [], True
+                raise
         finally:
             cx.set_progress_handler(None, 0)
-        ordre = {c: i for i, c in enumerate(cles)}
         classes = []
         for r in rows:
             d = public(r)
             pos = _position(utiles, mots(d["nom"]))
-            classes.append(((d["rang"], *((99, 99) if pos is None else pos), ordre[d["cle"]]), d))
+            zero = not (d["energie_kcal"] or 0) > 0
+            faible = zero or not (d["marque"] or "").strip()
+            classes.append(((faible, d["rang"], zero, *((99, 99) if pos is None else pos), ordre[d["cle"]]), d))
         classes.sort(key=lambda x: x[0])
         vus, out = set(), []
-        for _, d in classes:
-            k = (stockage.normaliser(d["nom"] or ""), stockage.normaliser(d["marque"] or ""),
-                 round(d["energie_kcal"] or 0))
+        for _, d in classes:  # même produit en plusieurs fiches : la mieux classée seulement
+            k = (" ".join(mots(d["nom"])), " ".join(mots(d["marque"])))
             if k not in vus:
                 vus.add(k)
                 out.append(d)
-        return out, False
+        return out, partiel
 
     def chercher_detail(self, requete: str, limite: int = 30) -> dict:
         limite = max(1, min(int(limite), 60))

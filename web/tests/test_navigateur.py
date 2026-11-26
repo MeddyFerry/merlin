@@ -10,15 +10,18 @@ import re
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 try:
     from playwright.sync_api import expect, sync_playwright
 except ImportError:  # pragma: no cover - interpréteur sans Playwright
     sync_playwright = None
 
-from merlin_web import serveur
+from merlin_web import calcul, serveur
 from merlin_web.donnees import Donnees
 from merlin_web.recherche import Catalogue
 
@@ -38,6 +41,19 @@ CONTRASTE_JS = """(sel) => {
     return (a + 0.05) / (b + 0.05);
   });
 }"""
+
+
+
+def attendre(page, expression: str, delai_s: float = 10.0):
+    """Attend qu'une expression JS soit vraie. Pas de page.wait_for_function : son sondage
+    réévalue l'expression par eval() dans la page, que la CSP de Merlin (sans 'unsafe-eval')
+    refuse ; page.evaluate passe par le protocole du navigateur, hors CSP."""
+    fin = time.monotonic() + delai_s
+    while time.monotonic() < fin:
+        if page.evaluate(expression):
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(f"toujours faux après {delai_s} s : {expression}")
 
 
 def chiffres(texte: str) -> str:
@@ -164,7 +180,7 @@ class Parcours(unittest.TestCase):
         self.assertGreater(page.locator(".etincelle").count(), 0)  # gerbe d'étincelles
         s = self.ecran(page, "ajoute")
         expect(page.locator("#ajoute-texte")).to_contain_text("1\u202f505")
-        s.get_by_role("button", name="Retour").tap()
+        s.get_by_role("button", name="Retour", exact=True).tap()
         self.ecran(page, "jour")
         expect(page.locator("#reste")).to_have_text(re.compile(r"1\s?505"))  # le chiffre redescend
         expect(page.locator('[data-ouvre-repas="midi"]')).to_contain_text("308")
@@ -189,7 +205,7 @@ class Parcours(unittest.TestCase):
         expect(page.locator('[data-repas="midi"]')).to_have_attribute("aria-pressed", "true")
         page.fill("#quantite", "15")
         s.get_by_role("button", name="Ajouter").tap()
-        self.ecran(page, "ajoute").get_by_role("button", name="Retour").tap()
+        self.ecran(page, "ajoute").get_by_role("button", name="Retour", exact=True).tap()
         self.ecran(page, "jour")
         expect(page.locator("#reste")).to_have_text(re.compile(r"1\s?424"))  # 1 504,75 − 80,85
 
@@ -199,7 +215,7 @@ class Parcours(unittest.TestCase):
         expect(page.locator("#recents .pastille")).to_have_count(2)
 
         # 7 derniers jours, Moi
-        page.locator('.screen.on').get_by_role("button", name="Fermer").tap()
+        page.locator('.screen.on').get_by_role("button", name="‹ Retour").tap()
         self.ecran(page, "jour").get_by_role("button", name="Semaine").tap()
         s = self.ecran(page, "semaine")
         expect(page.locator("#barres rect")).to_have_count(7)
@@ -216,7 +232,7 @@ class Parcours(unittest.TestCase):
         self.assertEqual(erreurs, [])
 
         # hors ligne : la coquille vient du service worker, l'écran hors ligne s'affiche
-        page.wait_for_function("navigator.serviceWorker.controller !== null")
+        attendre(page, "navigator.serviceWorker.controller !== null")
         ctx.set_offline(True)
         page.reload()
         self.ecran(page, "horsligne")
@@ -228,8 +244,12 @@ class Parcours(unittest.TestCase):
         ctx.close()
 
     def test_2_reduire_les_animations(self):
+        # indépendant de test_1 (relecture M9) : pose son propre réglage s'il manque
         if self.db.lire_profil(1) is None:
-            self.skipTest("dépend du réglage fait par test_1")
+            auj = datetime.now(ZoneInfo("Europe/Paris")).date()
+            r = calcul.valider_reglage(dict(poids_kg=87, taille_cm=180, age=32, sexe="homme", activite="leger",
+                                            objectif="perdre", poids_vise_kg=77))
+            self.db.ecrire_profil(1, r, calcul.calculer(r, auj), jour=auj)
         ctx, page, erreurs = self.ouvrir(reduced_motion="reduce")
         page.goto(self.base + "/")
         s = self.ecran(page, "jour")
@@ -244,7 +264,7 @@ class Parcours(unittest.TestCase):
         s.get_by_role("button", name="Ajouter").tap()
         s = self.ecran(page, "ajoute")
         self.assertEqual(page.locator(".etincelle").count(), 0)  # pas d'étincelles
-        s.get_by_role("button", name="Retour").tap()
+        s.get_by_role("button", name="Retour", exact=True).tap()
         self.ecran(page, "jour")
         # chiffre posé d'un coup, sans compte à rebours ni transition
         page.wait_for_timeout(300)

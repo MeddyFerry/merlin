@@ -3,6 +3,30 @@
 ## [Non publié]
 
 ### Ajouté
+- 2026-11-26 — Lot web v2 (retours de Meddy après son premier essai sur iPhone) :
+  - **Retour arrière partout** : une entrée d'historique par écran (`pushState`/`popstate`), bouton
+    « ‹ Retour » sur chaque écran hors onglets, balayage depuis le bord gauche (départ ≤ 24 px,
+    déplacement > 70 px). Le réglage garde ses valeurs quand on revient à une question.
+  - **Données sauvegardées côté serveur** : brouillon du réglage (`/api/brouillon`) écrit à chaque
+    changement et relu au lancement (l'appli reprend à la question où elle s'était arrêtée) ; écran
+    « Mes infos » (poids, taille, âge, sexe, activité, objectif, poids visé modifiables à tout moment,
+    cible recalculée) ; pesées datées (table `pesee`, `/api/pesees`).
+  - **Compte Google** (Google Identity Services, bouton officiel, mode redirect) : jeton RS256 vérifié
+    côté serveur avec PyJWT + cryptography (`aud`, `iss`, `exp`, `email_verified`, nonce, double cookie
+    `g_csrf_token`) ; session par cookie `__Host-merlin` (HttpOnly, Secure, SameSite=Lax) ; le premier
+    compte reprend les données de l'utilisateur 1 ; comptes isolés. Actif seulement si
+    `MERLIN_GOOGLE_CLIENT_ID` est posé ; liste d'adresses permises `MERLIN_GOOGLE_EMAILS`. Aucun secret
+    client. Dépendances épinglées avec empreintes (`web/requirements.txt`), OSV-Scanner et
+    `failles porte` à 0, actif `merlin-web` inscrit à l'inventaire des failles.
+  - **Export filtré** (Moi → Exporter) : période (du / au, 7 j, 30 j, tout), repas, texte, source ;
+    CSV pour Excel français (UTF-8 avec BOM, `;`, virgule décimale, JJ/MM/AAAA) ou classeur `.xlsx`
+    écrit avec la bibliothèque standard (feuilles Journal et Pesées, en-têtes figés, filtre auto) ;
+    totaux par jour en option ; feuille de partage de l'iPhone (Fichiers, Mail…).
+  - **Effets** (demande de Meddy du 26/11) : poussière qui s'échappe du « + », traînée d'étoiles sur le
+    curseur des grammes, anneau qui scintille quand la cible est atteinte (± 5 %), pluie d'étoiles à la
+    pesée et à la fin du réglage, lueur sous le doigt sur les boutons principaux. Moins d'une seconde,
+    transform et opacity seulement, coupés si « réduire les animations », jamais sur le logo ; l'ajout
+    n'attend plus que 200 ms (380 avant).
 - 2026-11-26 — Lot web : web app Merlin installable sur l'iPhone (PWA), dossier `web/`, Python standard
   sans dépendance. Écrans de la maquette v3 (palette, police Kosko embarquée, logo servi tel quel depuis
   `design/Merlin_Logo.svg`) : réglage en 5 questions (poids ; taille, âge, sexe ; activité ; objectif ;
@@ -39,6 +63,19 @@
 - Architecture cible (ARCHITECTURE.md), maquette v3 et logo (`design/`).
 
 ### Corrigé
+- 2026-11-26 — Relecture en aveugle du lot web (carte t_0ec388e2), chaque point reproduit par un test :
+  - I1 : un ajout fait le lendemain matin partait sur la veille si l'appli dormait sur un autre écran
+    que le jour ; le jour « aujourd'hui » suit maintenant minuit sur tous les écrans.
+  - I2 : la recherche des marques écartait des produits OFF vendus en France (coupe à 400 par bm25
+    avant le classement) et montrait des doublons et des fiches à 0 kcal ; deux requêtes (vendus en
+    France avec marque et calories, puis toutes sources), regroupement nom + marque, fiches sans marque
+    ou à 0 kcal derrière, mot de 2 lettres cherché en mot entier (« lu »).
+  - M1 message sous un poids refusé ; M2 connexion fermée si un corps annoncé n'est pas lu ; M3 400 au
+    lieu de 500 (dates hors 2000-2100, date visée au-delà de 10 ans), ajout au plus demain ; M4 réponse
+    JSON avec ligne d'état sur une requête mal formée ; M5 « ta journée est déjà sous le plancher » au
+    lieu de « plancher appliqué » ; M6 « recherche trop longue » ; M7 `-wal` du catalogue tronqué après
+    un chargement, `ouvrir_lecture` n'écrit plus rien ; M8 clé d'idempotence par ajout (réessai sans
+    doublon), saisie gardée quand le réseau coupe ; M9 test des animations réduites indépendant.
 - Catalogue : « database is locked » pendant un chargement (constat du 26/11 sur la carte du lot 1).
   `stockage.ouvrir` passe la base en WAL avec un délai d'attente de 30 s ; nouvelle connexion de
   lecture seule `stockage.ouvrir_lecture` (`query_only`) ; test qui lit pendant un chargement.
