@@ -137,6 +137,8 @@ def catalogue_cuisson(dossier: Path) -> Path:
         _usda("169339", "Carrots, cooked, boiled, drained, with salt", "Vegetables and Vegetable Products"),
         _usda("172420", "Lentils, raw", "Legumes and Legume Products"),
         _usda("172421", "Lentils, mature seeds, cooked, boiled, without salt", "Legumes and Legume Products"),
+        # la lentille germée est classée dans les légumes par l'USDA (relecture t_51495c29, n2)
+        _usda("168427", "Lentils, sprouted, raw", "Vegetables and Vegetable Products"),
     ], source="usda", version="test", lot="usda_sr_legacy")
     cx.close()
     return chemin
@@ -217,6 +219,14 @@ class FruitsEtLegumesCruDAbord(unittest.TestCase):
                         ("lentils", "usda:172421")):  # USDA : les légumineuses ne sont pas des légumes
             with self.subTest(q=q):
                 self.assertEqual(cles(self.cat, q)[0], cuit)
+
+    def test_n2_seule_une_fiche_fruit_ou_legume_remonte_crue(self):
+        # relecture t_51495c29, n2 : « Lentils, sprouted, raw » (légumes USDA) a la même tête que « Lentils, raw »
+        # (légumineuse sèche, groupe Legumes) ; elle ne la fait pas remonter : le cuit reste en tête, puis la
+        # lentille sèche crue, puis la germée à sa place (nom plus long)
+        self.assertEqual(cles(self.cat, "lentils"), ["usda:172421", "usda:172420", "usda:168427"])
+        # la règle des fruits et légumes reste la même pour les fiches qui en sont
+        self.assertEqual(cles(self.cat, "carrots"), ["usda:170393", "usda:169339"])
 
     def test_plusieurs_mots_ordre_inchange(self):
         self.assertEqual(cles(self.cat, "carotte cuite"), ["ciqual:20353", "ciqual:20307"])
