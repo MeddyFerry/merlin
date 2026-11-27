@@ -515,6 +515,40 @@ class AnnulerApresUnEchec(Relecture):
                 self.assertEqual([e for e in erreurs if "503" not in e], [])
                 ctx.close()
 
+    def test_3_aliment_deja_retire(self):
+        """Garde écrite après le correctif : le premier « Annuler » arrive au serveur mais sa réponse se perd (503) ;
+        le second trouve la ligne déjà retirée (404) et ramène quand même à l'écran d'avant l'ajout."""
+        for fmt in FORMATS:
+            with self.subTest(format=fmt):
+                self.remise()
+                ctx, page, erreurs = self.ouvrir_v4(fmt)
+                page.goto(self.base + "/")
+                self.ouvre_repas(page, "soir").get_by_role("button", name="+ Ajouter un aliment").tap()
+                self.ecran(page, "ajout")
+                s = self.choisit(page, "saumon", SAUMON)
+                page.fill("#quantite", "150")
+                s.get_by_role("button", name="Ajouter", exact=True).tap()
+                self.ecran(page, "ajoute")
+                n = {"envois": 0}
+
+                def arrive_puis_panne(route):
+                    n["envois"] += 1
+                    if n["envois"] == 1 and route.request.method == "DELETE":
+                        route.fetch()  # la ligne est retirée…
+                        self.panne(route)  # … mais la réponse se perd
+                    else:
+                        route.continue_()
+                page.route("**/api/journal/*", arrive_puis_panne)
+                page.locator("#annuler-ajout").tap()
+                expect(page.locator('[data-erreur="ajoute"]')).to_contain_text("indisponible")
+                self.assertEqual(self.lignes(aujourdhui(), "soir"), [])
+                page.locator("#annuler-ajout").tap()
+                self.ecran(page, "repas")
+                expect(page.locator('[data-erreur="ajoute"]')).to_have_text("")
+                page.unroute("**/api/journal/*")
+                self.assertEqual([e for e in erreurs if "503" not in e and "404" not in e], [])
+                ctx.close()
+
     def test_2_repas_repris(self):
         for fmt in FORMATS:
             with self.subTest(format=fmt):
