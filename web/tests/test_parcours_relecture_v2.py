@@ -114,6 +114,11 @@ class RelectureV2(Navigateur):
         self.ecran(page, "moi").get_by_role("button", name=re.compile("Objectif")).tap()
         self.ecran(page, "calculdetail").locator("[data-info]").tap()
         expect(page.locator("#infobulle")).to_have_attribute("open", "")
+        # depuis la demande de Meddy du 27/11 (carte t_2bfb73d1), le retour ferme d'abord la feuille et reste sur
+        # l'écran ; un second retour quitte l'écran, et la feuille ne le suit pas
+        page.go_back()
+        self.ecran(page, "calculdetail")
+        expect(page.locator("#infobulle")).not_to_have_attribute("open", re.compile(".*"))
         page.go_back()
         self.ecran(page, "moi")
         expect(page.locator("#infobulle")).not_to_have_attribute("open", re.compile(".*"))

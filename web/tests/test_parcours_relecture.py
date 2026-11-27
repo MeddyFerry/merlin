@@ -63,7 +63,7 @@ class Relecture(Navigateur):
         page.goto(self.base + "/")
         self.ecran(page, "jour").get_by_role("button", name="Ajouter", exact=True).tap()
         self.ajouter_par_recherche(page, "skyr", "ciqual:19024")
-        page.get_by_role("button", name="Retour", exact=True).tap()
+        page.get_by_role("button", name=re.compile(r"^Terminer ")).tap()
         self.ecran(page, "jour").get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajout")
         # nuit : le téléphone dort sur l'écran de recherche, puis revient au premier plan à 8 h 30
@@ -72,7 +72,7 @@ class Relecture(Navigateur):
         self.ajouter_par_recherche(page, "saumon", "ciqual:26037")
         lendemain = (aujourdhui() + timedelta(days=1)).isoformat()
         self.assertIn(("Saumon, cuit au four", lendemain, "matin"), self.lignes())
-        page.get_by_role("button", name="Retour", exact=True).tap()
+        page.get_by_role("button", name=re.compile(r"^Terminer ")).tap()
         self.ecran(page, "jour")
         expect(page.locator("#vers-aujourdhui")).to_be_hidden()  # le jour affiché est bien le lendemain
         self.assertEqual(erreurs, [])

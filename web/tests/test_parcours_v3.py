@@ -179,7 +179,7 @@ class Moments(V3):
         self.assertEqual(page.locator(".moment").count(), 1)  # pas de « Bien commencé » : la journée avait déjà commencé
         page.wait_for_timeout(600)
         self.contrastes(page, "moment protéines")
-        page.get_by_role("button", name="Retour", exact=True).tap()
+        page.get_by_role("button", name=re.compile(r"^Terminer ")).tap()
         self.ecran(page, "jour")
         b = page.locator("#badge-proteines")
         expect(b).to_be_visible()
@@ -196,7 +196,7 @@ class Moments(V3):
         self.assertNotRegex(page.locator("#anneau").get_attribute("class") or "", r"\batteinte\b")
         self.ajoute_ui(page, "skyr", "ciqual:19024", 150)  # 1 731,5 kcal : dans ± 5 % de 1 812
         expect(self.moment(page, "cible")).to_contain_text("Cible du jour atteinte")
-        page.get_by_role("button", name="Retour", exact=True).tap()
+        page.get_by_role("button", name=re.compile(r"^Terminer ")).tap()
         self.ecran(page, "jour")
         anneau = page.locator("#anneau")
         expect(anneau).to_have_class(re.compile(r"\batteinte\b"))
@@ -223,7 +223,7 @@ class Moments(V3):
         self.assertEqual(s.evaluate("e => getComputedStyle(e).backgroundColor"), NUIT)  # pas de fond corail
         page.wait_for_timeout(600)
         self.contrastes(page, "dépassement, C'est noté")
-        page.get_by_role("button", name="Retour", exact=True).tap()
+        page.get_by_role("button", name=re.compile(r"^Terminer ")).tap()
         self.ecran(page, "jour")
         b = page.locator("#bandeau-depassement")
         expect(b).to_be_visible()
@@ -284,7 +284,7 @@ class Moments(V3):
         page.wait_for_timeout(200)
         m.tap()
         expect(page.locator(".moment")).to_have_count(0, timeout=400)
-        self.ecran(page, "ajoute").get_by_role("button", name="Retour", exact=True).tap()  # la carte ne bloquait rien
+        self.ecran(page, "ajoute").get_by_role("button", name=re.compile(r"^Terminer ")).tap()  # la carte ne bloquait rien
         self.ecran(page, "jour")
         self.assertEqual(erreurs, [])
         ctx.close()
@@ -339,7 +339,7 @@ class Moments(V3):
         bandeau = page.locator('.screen[data-id="ajoute"] .bandeau')
         expect(bandeau).to_be_visible()  # l'information reste, sans animation
         self.assertEqual(bandeau.evaluate("e => getComputedStyle(e).animationName"), "none")
-        page.get_by_role("button", name="Retour", exact=True).tap()
+        page.get_by_role("button", name=re.compile(r"^Terminer ")).tap()
         self.ecran(page, "jour")
         expect(page.locator("#bandeau-depassement")).to_be_visible()
         self.assertEqual(page.evaluate("window.__vus"), 0)
@@ -438,13 +438,15 @@ class Ecrans(V3):
         self.ecran(page, "ajoute")
         page.wait_for_timeout(2200)
         self.contrastes(page, "C'est noté")
-        page.get_by_role("button", name="Retour", exact=True).tap()
+        page.get_by_role("button", name=re.compile(r"^Terminer ")).tap()
         self.ecran(page, "jour")
         page.locator('[data-ouvre-repas="midi"]').tap()
         self.ecran(page, "repas")
         page.wait_for_timeout(400)
         self.contrastes(page, "repas")
-        page.get_by_role("button", name="Ajouter à ce repas").tap()
+        # midi vide ou non selon l'heure de l'ajout : « + Ajouter un aliment » sous Merlin qui a faim, ou le bouton du
+        # bas (carte t_2bfb73d1)
+        page.get_by_role("button", name=re.compile(r"^\+ Ajouter (à ce repas|un aliment)$")).tap()
         self.ecran(page, "ajout").get_by_role("button", name="Scanner un code-barres").tap()
         self.ecran(page, "scan")
         page.wait_for_timeout(400)

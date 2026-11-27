@@ -180,7 +180,7 @@ class Parcours(unittest.TestCase):
         self.assertGreater(page.locator(".etincelle").count(), 0)  # gerbe d'étincelles
         s = self.ecran(page, "ajoute")
         expect(page.locator("#ajoute-texte")).to_contain_text("1\u202f505")
-        s.get_by_role("button", name="Retour", exact=True).tap()
+        s.get_by_role("button", name=re.compile(r"^Terminer ")).tap()
         self.ecran(page, "jour")
         expect(page.locator("#reste")).to_have_text(re.compile(r"1\s?505"))  # le chiffre redescend
         expect(page.locator('[data-ouvre-repas="midi"]')).to_contain_text("308")
@@ -205,7 +205,7 @@ class Parcours(unittest.TestCase):
         expect(page.locator('[data-repas="midi"]')).to_have_attribute("aria-pressed", "true")
         page.fill("#quantite", "15")
         s.get_by_role("button", name="Ajouter", exact=True).tap()
-        self.ecran(page, "ajoute").get_by_role("button", name="Retour", exact=True).tap()
+        self.ecran(page, "ajoute").get_by_role("button", name=re.compile(r"^Terminer ")).tap()
         self.ecran(page, "jour")
         expect(page.locator("#reste")).to_have_text(re.compile(r"1\s?424"))  # 1 504,75 − 80,85
 
@@ -264,7 +264,7 @@ class Parcours(unittest.TestCase):
         s.get_by_role("button", name="Ajouter", exact=True).tap()
         s = self.ecran(page, "ajoute")
         self.assertEqual(page.locator(".etincelle").count(), 0)  # pas d'étincelles
-        s.get_by_role("button", name="Retour", exact=True).tap()
+        s.get_by_role("button", name=re.compile(r"^Terminer ")).tap()
         self.ecran(page, "jour")
         # chiffre posé d'un coup, sans compte à rebours ni transition
         page.wait_for_timeout(300)

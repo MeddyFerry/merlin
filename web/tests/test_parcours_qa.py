@@ -210,7 +210,7 @@ class Invitations(QA):
             expect(ligne.locator(".chevron")).to_be_visible()
             expect(ligne).to_contain_text("+ ajouter")  # repas vide : on voit quoi faire
         self.ajoute_ui(page, "skyr", "ciqual:19024", 100)
-        page.get_by_role("button", name="Retour", exact=True).tap()
+        page.get_by_role("button", name=re.compile(r"^Terminer ")).tap()
         self.ecran(page, "jour")
         expect(inv).to_be_hidden()
         # le repas où l'aliment est tombé (selon l'heure) montre ses calories ; les trois autres invitent encore
