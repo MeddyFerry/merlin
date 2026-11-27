@@ -252,5 +252,47 @@ class LeBandeauPartSansBougerLesLignes(Report):
                 ctx.close()
 
 
+@unittest.skipIf(sync_playwright is None, SANS_NAVIGATEUR)
+class LectureDuPoidsEnRetard(Report):
+    """Vu en jouant la suite sur le correctif (PoidsUnJourPasse rouge une fois à 375 × 812, verte seule) : la lecture
+    de l'écran Poids partie à l'arrivée, si sa réponse arrive après celle de la relecture qui suit « Noter »,
+    remettait l'ancien poids à l'écran (la pesée notée disparaissait de « poids actuel »)."""
+
+    def test_1_la_pesee_notee_reste_affichee(self):
+        for fmt in FORMATS:
+            with self.subTest(format=fmt):
+                self.remise()
+                ctx, page, erreurs = self.ouvrir_v4(fmt)
+                page.goto(self.base + "/")
+                self.ecran(page, "jour")
+                premiere = []
+
+                def retient_la_premiere(route):
+                    if not premiere:  # la lecture de l'arrivée : servie tout de suite (sans la pesée), livrée en retard
+                        premiere.append((route, route.fetch()))
+                    else:
+                        route.continue_()
+                page.route("**/api/poids*", retient_la_premiere)
+                page.locator('.pastille-hub[data-metrique="poids"]').tap()
+                self.ecran(page, "balance")
+                for _ in range(60):
+                    if premiere:
+                        break
+                    page.wait_for_timeout(50)
+                self.assertTrue(premiere, "l'écran Poids n'a pas demandé ses données")
+                page.fill("#pesee-jour", "86,5")
+                page.locator("#pesee-noter").tap()
+                attendre(page, "document.querySelector('#poids-actuel').textContent.includes('86,5')")
+                route, reponse = premiere[0]
+                route.fulfill(response=reponse)  # la réponse de l'arrivée arrive en dernier
+                page.wait_for_timeout(800)
+                page.unroute("**/api/poids*")
+                expect(page.locator("#poids-actuel")).to_contain_text("86,5")
+                expect(page.locator("#pesee-jour")).to_have_value("86,5")
+                self.assertEqual(self.db.derniere_pesee(1)["poids_kg"], 86.5)
+                self.assertEqual(erreurs, [])
+                ctx.close()
+
+
 if __name__ == "__main__":
     unittest.main()
