@@ -5,10 +5,10 @@
 avec la pesée quotidienne et une visualisation simple de l'évolution : poids actuel, tendance et progression vers
 l'objectif. »
 
-- Cibles de lipides et de glucides (hypothèse à confirmer par Meddy, comme les protéines) : lipides à 35 % de la
-  cible du jour, bas de l'intervalle de l'Anses (35 à 40 % de l'apport énergétique, « Actualisation des repères du
-  PNNS : élaboration des références nutritionnelles », décembre 2016) ; glucides : le reste, après les protéines
-  (4 kcal/g) et les lipides (9 kcal/g).
+- Cibles de lipides et de glucides : lot v5 (Q2 de la relecture v4, décision Jarvis du 27/11, que Meddy a laissée
+  à « la meilleure expérience utilisateur ») : lipides 1 g par kg de poids visé, glucides pour le reste, après les
+  protéines (4 kcal/g) et les lipides (9 kcal/g) ; réglables en g ou en % (tests/test_v5_service.py). Avant (lot
+  v4) : lipides à 35 % de la cible.
 - État d'une pastille : protéines atteintes à 100 % (règle du lot v3) ; lipides et glucides « atteints » de 90 à
   110 % de la cible, « au-delà » au-dessus (neutre, sans reproche).
 - Poids : une valeur par jour (la dernière pesée du jour), moyenne des 7 derniers jours (tendance, comparée aux 7
@@ -35,16 +35,18 @@ REGLAGE = dict(poids_kg=87, taille_cm=180, age=32, sexe="homme", activite="leger
 
 
 class Cibles(unittest.TestCase):
-    def test_1_lipides_35_pour_cent_glucides_le_reste(self):
-        m = calcul.macros_cibles(1812.25, 138.6)
-        self.assertAlmostEqual(m["lipides_g"], 1812.25 * 0.35 / 9)
+    def test_1_lipides_1_g_par_kg_vise_glucides_le_reste(self):
+        # lot v5 (Q2) : lipides 1 g/kg de poids visé (35 % de la cible en v4)
+        m = calcul.macros_cibles(1812.25, 138.6, poids_vise_kg=77)
+        self.assertAlmostEqual(m["lipides_g"], 77.0)
         self.assertAlmostEqual(m["glucides_g"], (1812.25 - 4 * 138.6 - 9 * m["lipides_g"]) / 4)
-        self.assertEqual(calcul.macros_cibles(1000, 300)["glucides_g"], 0)  # jamais négatif
+        self.assertEqual(calcul.macros_cibles(1000, 300, poids_vise_kg=77)["glucides_g"], 0)  # jamais négatif
 
     def test_2_dans_le_calcul(self):
         c = calcul.calculer(calcul.valider_reglage(REGLAGE), AUJ)
-        self.assertAlmostEqual(c["lipides_g"], c["cible_kcal"] * 0.35 / 9)
-        self.assertAlmostEqual(c["glucides_g"], calcul.macros_cibles(c["cible_kcal"], c["proteines_g"])["glucides_g"])
+        self.assertAlmostEqual(c["lipides_g"], 77.0)  # lot v5 (Q2) : 1 g/kg de poids visé
+        self.assertAlmostEqual(c["glucides_g"], calcul.macros_cibles(c["cible_kcal"], c["proteines_g"],
+                                                                     poids_vise_kg=77)["glucides_g"])
 
     def test_3_etat_des_pastilles(self):
         self.assertEqual(moments.etat_macro(None, 10), "sans_cible")
@@ -79,7 +81,7 @@ class Jour(unittest.TestCase):
         j = self.db.jour(1, AUJ)
         self.assertAlmostEqual(j["lipides_g"], 2 * 12.7 + 0.4)
         self.assertAlmostEqual(j["glucides_g"], 28.0)
-        m = calcul.macros_cibles(self.c["cible_kcal"], self.c["proteines_g"])
+        m = calcul.macros_cibles(self.c["cible_kcal"], self.c["proteines_g"], poids_vise_kg=77)  # lot v5 (Q2)
         self.assertAlmostEqual(j["cible_lipides_g"], m["lipides_g"])
         self.assertAlmostEqual(j["cible_glucides_g"], m["glucides_g"])
         self.assertEqual(j["macros"], {"proteines": "en_cours", "lipides": "en_cours", "glucides": "en_cours"})

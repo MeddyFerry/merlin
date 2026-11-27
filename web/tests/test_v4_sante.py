@@ -145,7 +145,7 @@ class Ecriture(Base):
 
     def test_4_schema_version_5_et_colonnes(self):
         cx = sqlite3.connect(Path(self.tmp.name) / "merlin.db")
-        self.assertEqual(cx.execute("PRAGMA user_version").fetchone()[0], 5)
+        self.assertEqual(cx.execute("PRAGMA user_version").fetchone()[0], 6)  # 6 : lot web v5 (journal.prevu)
         cols = {r[1] for r in cx.execute("PRAGMA table_info(pesee)")}
         self.assertIn("origine", cols)
         self.assertIn("copie_de", {r[1] for r in cx.execute("PRAGMA table_info(journal)")})

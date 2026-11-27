@@ -343,8 +343,9 @@ class Hub(V4):
                     self.assertGreaterEqual(x["gauche"], 0)
                     self.assertLessEqual(x["droite"], fmt[0])
                 self.assertRegex(p["proteines"]["texte"], r"0\s*/\s*139\s*g")
-                self.assertRegex(p["lipides"]["texte"], r"0\s*/\s*70\s*g")
-                self.assertRegex(p["glucides"]["texte"], r"0\s*/\s*156\s*g")
+                # lot v5 (Q2) : lipides 1 g/kg de poids visé (77 g), glucides le reste (v4 : 70 et 156 g)
+                self.assertRegex(p["lipides"]["texte"], r"0\s*/\s*77\s*g")
+                self.assertRegex(p["glucides"]["texte"], r"0\s*/\s*141\s*g")
                 for k in ("energie", "pas"):
                     self.assertEqual(p[k]["etat"], "vide")
                     self.assertIn("—", p[k]["texte"])

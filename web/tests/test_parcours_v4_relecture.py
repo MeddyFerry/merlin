@@ -400,6 +400,8 @@ class PoidsUnJourPasse(Relecture):
                 self.ecran(page, "jour")
                 self.onglet(page, "Semaine")
                 self.ecran(page, "semaine")
+                if hier.weekday() == 6:  # lundi : hier est dans la semaine d'avant (Semaine du lundi au dimanche, lot v5)
+                    page.locator("#semaine-avant").tap()
                 page.locator(f'.screen.on [data-jour="{hier.isoformat()}"]').tap()
                 self.ecran(page, "jour")
                 attendre(page, "document.querySelector('#t-jour').textContent.toLowerCase() === new Date("
