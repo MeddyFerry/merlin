@@ -181,13 +181,43 @@
       <button class="info" data-info aria-haspopup="dialog" aria-label="Comment Merlin calcule">i</button></div>
     <div class="detail-calcul carte" id="detail-calcul"></div>
     <p class="doux petit">Recalculé quand tu refais le réglage (onglet Moi).</p>
+    <!-- lot web v5 (Q2) : lipides et glucides visés, réglables en grammes ou en % ; les protéines passent d'abord -->
+    <div class="macros-bloc" id="macros-bloc" hidden>
+      <h2 class="sous-titre" id="l-macros">Lipides et glucides</h2>
+      <div class="carte macros-reglage" role="group" aria-labelledby="l-macros">
+        <div class="macro" data-macro="lipides">
+          <div class="macro-tete"><span id="l-macro-lipides">Lipides</span><b class="num" id="macro-lipides-g">—</b></div>
+          <div class="pastilles" role="group" aria-labelledby="l-macro-lipides">
+            <button class="pastille" type="button" data-macro-mode="lipides:auto" aria-pressed="true">Auto</button><button class="pastille" type="button" data-macro-mode="lipides:g" aria-pressed="false">En grammes</button><button class="pastille" type="button" data-macro-mode="lipides:pct" aria-pressed="false">En %</button>
+          </div>
+          <div class="macro-saisie" hidden><input id="macro-lipides" class="num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="Lipides visés" aria-describedby="macro-lipides-aide"><span class="macro-unite" id="macro-lipides-unite">g</span></div>
+          <p class="petit encre-douce" id="macro-lipides-aide">&nbsp;</p>
+        </div>
+        <div class="macro" data-macro="glucides">
+          <div class="macro-tete"><span id="l-macro-glucides">Glucides</span><b class="num" id="macro-glucides-g">—</b></div>
+          <div class="pastilles" role="group" aria-labelledby="l-macro-glucides">
+            <button class="pastille" type="button" data-macro-mode="glucides:auto" aria-pressed="true">Auto</button><button class="pastille" type="button" data-macro-mode="glucides:g" aria-pressed="false">En grammes</button><button class="pastille" type="button" data-macro-mode="glucides:pct" aria-pressed="false">En %</button>
+          </div>
+          <div class="macro-saisie" hidden><input id="macro-glucides" class="num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="Glucides visés" aria-describedby="macro-glucides-aide"><span class="macro-unite" id="macro-glucides-unite">g</span></div>
+          <p class="petit encre-douce" id="macro-glucides-aide">&nbsp;</p>
+        </div>
+      </div>
+      <p class="doux petit" id="macros-etat" aria-live="polite">Les protéines passent d'abord ; lipides et glucides se partagent le reste.</p>
+      <p class="erreur" data-erreur="calculdetail" role="alert"></p>
+    </div>
   </section>
 
   <!-- AUJOURD'HUI -->
   <section class="screen" data-id="jour" aria-labelledby="t-jour">
     <button class="retour" data-retour hidden>‹ Retour</button>
-    <h1 class="date" id="t-jour" tabindex="-1">&nbsp;</h1>
-    <button class="autre-jour" id="vers-aujourdhui" hidden>Revenir à aujourd'hui</button>
+    <!-- lot web v5 : naviguer dans le temps. La date ouvre le calendrier du mois ; « Aujourd'hui » à un toucher ; le
+         bandeau semaine (L M M J V S D) glisse d'une semaine à l'autre ; ‹ › et le balayage du jour changent de jour -->
+    <h1 class="date" id="t-jour" tabindex="-1"><button type="button" class="date-bouton" id="ouvre-calendrier" aria-describedby="aide-calendrier"><span id="t-jour-texte">&nbsp;</span><svg class="date-picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5 C 8 11.6, 10 13.6, 12 15.6 C 14 13.6, 16 11.6, 18 9.5"/></svg></button></h1>
+    <span class="sr" id="aide-calendrier">Ouvre le calendrier du mois</span>
+    <button type="button" class="vers-aujourdhui" id="vers-aujourdhui" hidden>Aujourd'hui</button>
+    <div class="semainier" id="semainier">
+      <div class="semainier-jours" id="semainier-jours" role="group" aria-label="Jours de la semaine"></div>
+    </div>
     <!-- moment 8 : le lundi, la semaine écoulée en une carte (vue une fois) -->
     <article class="carte bilan" id="bilan" aria-labelledby="t-bilan" hidden>
       <p class="puce attention"><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 C 12.7 7.8, 15.6 10.8, 21.5 12 C 15.6 13.2, 12.8 16.2, 12 21.5 C 11.1 16.2, 8.3 13.2, 2.5 12 C 8.3 10.8, 11.2 7.8, 12 2.5 Z"/></svg>Lundi, le bilan</p>
@@ -196,6 +226,15 @@
       <ul class="bilan-liste" id="bilan-liste"></ul>
       <button class="bouton-carte" id="fermer-bilan">Fermer</button>
     </article>
+    <div class="jour-contenu" id="jour-contenu">
+    <!-- le jour venu, un repas prévu demande doucement s'il a bien été mangé (lot web v5) -->
+    <article class="carte a-confirmer" id="a-confirmer" aria-labelledby="t-a-confirmer" hidden>
+      <p class="puce avenir"><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7.5 C 5 6.4, 5.6 5.8, 6.7 5.8 L 17.3 5.8 C 18.4 5.8, 19 6.4, 19 7.5 L 19 18 C 19 19.1, 18.4 19.6, 17.3 19.6 L 6.7 19.6 C 5.6 19.6, 5 19.1, 5 18 Z M5 10 L 19 10 M9 4 L 9 7.4 M15 4 L 15 7.4"/></svg>Prévu</p>
+      <h2 class="titre-carte" id="t-a-confirmer">Tu as bien mangé ça&nbsp;?</h2>
+      <ul class="a-confirmer-liste" id="a-confirmer-liste"></ul>
+    </article>
+    <div class="anneau-cadre">
+    <button type="button" class="fleche-jour" id="jour-precedent" aria-label="Jour d'avant">‹</button>
     <div class="anneau" id="anneau">
       <svg width="250" height="250" viewBox="0 0 250 250" aria-hidden="true">
         <circle class="fond" cx="125" cy="125" r="112" fill="none" stroke-width="12"/>
@@ -203,9 +242,12 @@
       </svg>
       <div class="centre"><b class="num" id="reste">—</b><span class="gris" id="reste-libelle">à manger</span></div>
     </div>
+    <button type="button" class="fleche-jour" id="jour-suivant" aria-label="Jour d'après">›</button>
+    </div>
     <!-- moment 4 : cible atteinte à ± 5 % (anneau menthe) ; moment 3 : protéines atteintes (badge menthe) -->
     <div class="etats">
       <p class="puce succes etat-anneau" id="etat-anneau" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 L 10 17 L 19 7"/></svg>Cible atteinte</p>
+      <p class="puce avenir" id="puce-prevu" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7.5 C 5 6.4, 5.6 5.8, 6.7 5.8 L 17.3 5.8 C 18.4 5.8, 19 6.4, 19 7.5 L 19 18 C 19 19.1, 18.4 19.6, 17.3 19.6 L 6.7 19.6 C 5.6 19.6, 5 19.1, 5 18 Z M5 10 L 19 10 M9 4 L 9 7.4 M15 4 L 15 7.4"/></svg>Jour à venir : tu prévois</p>
       <span class="puce succes" id="badge-proteines" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 L 10 17 L 19 7"/></svg>Protéines atteintes</span>
     </div>
     <!-- hub du jour (lot web v4) : protéines, lipides, glucides, dépense active, pas, poids ; posé par app.js -->
@@ -217,8 +259,9 @@
     </div>
     <div class="repas carte" id="repas-liste"></div>
     <div class="invitation" id="invitation" hidden>
-      <p>Rien de noté aujourd'hui. Note ton premier repas : touche le <b>+</b>.</p>
+      <p id="invitation-texte">Rien de noté aujourd'hui. Note ton premier repas : touche le <b>+</b>.</p>
       <svg class="fleche-plus" viewBox="0 0 60 70" aria-hidden="true"><path d="M30 4 C 22 18, 38 30, 29 46 C 27 51, 29 56, 30 62 M20 50 C 24 55, 27 59, 30 63 C 33 58, 36 54, 41 50"/></svg>
+    </div>
     </div>
     <p class="erreur" data-erreur="jour" role="alert"></p>
     <!-- bas collé : le « + » et les onglets restent à portée, même au format 375 × 812 avec le « ‹ » (27/11) -->
@@ -326,6 +369,14 @@
       <p class="faim-sous">Rien de noté pour ce repas.</p>
       <button class="bouton plein" id="faim-ajouter">+ Ajouter un aliment</button>
     </div>
+    <!-- repas prévu, jour venu (lot web v5) : « Tu as bien mangé ça ? », quantités modifiables -->
+    <article class="carte a-confirmer" id="repas-confirmer" aria-labelledby="t-repas-confirmer" hidden>
+      <p class="puce avenir"><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7.5 C 5 6.4, 5.6 5.8, 6.7 5.8 L 17.3 5.8 C 18.4 5.8, 19 6.4, 19 7.5 L 19 18 C 19 19.1, 18.4 19.6, 17.3 19.6 L 6.7 19.6 C 5.6 19.6, 5 19.1, 5 18 Z M5 10 L 19 10 M9 4 L 9 7.4 M15 4 L 15 7.4"/></svg>Prévu</p>
+      <h2 class="titre-carte" id="t-repas-confirmer">Tu as bien mangé ça&nbsp;?</h2>
+      <p class="petit encre-douce">Corrige les quantités si besoin.</p>
+      <ul class="lignes-copie" id="confirmer-lignes"></ul>
+      <button class="bouton plein" id="confirmer-repas">C'est bien ça</button>
+    </article>
     <div id="repas-lignes" class="liste-repas carte"></div>
     <p class="erreur" data-erreur="repas" role="alert"></p>
     <div class="bas collant" id="repas-bas"><button class="bouton plein" id="ajouter-au-repas">+ Ajouter à ce repas</button>
@@ -354,14 +405,37 @@
     <div class="bas collant"><button class="bouton plein" id="copier" disabled>Copier</button></div>
   </section>
 
-  <!-- 7 DERNIERS JOURS -->
+  <!-- CALENDRIER DU MOIS (lot web v5) : en touchant la date du jour ; un point par jour, comme le bandeau semaine -->
+  <section class="screen" data-id="calendrier" aria-labelledby="calendrier-titre">
+    <button class="retour" data-retour>‹ Retour</button>
+    <div class="periode-tete">
+      <button type="button" class="fleche-periode" id="calendrier-precedent" aria-label="Mois d'avant">‹</button>
+      <h1 class="titre titre-moyen centre-texte" id="calendrier-titre" tabindex="-1">&nbsp;</h1>
+      <button type="button" class="fleche-periode" id="calendrier-suivant" aria-label="Mois suivant">›</button>
+    </div>
+    <div class="calendrier-lettres" aria-hidden="true"><span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span></div>
+    <div class="calendrier" id="calendrier" role="group" aria-labelledby="calendrier-titre"></div>
+    <p class="legende" aria-hidden="true"><span><i class="point" data-point="rempli"></i>noté</span><span><i class="point" data-point="atteinte"><svg class="coche-point" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 L 10 17 L 19 7"/></svg></i>cible atteinte</span><span><i class="point" data-point="prevu"></i>prévu</span></p>
+    <p class="erreur" data-erreur="calendrier" role="alert"></p>
+    <div class="bas collant"><button class="bouton second" id="calendrier-aujourdhui">Aujourd'hui</button></div>
+  </section>
+
+  <!-- SEMAINE (lot web v5) : du lundi au dimanche, semaine d'avant et d'après ; les repas de chaque jour, et
+       « Copier… » pour en reprendre un un autre jour -->
   <section class="screen" data-id="semaine" aria-labelledby="t-semaine">
     <button class="retour" data-retour hidden>‹ Retour</button>
-    <h1 class="titre titre-moyen centre-texte" id="t-semaine" tabindex="-1">7 derniers jours</h1>
-    <svg class="barres" id="barres" viewBox="0 0 330 150" role="img" aria-label="Calories des 7 derniers jours"></svg>
-    <div class="grand num grand-moyen cercle" id="moyenne">—</div>
-    <p class="unite" id="moyenne-texte">&nbsp;</p>
-    <div id="semaine-liste" class="carte"></div>
+    <div class="periode-tete">
+      <button type="button" class="fleche-periode" id="semaine-avant" aria-label="Semaine d'avant">‹</button>
+      <h1 class="titre titre-moyen centre-texte" id="t-semaine" tabindex="-1">Cette semaine</h1>
+      <button type="button" class="fleche-periode" id="semaine-apres" aria-label="Semaine suivante">›</button>
+    </div>
+    <p class="periode-dates" id="semaine-dates">&nbsp;</p>
+    <div class="semaine-contenu" id="semaine-contenu">
+      <svg class="barres" id="barres" viewBox="0 0 330 150" role="img" aria-label="Calories de la semaine"></svg>
+      <div class="grand num grand-moyen cercle" id="moyenne">—</div>
+      <p class="unite" id="moyenne-texte">&nbsp;</p>
+      <div id="semaine-liste" class="semaine-liste"></div>
+    </div>
     <p class="erreur" data-erreur="semaine" role="alert"></p>
     <div class="bas collant">
       <nav class="onglets" aria-label="Onglets"><button data-onglet="jour">Jour</button><button class="on" data-onglet="semaine">Semaine</button><button data-onglet="moi">Moi</button></nav>
@@ -471,6 +545,12 @@
     </ol>
     <p class="erreur" data-erreur="sante" role="alert"></p>
     <div class="bas collant">
+      <!-- lot web v5 (Q3) : « Remplacer » et « Révoquer » coupent le jeton en service ; on le dit avant -->
+      <div class="confirmation" id="sante-confirmation" hidden>
+        <p class="confirmation-texte" id="sante-confirmation-texte" tabindex="-1">&nbsp;</p>
+        <button class="bouton plein" id="sante-garder">Garder le jeton</button>
+        <button class="bouton second danger" id="sante-confirmer">&nbsp;</button>
+      </div>
       <button class="bouton plein" id="sante-creer">Créer un jeton</button>
       <button class="bouton second" id="sante-remplacer" hidden>Remplacer le jeton</button>
       <button class="bouton lien" id="sante-revoquer" hidden>Révoquer le jeton</button>
@@ -503,6 +583,14 @@
     <h2 class="sous-titre" id="l-format">Format</h2>
     <div class="pastilles" role="group" aria-labelledby="l-format">
       <button class="pastille" data-format="xlsx" aria-pressed="true">Excel</button><button class="pastille" data-format="csv" aria-pressed="false">CSV</button>
+    </div>
+    <p class="doux petit" id="export-feuilles">Trois feuilles : Journal (colonne « Prévu »), Pesées, Jours (macros, poids, énergie, pas).</p>
+    <!-- lot web v5 : le CSV donne les repas, ou une ligne par jour (toutes les métriques) -->
+    <div id="export-quoi-bloc" hidden>
+      <h2 class="sous-titre" id="l-export-quoi">Contenu</h2>
+      <div class="pastilles" role="group" aria-labelledby="l-export-quoi">
+        <button class="pastille" data-export-quoi="journal" aria-pressed="true">Repas</button><button class="pastille" data-export-quoi="jours" aria-pressed="false">Jours</button>
+      </div>
     </div>
     <p class="doux petit" id="export-apercu" aria-live="polite">&nbsp;</p>
     <p class="erreur" data-erreur="export" role="alert"></p>
@@ -551,6 +639,7 @@
     <li><b>Ton corps au repos</b> : c'est le métabolisme de base, l'énergie dépensée sans bouger. Merlin l'estime avec l'équation de Mifflin-St Jeor (poids, taille, âge, sexe).</li>
     <li><b>Ta journée</b> : ce chiffre est multiplié par un coefficient d'activité, de 1,2 (sédentaire) à 1,9 (extrêmement actif). Ces coefficients sont une convention d'usage courant. On obtient ta dépense du jour.</li>
     <li><b>Pour perdre</b> : Merlin retire un déficit plafonné à 1&nbsp;% de ton poids par semaine, en comptant qu'1&nbsp;kg de masse grasse vaut environ 7&nbsp;700&nbsp;kcal. C'est une approximation : le vrai chiffre change d'une personne et d'un moment à l'autre.</li>
+    <li><b>Lipides et glucides</b> : les protéines d'abord (1,8&nbsp;g par kg), puis les lipides, 1&nbsp;g par kg de poids visé, puis les glucides pour le reste. C'est un repère d'usage courant, pas une norme : règle-les dans Moi → Objectif, en grammes ou en %. Ils ne prennent jamais la place des protéines.</li>
     <li><b>Une estimation</b> : environ ±10&nbsp;% selon les personnes. Ce n'est pas un avis médical.</li>
   </ol>
   <h3>Sources</h3>

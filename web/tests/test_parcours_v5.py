@@ -333,7 +333,8 @@ class Planifier(V5):
                 carte = page.locator(f'[data-jour-carte="{iso(jeudi)}"]')
                 expect(carte).to_contain_text("Skyr")
                 expect(carte).to_contain_text("prévu")
-                expect(page.locator(f'#barres rect[data-jour="{iso(jeudi)}"]')).to_have_class(re.compile(r"\bprevu\b"))
+                # barre du jour : data-jour-barre (data-jour est le bouton qui ouvre le jour, déjà touché par d'autres tests)
+                expect(page.locator(f'#barres rect[data-jour-barre="{iso(jeudi)}"]')).to_have_class(re.compile(r"\bprevu\b"))
                 page.wait_for_timeout(600)
                 self.contrastes(page, f"semaine prochaine {fmt}")
                 # « Copier vers… » depuis la vue Semaine

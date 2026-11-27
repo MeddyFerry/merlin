@@ -1,10 +1,11 @@
 /* Service worker de Merlin : garde la coquille de l'appli pour l'écran hors ligne.
    Les données (/api/) ne sont jamais mises en cache : toujours le réseau. */
 "use strict";
+// v8 : lot web v5 (naviguer dans le temps, planifier la semaine, calendrier, vue Semaine refaite) ;
 // v7 : report de retour-v3 (borne de l'historique) dans le lot web v4, n1 à n3 de la relecture t_1a4091cb ;
 // au-dessus des deux branches réunies : v6 (lot-web-v4, correctifs de la relecture v4) et v5 (main, borne de
 // l'historique ; lot-web-v4 avait aussi pris v5 pour son premier état) ; v4 : retour partout, Merlin a faim (27/11)
-const VERSION = "merlin-coquille-v7";
+const VERSION = "merlin-coquille-v8";
 const COQUILLE = [
   "/",
   "/app.css",
