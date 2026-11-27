@@ -77,7 +77,8 @@ class Api(unittest.TestCase):
     def test_chercher(self):
         code, r = self.json("GET", "/api/chercher?q=saumon")
         self.assertEqual(code, 200)
-        self.assertEqual(r["resultats"][0]["cle"], "ciqual:26036")
+        # test d'interface du 26/11 (Meddy) : pour un seul mot, le saumon cuit passe avant le fumé
+        self.assertEqual(r["resultats"][0]["cle"], "ciqual:26037")
         self.assertEqual(self.json("GET", "/api/chercher?q=")[1]["resultats"], [])
 
     def test_code_barres(self):

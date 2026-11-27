@@ -6,6 +6,9 @@
 Écoute sur 127.0.0.1 seulement (refus d'une autre adresse) : l'accès extérieur
 passe par Tailscale (`tailscale serve`), jamais par une ouverture publique.
 
+En service : web/scripts/lancer.sh, qui passe --env /opt/data/.config/merlin/web.env (réglages du service, lus
+par le serveur lui-même ; test d'interface du 26/11 : sans eux, Merlin tournait « sans compte »).
+
 Compte Google : MERLIN_GOOGLE_CLIENT_ID (identifiant client, public ; aucun secret client) et
 MERLIN_GOOGLE_PROPRIETAIRE (obligatoire : la seule adresse qui reprend les données saisies sans compte),
 plus, au besoin, MERLIN_GOOGLE_EMAILS (autres adresses permises, chacune sur un compte neuf) ; toute autre
@@ -16,18 +19,57 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 
 from .comptes import adresse
 from .donnees import BaseTropRecente, Donnees
+from .portions import Portions
 from .recherche import Catalogue
 from .serveur import creer_serveur
 
 ADRESSES_LOCALES = ("127.0.0.1", "::1", "localhost")
+_CLE_ENV = re.compile(r"^(?:export\s+)?(MERLIN_[A-Z0-9_]+)=(.*)$")
+
+
+def lire_env(chemin: Path) -> dict[str, str]:
+    """Fichier de réglages du service : lignes CLE=valeur (« export » permis, guillemets retirés). Seules les
+    clés MERLIN_* comptent ; le fichier est lu comme du texte, jamais exécuté. Absent : aucun réglage."""
+    try:
+        lignes = chemin.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return {}
+    env = {}
+    for ligne in lignes:
+        m = _CLE_ENV.match(ligne.strip())
+        if not m:
+            continue
+        v = m.group(2).strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+            v = v[1:-1]
+        env[m.group(1)] = v
+    return env
+
+
+def charger_env(argv: list[str]) -> None:
+    """--env FICHIER (avant l'analyse des options, dont les valeurs par défaut lisent l'environnement) :
+    une variable déjà posée dans l'environnement garde sa valeur. Fichier nommé mais absent : une ligne sur
+    stderr (relecture t_7c6e5b36, m8 : un chemin faux faisait tourner Merlin « sans compte » en silence)."""
+    for i, a in enumerate(argv):
+        chemin = a.split("=", 1)[1] if a.startswith("--env=") else argv[i + 1] if a == "--env" and i + 1 < len(argv) else None
+        if chemin:
+            if not Path(chemin).exists():
+                print(f"attention : fichier de réglages --env {chemin} introuvable : aucun réglage lu (sans "
+                      "MERLIN_GOOGLE_CLIENT_ID dans l'environnement, Merlin démarre sans compte)",
+                      file=sys.stderr, flush=True)
+            for k, v in lire_env(Path(chemin)).items():
+                os.environ.setdefault(k, v)
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    charger_env(argv)
     data = Path(os.environ.get("MERLIN_DATA", "/opt/data/merlin_data"))
     p = argparse.ArgumentParser(prog="merlin_web")
     p.add_argument("--catalogue", type=Path, default=data / "db" / "catalogue.db")
@@ -36,6 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=int(os.environ.get("MERLIN_PORT", "8740")))
     p.add_argument("--hote-public", action="append", default=[],
                    help="nom servi par Tailscale (répétable) ; aussi MERLIN_HOTES, séparés par des virgules")
+    p.add_argument("--env", type=Path, help="fichier de réglages MERLIN_*=valeur, lu sans être exécuté")
     p.add_argument("--fuseau", default=os.environ.get("MERLIN_TZ", "Europe/Paris"))
     p.add_argument("--google-client-id", default=os.environ.get("MERLIN_GOOGLE_CLIENT_ID", ""),
                    help="identifiant client OAuth Google (public) ; aussi MERLIN_GOOGLE_CLIENT_ID. Absent : sans compte")
@@ -84,7 +127,9 @@ def main(argv: list[str] | None = None) -> int:
         catalogue.fermer()
         print(f"refusé : {e}", file=sys.stderr)
         return 2
-    srv = creer_serveur(a.hote, a.port, catalogue, donnees, hotes=hotes, fuseau=a.fuseau, google=google)
+    portions = Portions(a.catalogue.parent / "portions.db")  # facultatif : sans lui, pas de portions usuelles
+    srv = creer_serveur(a.hote, a.port, catalogue, donnees, hotes=hotes, fuseau=a.fuseau, google=google,
+                        portions=portions)
     print(f"Merlin sur http://{a.hote}:{srv.server_address[1]} ({len(catalogue.generiques)} génériques en mémoire, "
           f"{'compte Google' if google else 'sans compte'})", file=sys.stderr, flush=True)
     try:
@@ -95,6 +140,7 @@ def main(argv: list[str] | None = None) -> int:
         srv.server_close()
         catalogue.fermer()
         donnees.fermer()
+        portions.fermer()
     return 0
 
 

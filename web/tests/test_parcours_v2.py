@@ -32,7 +32,6 @@ from .fabrique import construire
 
 TELEPHONE = dict(viewport={"width": 390, "height": 844}, device_scale_factor=3, is_mobile=True, has_touch=True,
                  locale="fr-FR", timezone_id="Europe/Paris")
-ONGLETS_ET_RACINES = {"ouverture", "connexion", "jour", "semaine", "moi", "horsligne"}
 SANS_NAVIGATEUR = "Playwright absent : lancer avec /opt/data/venvs/scrapling/bin/python"
 
 
@@ -173,20 +172,19 @@ class RetourEtDonnees(Navigateur):
         self.assertEqual(erreurs, [])
         ctx.close()
 
-    def test_2_chaque_ecran_hors_onglet_a_son_retour(self):
+    def test_2_chaque_ecran_a_son_retour(self):
         ctx, page, erreurs = self.ouvrir()
         page.goto(self.base + "/")
         self.ecran(page, "jour")
         ecrans = page.evaluate("""[...document.querySelectorAll('.screen')].map(s => [s.dataset.id,
             [...s.querySelectorAll(':scope > .retour[data-retour]')].map(b => b.textContent.trim())])""")
+        # retour partout, onglets et premiers écrans compris (demande de Meddy du 27/11, carte t_2bfb73d1) : le
+        # bouton est caché seulement quand rien n'est derrière (tests.test_parcours_retour)
         for id_, boutons in ecrans:
             with self.subTest(ecran=id_):
-                if id_ in ONGLETS_ET_RACINES:
-                    self.assertEqual(boutons, [])
-                else:
-                    self.assertEqual(boutons, ["‹ Retour"])
+                self.assertEqual(boutons, ["‹ Retour"])
         # ajouter → quantité → ‹ → recherche → retour système → jour
-        page.locator(".screen.on").get_by_role("button", name="Ajouter").tap()
+        page.locator(".screen.on").get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajout")
         page.fill("#recherche", "saumon")
         page.locator('#resultats [data-cle="ciqual:26037"]').tap()
@@ -248,15 +246,15 @@ class RetourEtDonnees(Navigateur):
         # ajouter un aliment, recharger : il est au journal
         self.retour(page.locator(".screen.on")).tap()
         self.ecran(page, "moi").get_by_role("button", name="Jour").tap()
-        page.locator(".screen.on").get_by_role("button", name="Ajouter").tap()
+        page.locator(".screen.on").get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajout")
         page.fill("#recherche", "skyr")
         page.locator('#resultats [data-cle="ciqual:19024"]').tap()
         s = self.ecran(page, "portion")
         page.fill("#quantite", "200")
         s.get_by_role("button", name="Matin").tap()
-        s.get_by_role("button", name="Ajouter").tap()
-        self.ecran(page, "ajoute").get_by_role("button", name="Retour", exact=True).tap()
+        s.get_by_role("button", name="Ajouter", exact=True).tap()
+        self.ecran(page, "ajoute").get_by_role("button", name=re.compile(r"^Terminer ")).tap()
         self.ecran(page, "jour")
         page.reload()
         self.ecran(page, "jour")

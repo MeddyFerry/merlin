@@ -1,7 +1,10 @@
 /* Merlin — web app (PWA). Aucune bibliothèque : DOM, fetch, service worker.
    Les textes venus du catalogue (noms de produits) passent toujours par textContent.
-   Navigation : une entrée d'historique par écran (pushState/popstate), donc le retour du système,
-   le bouton « ‹ Retour » et le balayage depuis le bord gauche suivent le même chemin. */
+   Navigation : une entrée d'historique par écran (pushState/popstate), onglets compris, donc le retour du
+   système, le bouton « ‹ Retour » et le balayage depuis le bord gauche suivent le même chemin ; une entrée
+   « garde » sous le premier écran : le retour n'y fait pas sortir de l'appli (demande de Meddy du 27/11) ;
+   40 écrans empilés au plus au-dessus du premier, sous le plafond d'historique des navigateurs (relecture
+   t_b8039a3d, I1). */
 "use strict";
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
@@ -9,7 +12,10 @@
   const REPAS = ["matin", "midi", "soir", "collation"];
   const NOMS_REPAS = { matin: "Matin", midi: "Midi", soir: "Soir", collation: "Collation" };
   const ETAPES = ["poids", "taille", "activite", "objectif", "cible"];
-  const RACINES = ["ouverture", "connexion", "jour", "semaine", "moi", "horsligne"];
+  // écrans qui peuvent ouvrir une session : au fond de la pile, rien n'est derrière eux (pas de « ‹ »)
+  const PREMIERS = ["jour", "ouverture", "connexion", "horsligne"];
+  const AU_REPAS = { matin: "au matin", midi: "au midi", soir: "au soir", collation: "à la collation" };
+  const LE_REPAS = { matin: "le matin", midi: "le midi", soir: "le soir", collation: "la collation" };
   const BORNES = { poids_kg: [30, 300], taille_cm: [120, 230], age: [18, 100], poids_vise_kg: [30, 300] };
   const TYPES_EXPORT = { csv: "text/csv", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
   const RAISONS = {
@@ -34,13 +40,35 @@
     const t = String(input.value || "").replace(/\s/g, "").replace(",", ".");
     return /^\d+(\.\d+)?$/.test(t) ? parseFloat(t) : NaN;
   };
-  const ecrit = (input, v) => { input.value = v == null ? "" : String(v).replace(".", ","); };
+  // bouton « Effacer » (×) d'un champ : visible dès qu'il y a quelque chose à effacer (test d'interface du 26/11)
+  const majEffacer = (input) => {
+    const b = input && input.id ? document.querySelector(`[data-efface="${input.id}"]`) : null;
+    if (b) b.hidden = !input.value;
+  };
+  // curseur d'un grand champ du réglage : champ vide, sa position n'est qu'un repère, pas une valeur à annoncer
+  // (relecture t_7c6e5b36, m6 : le lecteur d'écran disait « 80 » sans rien de saisi)
+  const CURSEURS = { poids: ["poids-curseur", "aucun poids saisi"], vise: ["vise-curseur", "aucun poids visé saisi"] };
+  const majCurseur = (input) => {
+    const [id, vide] = (input && CURSEURS[input.id]) || [];
+    const c = id && document.getElementById(id);
+    if (!c) return;
+    if (input.value.trim()) c.removeAttribute("aria-valuetext");
+    else c.setAttribute("aria-valuetext", vide);
+  };
+  const ecrit = (input, v) => {
+    input.value = v == null ? "" : String(v).replace(".", ",");
+    majEffacer(input);
+    majCurseur(input);
+    majReglage();
+  };
   const dansBornes = (cle, v) => Number.isFinite(v) && v >= BORNES[cle][0] && v <= BORNES[cle][1];
 
   const etat = {
     session: { mode: "sans_compte", connecte: true },
     profil: null,
-    reglage: { poids_kg: 80, taille_cm: 175, age: 35, sexe: "homme", activite: null, objectif: null, poids_vise_kg: null },
+    // aucune valeur inventée (test d'interface du 26/11) : les champs restent vides tant que rien n'est tapé ;
+    // le poids n'est pré-rempli que par une vraie pesée (profil) ou par ce que l'utilisateur a déjà tapé (brouillon)
+    reglage: { poids_kg: null, taille_cm: null, age: null, sexe: "homme", activite: null, objectif: null, poids_vise_kg: null },
     apercu: null, // calcul affiché avant enregistrement
     date: null, // jour affiché, AAAA-MM-JJ (heure locale du téléphone)
     jour: null,
@@ -60,6 +88,18 @@
     idAjout: null, // clé d'idempotence de l'ajout en cours (un réessai ne double pas la ligne)
     scintilleVu: null,
     fichier: null,
+    revelation: false, // moment 1 en cours de lancement (fin du réglage)
+    bilan: null, // moment 8 : { lundi } une fois la carte du lundi demandée dans ce lancement
+    bilanFerme: null, // lundi dont la carte a été fermée
+    quantiteTouchee: false, // quantité choisie à la main : la dernière quantité arrivée après ne l'écrase pas
+    derniereQuantite: null,
+    // retour en arrière (demande de Meddy du 27/11) : rien de ce qui est en cours de saisie ne se perd
+    avantAjout: null, // position, dans l'historique, de l'écran d'où l'ajout est parti (jour ou repas)
+    saisiePortion: null, // quantité et repas choisis pour un aliment, repris si on y revient pendant l'ajout
+    saisies: {}, // texte tapé dans un champ du réglage, même pas encore valable (« 250 » cm), repris au retour
+    // réglage en cours (refait depuis Moi, repris, ou une valeur changée) : ses questions s'écrivent au brouillon ;
+    // un réglage fini qu'on ne fait que retraverser par le retour n'en écrit pas (relecture t_b8039a3d, m1)
+    reglageOuvert: false,
   };
 
   // ---------- outils
@@ -137,9 +177,86 @@
   };
 
   // ---------- navigation : une entrée d'historique par écran
+  // Retour partout (demande de Meddy du 27/11) : chaque écran s'empile, onglets compris ; « ‹ », le balayage depuis
+  // le bord gauche et le retour du système suivent le même chemin (history.back). Chaque entrée garde le jour et le
+  // repas affichés. Sous le premier écran, une entrée « garde » : y revenir ramène au premier écran, l'appli ne se
+  // quitte pas par le retour. La feuille « Comment Merlin calcule » a son entrée : le retour la ferme sans toucher à
+  // l'écran dessous (ni rechargement ni saisie perdue).
   const ENTREES = {};
-  const nav = { pos: 0, attendu: null };
-  const entree = (id) => ({ merlin: 1, pos: nav.pos, ecran: id });
+  // chaque écran s'ouvre en haut ; sans cela, le navigateur remet après coup la position de défilement de
+  // l'entrée et le « ‹ » de l'écran retrouvé peut être hors de l'écran
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  // Borne (relecture t_b8039a3d, I1) : un onglet garde au plus 50 entrées d'historique dans Chromium et Firefox, 100
+  // dans WebKit, et le navigateur élague les plus vieilles, la garde d'abord ; au-delà, la position notée dépasse
+  // l'historique réel et rechargement, minuit et « ‹ » ne mènent plus nulle part. Merlin n'empile donc jamais plus
+  // de PROFONDEUR écrans au-dessus du premier (au plus 43 entrées à lui : la garde, 41 écrans, la feuille). À la
+  // borne, la pile est refaite sur-le-champ, sans traversée, au-dessus d'une nouvelle garde : le premier écran, puis
+  // les DERNIERS derniers écrans, le nouveau compris. Les entrées d'avant restent sous cette garde, hors de portée du
+  // retour, et sont les premières élaguées par le navigateur.
+  const PROFONDEUR = 40, DERNIERS = 20;
+  // pile : entrée de chaque position (miroir de l'historique de cette page) ; ancre : marque de la pile vivante,
+  // portée par chacune de ses entrées ; interne : traversée lancée par Merlin ; couche : la feuille est ouverte,
+  // avec son entrée ; attendu : traversée en route (versRacine, « C'est noté »)
+  const nav = { pos: 0, attendu: null, pile: [], ancre: nouvelId(), couche: false, retireCouche: false,
+    depuisGarde: false, interne: false };
+  const garde = () => ({ merlin: 1, garde: 1, pos: -1, ancre: nav.ancre });
+  const entree = (id, plus = {}) => ({ merlin: 1, ancre: nav.ancre, pos: nav.pos, ecran: id,
+    date: etat.suitAujourdhui ? null : etat.date, repas: etat.repasOuvert, ...plus });
+  // une entrée de plus au-dessus de l'écran affiché ; l'entrée courante remplacée ; le miroir suit l'historique
+  function pousse(id, plus) {
+    nav.pos += 1;
+    const e = entree(id, plus);
+    history.pushState(e, "");
+    nav.pile.length = nav.pos;
+    nav.pile[nav.pos] = e;
+  }
+  function remplace(id, url) {
+    const e = entree(id);
+    history.replaceState(e, "", url);
+    nav.pile[nav.pos] = e;
+  }
+  // À la borne : nouvelle garde sur l'entrée courante, puis le premier écran et les écrans les plus récents,
+  // renumérotés (la feuille, posée sur un écran gardé, ne l'est pas) ; l'écran d'où l'ajout en cours est parti suit.
+  function refaitPile() {
+    const gardees = [[0, nav.pile[0] || { merlin: 1, ecran: racine(), date: null, repas: null }]];
+    for (let i = Math.max(1, nav.pos - (DERNIERS - 2)); i <= nav.pos; i++) {
+      if (nav.pile[i] && !nav.pile[i].couche) gardees.push([i, nav.pile[i]]);
+    }
+    const depart = etat.avantAjout;
+    etat.avantAjout = null;
+    nav.ancre = nouvelId();
+    history.replaceState(garde(), "", "/");
+    nav.pile = [];
+    gardees.forEach(([i, e], n) => {
+      const c = { ...e, ancre: nav.ancre, pos: n };
+      history.pushState(c, "", "/");
+      nav.pile[n] = c;
+      if (i === depart) etat.avantAjout = n;
+    });
+    nav.pos = gardees.length - 1;
+  }
+  // Entrée d'une pile laissée derrière (sous la garde d'une pile refaite, ou écrite par une version d'avant),
+  // atteinte par la liste de l'historique du navigateur : elle devient la garde d'une pile neuve, dont le premier
+  // écran est celui qu'elle montrait, s'il peut l'être (sinon le premier écran de la session).
+  function reancre(s, interne) {
+    nav.attendu = null;
+    nav.couche = false;
+    nav.retireCouche = false;
+    nav.depuisGarde = false;
+    if (!interne) fermeCouches();
+    if ($("#infobulle").open) cacheFeuille();
+    nav.ancre = nouvelId();
+    history.replaceState(garde(), "", "/");
+    if (s && s.ecran) {
+      poseDate(s.date || aujourdhui());
+      if (s.repas) etat.repasOuvert = s.repas;
+    }
+    const id = ecranValide(s && s.ecran ? s.ecran : racine());
+    nav.pos = -1;
+    nav.pile = [];
+    pousse(id);
+    afficher(id);
+  }
   const racine = () => {
     if (etat.session.mode === "google" && !etat.session.connecte) return "connexion";
     return etat.profil ? "jour" : "ouverture";
@@ -156,19 +273,48 @@
     if (id === "repas" && !etat.repasOuvert) return "jour";
     return id;
   }
+  // « ‹ » : partout où un écran est derrière ; au fond de la pile, sur un écran qui n'ouvre pas une session (Semaine,
+  // Moi…), il ramène au premier écran ; la connexion n'a rien derrière elle (sans compte, tout y ramène)
+  const peutRevenir = () => etat.ecran !== "connexion" && (nav.pos > 0 || !PREMIERS.includes(etat.ecran));
+  function majRetour() {
+    const b = $(`.screen[data-id="${etat.ecran}"] > .retour`);
+    if (b) b.hidden = !peutRevenir();
+  }
+  const couchesOuvertes = () => !!(bulle || groupe || $("#infobulle").open);
+  // le retour ferme ce qui est posé sur l'écran : bulle d'aide (comptée vue, comme un toucher), moments
+  function fermeCouches() {
+    passeBulle();
+    finGroupe(groupe);
+  }
   function afficher(id) {
-    // retour du système pendant que l'infobulle est ouverte : elle ne reste pas sur l'écran suivant (relecture v2, m8)
+    // champ quitté par un changement d'écran (retour sans « OK ») : sa sortie se fait ici, avant que l'écran ne se
+    // cache, quel que soit le navigateur (Mes infos enregistre la valeur tapée ; rien ne se perd)
+    const actif = document.activeElement;
+    const ecranActif = actif && actif.closest && actif.closest(".screen");
+    if (ecranActif && ecranActif.dataset.id !== id && actif.matches("input, select")) actif.blur();
+    // la feuille ne reste pas sur l'écran suivant (relecture v2, m8) ; son entrée d'historique reste derrière
     const info = $("#infobulle");
-    if (info && info.open) { ouvreur = null; if (typeof info.close === "function") info.close(); else info.removeAttribute("open"); }
+    if (info && info.open) { ouvreur = null; nav.couche = false; cacheFeuille(); }
+    if (etat.ecran === "portion" && id !== "portion" && id !== "ajoute") noteSaisiePortion();
     for (const s of $$(".screen")) {
       const on = s.dataset.id === id;
       s.classList.toggle("on", on);
       s.style.transform = "";
-      if (on && s.dataset.id === "calcul") { s.classList.remove("calcul"); void s.offsetWidth; s.classList.add("calcul"); }
+      if (on && s.dataset.id === "calcul") {
+        // moment 1 : la révélation se joue à la fin du réglage seulement ; revenir sur l'écran montre le chiffre posé
+        s.classList.remove("calcul");
+        s.classList.toggle("fini", !etat.revelation);
+        void s.offsetWidth;
+        s.classList.add("calcul");
+      }
     }
     etat.ecran = id;
+    majRetour();
+    if (id !== "jour") retireBulle();
+    for (const i of $$(`.screen[data-id="${id}"] input`)) majEffacer(i);
     if (id !== "scan") arreteCamera();
-    if (ETAPES.includes(id)) noteBrouillon();
+    // l'étape atteinte s'écrit au brouillon pendant un réglage en cours, pas pendant la traversée d'un réglage fini
+    if (ETAPES.includes(id) && (!etat.profil || etat.reglageOuvert)) noteBrouillon();
     window.scrollTo(0, 0);
     const t = $(`.screen[data-id="${id}"] [tabindex="-1"]`);
     if (t) t.focus({ preventScroll: true });
@@ -177,47 +323,101 @@
   }
   // mode : « pousser » (nouvelle entrée), « remplacer » (même entrée)
   function montre(id, { mode = "pousser" } = {}) {
-    if (mode === "pousser" && etat.ecran === id) return afficher(id);
-    if (mode === "pousser" && etat.ecran && RACINES.includes(id) && RACINES.includes(etat.ecran) && nav.pos === 0) {
-      mode = "remplacer"; // d'un onglet à l'autre : pas d'empilement
+    if (mode === "pousser" && etat.ecran === id) {
+      remplace(id); // même écran, autre date (onglet Jour) : l'entrée suit
+      return afficher(id);
     }
     if (mode === "pousser" && etat.ecran) {
-      nav.pos += 1;
-      history.pushState(entree(id), "");
+      if (nav.pos >= PROFONDEUR) refaitPile(); // borne : jamais plus de PROFONDEUR écrans au-dessus du premier
+      pousse(id);
     } else {
-      history.replaceState(entree(id), "", location.pathname === "/" ? undefined : "/");
+      remplace(id, location.pathname === "/" ? undefined : "/");
     }
     afficher(id);
   }
-  // Revient au fond de la pile (onglet) en effaçant les écrans traversés.
+  const va = (delta) => { nav.interne = true; history.go(delta); };
+  // Revient au fond de la pile en effaçant les écrans traversés (rechargement, passage de minuit).
   function versRacine(id) {
     if (nav.pos <= 0) { nav.pos = 0; return montre(id, { mode: "remplacer" }); }
-    nav.attendu = id;
-    history.go(-nav.pos);
+    nav.attendu = { id };
+    va(-nav.pos);
   }
   function retour() {
-    if (nav.pos > 0) history.back();
-    else if (!RACINES.includes(etat.ecran)) montre(racine(), { mode: "remplacer" });
+    if (nav.attendu) return; // un retour est déjà en route
+    if ($("#infobulle").open) return cacheFeuille(); // la feuille d'abord : son entrée part avec elle
+    fermeCouches();
+    if (nav.pos > 0) va(-1);
+    else if (peutRevenir()) montre(racine(), { mode: "remplacer" });
+  }
+  // « C'est noté » s'affiche tout de suite ; puis l'historique reprend juste au-dessus de l'écran d'où l'ajout est
+  // parti : le retour y mène (demande de Meddy du 27/11, point 4), la recherche et la quantité ne sont plus derrière
+  function noteAjoute() {
+    const p0 = etat.avantAjout;
+    if (p0 == null || p0 >= nav.pos) return montre("ajoute", { mode: "remplacer" });
+    afficher("ajoute");
+    nav.attendu = { pousser: "ajoute" };
+    va(p0 - nav.pos);
   }
   window.addEventListener("popstate", (e) => {
     const s = e.state && e.state.merlin ? e.state : null;
-    nav.pos = s ? s.pos : 0;
-    if (nav.attendu) {
-      const id = nav.attendu;
-      nav.attendu = null;
-      return montre(ecranValide(id), { mode: "remplacer" });
+    const interne = nav.interne;
+    nav.interne = false;
+    if (!s || s.ancre !== nav.ancre) return reancre(s, interne); // pile laissée derrière (borne, version d'avant)
+    if (s.garde) {
+      // sous le premier écran : le retour ferme ce qui est posé dessus, et l'appli reste ouverte
+      if (!interne) { fermeCouches(); if ($("#infobulle").open) { nav.couche = false; cacheFeuille(); } }
+      nav.depuisGarde = true;
+      nav.pos = 0;
+      history.forward();
+      return;
     }
-    const id = ecranValide(s ? s.ecran : racine());
-    if (s && id !== s.ecran) history.replaceState(entree(id), "");
+    const avant = nav.pos;
+    nav.pos = s.pos;
+    if (nav.depuisGarde) {
+      nav.depuisGarde = false;
+      if (s.ecran === etat.ecran && !s.couche) { nav.pile[nav.pos] = s; return majRetour(); }
+    }
+    if (nav.retireCouche) { // feuille fermée (« Fermer », voile, Échap) : son entrée est partie, l'écran reste
+      nav.retireCouche = false;
+      if (s.ecran === etat.ecran) return majRetour();
+    }
+    if (nav.attendu) {
+      const a = nav.attendu;
+      nav.attendu = null;
+      if (a.pousser) { // l'écran est déjà affiché : son entrée remplace celles qu'on vient de quitter
+        pousse(a.pousser);
+        return majRetour();
+      }
+      return montre(ecranValide(a.id), { mode: "remplacer" });
+    }
+    if (nav.couche) {
+      // retour du système, feuille ouverte : elle se ferme ; l'écran dessous ne se recharge pas (saisie gardée)
+      nav.couche = false;
+      cacheFeuille();
+      if (s.ecran === etat.ecran && s.pos === avant - 1) return majRetour();
+    }
+    if (s.couche && s.ecran === etat.ecran) { // en avant, vers la feuille : elle se rouvre
+      nav.couche = true;
+      montreFeuille();
+      return majRetour();
+    }
+    if (!interne) fermeCouches();
+    poseDate(s.date || aujourdhui());
+    if (s.repas) etat.repasOuvert = s.repas;
+    const id = ecranValide(s.ecran);
+    if (id !== s.ecran || s.couche) remplace(id);
+    else nav.pile[nav.pos] = s;
     afficher(id);
   });
 
-  // Balayage depuis le bord gauche (la PWA plein écran d'iOS n'a pas de bouton retour).
+  // Balayage depuis le bord gauche (la PWA plein écran d'iOS n'a pas de bouton retour) : partout où « ‹ » mène
+  // quelque part, et pour fermer ce qui est posé sur l'écran ; jamais depuis un curseur (glisser n'est pas revenir).
   let geste = null;
   const BORD = 24, SEUIL = 70;
   document.addEventListener("touchstart", (e) => {
     const t = e.touches[0];
-    geste = e.touches.length === 1 && t.clientX <= BORD && !RACINES.includes(etat.ecran) && !$("#infobulle").open
+    const surCurseur = e.target && e.target.closest && e.target.closest('input[type="range"]');
+    geste = e.touches.length === 1 && t.clientX <= BORD && !surCurseur && (peutRevenir() || couchesOuvertes())
       ? { x: t.clientX, y: t.clientY, dx: 0, dy: 0, pos: nav.pos } : null;
   }, { passive: true });
   document.addEventListener("touchmove", (e) => {
@@ -227,7 +427,7 @@
     geste.dy = t.clientY - geste.y;
     const ecran = $(".screen.on");
     if (Math.abs(geste.dy) > 60 && Math.abs(geste.dy) > geste.dx) { geste = null; if (ecran) ecran.style.transform = ""; return; }
-    if (ecran && !reduit() && geste.dx > 0) ecran.style.transform = `translateX(${Math.min(geste.dx, 160) * 0.4}px)`;
+    if (ecran && !reduit() && geste.dx > 0 && !$("#infobulle").open) ecran.style.transform = `translateX(${Math.min(geste.dx, 160) * 0.4}px)`;
   }, { passive: true });
   const finGeste = (valide) => () => {
     const g = geste;
@@ -253,10 +453,17 @@
       }
     }
   }
-  // ---------- effets (demande de Meddy du 26/11) : courts (< 1 s), palette de la maquette, transform et
+  // ---------- effets (demande de Meddy du 26/11) : courts (< 1 s), couleurs lues dans les jetons CSS, transform et
   // opacity seulement ; aucun avec « réduire les animations », aucun sur un écran qui montre le logo ;
   // l'action n'attend jamais l'effet (les particules vivent dans <body>, par-dessus l'écran suivant).
-  const PALETTE = ["#7161ef", "#957fef", "#b79ced", "#dec0f1", "#caf0f8"];
+  const jeton = (nom) => getComputedStyle(document.documentElement).getPropertyValue(nom).trim();
+  const couleurs = (...noms) => noms.map(jeton);
+  const VIOLETS = () => couleurs("--violet", "--violet-nuit", "--creme", "--info", "--violet-nuit");
+  const DORES = () => couleurs("--dore", "--creme", "--dore", "--violet-nuit", "--dore");
+  const MENTHES = () => couleurs("--menthe", "--creme", "--dore", "--menthe", "--info");
+  // app.css est chargé avant ce script (feuille bloquante, script « defer ») : les jetons sont lisibles ici
+  let PALETTE = VIOLETS();
+  const palette = () => (PALETTE.every(Boolean) ? PALETTE : (PALETTE = VIOLETS()));
   const effetsPermis = () => !reduit() && !$(".screen.on .medaillon");
   function particule(classe, x, y, vars, couleur, parent = document.body) {
     const s = document.createElement("span");
@@ -271,22 +478,23 @@
     return s;
   }
   const hasard = (a, b) => a + Math.random() * (b - a);
-  function etincelles(x, y) {
+  function etincelles(x, y, teintes = palette(), n = 22) {
     if (!effetsPermis()) return;
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, d = hasard(40, 130);
       particule("etincelle", x, y, { "--dx": `${Math.cos(a) * d}px`, "--dy": `${Math.sin(a) * d - 30}px` },
-        PALETTE[i % PALETTE.length]);
+        teintes[i % teintes.length]);
     }
   }
-  // poussière qui s'échappe du « + »
-  function poudre(bouton) {
+  // poussière qui s'échappe du « + » (ou du chapeau, à la fin du réglage)
+  function poudre(bouton, n = 16, haut = false, teintes = palette()) {
     if (!effetsPermis()) return;
     const r = bouton.getBoundingClientRect();
-    for (let i = 0; i < 16; i++) {
-      const a = hasard(-Math.PI * 0.95, -Math.PI * 0.05), d = hasard(30, 90);
-      particule("poudre", r.left + r.width / 2 + hasard(-12, 12), r.top + r.height / 2 + hasard(-8, 8),
-        { "--dx": `${Math.cos(a) * d}px`, "--dy": `${Math.sin(a) * d}px` }, PALETTE[i % PALETTE.length]);
+    const y0 = haut ? r.top + r.height * 0.3 : r.top + r.height / 2;
+    for (let i = 0; i < n; i++) {
+      const a = hasard(-Math.PI * 0.95, -Math.PI * 0.05), d = hasard(30, haut ? 140 : 90);
+      particule("poudre", r.left + r.width / 2 + hasard(-r.width * 0.25, r.width * 0.25), y0 + hasard(-8, 8),
+        { "--dx": `${Math.cos(a) * d}px`, "--dy": `${Math.sin(a) * d}px` }, teintes[i % teintes.length]);
     }
   }
   // traînée d'étoiles derrière le pouce du curseur des grammes
@@ -299,24 +507,25 @@
     const min = +curseur.min || 0, max = +curseur.max || 100;
     const x = r.left + ((curseur.valueAsNumber - min) / (max - min)) * r.width;
     particule("trainee", x + hasard(-6, 6), r.top + r.height / 2 + hasard(-6, 6),
-      { "--dx": `${hasard(-14, 14)}px`, "--dy": `${hasard(-26, -12)}px` }, PALETTE[Math.floor(hasard(0, 5))]);
+      { "--dx": `${hasard(-14, 14)}px`, "--dy": `${hasard(-26, -12)}px` }, palette()[Math.floor(hasard(0, palette().length))]);
   }
-  // petite pluie d'étoiles (pesée enregistrée, fin du réglage)
-  function pluie() {
+  // pluie d'étoiles : violette à la fin du réglage, dorée pour une pesée, un jalon ou une série
+  function pluie(teintes = palette(), n = 18) {
     if (!effetsPermis()) return;
     const l = window.innerWidth;
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < n; i++) {
       const s = particule("pluie", hasard(0.06, 0.94) * l, hasard(-10, 40),
-        { "--dy": `${hasard(120, 260)}px`, "--r": `${hasard(-90, 90)}deg` }, PALETTE[i % PALETTE.length]);
+        { "--dy": `${hasard(120, 260)}px`, "--r": `${hasard(-90, 90)}deg` }, teintes[i % teintes.length]);
       s.style.animationDelay = `${hasard(0, 0.06).toFixed(2)}s`;
     }
   }
-  // anneau du jour qui scintille quand la cible est atteinte (± 5 %), une fois par jour et par lancement
+  // moment 4 : l'anneau passe en menthe et scintille quand la cible est atteinte (± 5 %, calculé par le
+  // serveur), une fois par jour et par lancement
   function scintilleAnneau(j, delai) {
-    if (!j.cible_kcal || Math.abs(j.mange_kcal - j.cible_kcal) > 0.05 * j.cible_kcal) return;
-    if (etat.scintilleVu === j.date || !effetsPermis()) return;
+    if (j.etat !== "atteinte" || etat.scintilleVu === j.date || !effetsPermis()) return;
     etat.scintilleVu = j.date;
     const anneau = $("#anneau");
+    const teintes = MENTHES();
     setTimeout(() => {
       if (etat.ecran !== "jour") return;
       anneau.classList.add("scintille");
@@ -325,10 +534,81 @@
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * Math.PI * 2 + hasard(-0.15, 0.15);
         particule("etoile-anneau", cx + Math.cos(a) * rayon, cy + Math.sin(a) * rayon,
-          { "--dx": `${Math.cos(a) * 18}px`, "--dy": `${Math.sin(a) * 18}px` }, PALETTE[i % PALETTE.length]);
+          { "--dx": `${Math.cos(a) * 18}px`, "--dy": `${Math.sin(a) * 18}px` }, teintes[i % teintes.length]);
       }
       setTimeout(() => anneau.classList.remove("scintille"), 950);
     }, delai);
+  }
+
+  // ---------- moments (lot web v3) : le serveur décide (merlin_web/moments.py), l'appli montre.
+  // Carte qui se pose en haut de l'écran, part seule avant 2 s, toucher pour passer ; ne bloque rien.
+  // Lecteur d'écran : la même phrase dans #annonce. « Réduire les animations » : pas de carte ni de particule.
+  const NS = "http://www.w3.org/2000/svg";
+  const PICTOS = {
+    etoile: ["M12 2.5 C 12.7 7.8, 15.6 10.8, 21.5 12 C 15.6 13.2, 12.8 16.2, 12 21.5 C 11.1 16.2, 8.3 13.2, 2.5 12 C 8.3 10.8, 11.2 7.8, 12 2.5 Z", true],
+    coche: ["M5 12.5 L 10 17 L 19 7", false],
+    anneau: ["M12 3.5 C 17 3.5, 20.5 7.2, 20.5 12 C 20.5 16.8, 16.8 20.5, 12 20.5 C 7.2 20.5, 3.5 16.8, 3.5 12 C 3.5 8.5, 5.3 5.8, 8 4.4 M8.2 12.2 L 11 15 L 16 9", false],
+    calendrier: ["M4.5 6.5 L 19.5 6.5 L 19.5 20 L 4.5 20 Z M4.5 10.5 L 19.5 10.5 M8.5 4 L 8.5 8 M15.5 4 L 15.5 8 M9 15.3 L 11.2 17.4 L 15.3 13", false],
+    vague: ["M3 15 C 6 11, 8 11, 10.5 13.5 C 13 16, 15 15.5 17 12 L 20.5 7.5 M15.8 7.2 L 20.7 7.3 L 20.4 12", false],
+    balance: ["M5.5 5.5 L 18.5 5.5 C 19.6 5.5, 20 6, 20 7 L 20 19 C 20 19.8, 19.6 20.2, 18.8 20.2 L 5.2 20.2 C 4.4 20.2, 4 19.8, 4 19 L 4 7 C 4 6, 4.5 5.5, 5.5 5.5 Z M8 11 C 8.5 8, 15.5 8, 16 11 M12 11 L 14 8.8", false],
+  };
+  const PICTO_DE = { premier: "etoile", serie: "calendrier", cible: "anneau", proteines: "coche", depassement: "vague",
+    pesee: "balance", jalon: "etoile" };
+  function picto(nom) {
+    const [d, plein] = PICTOS[nom] || PICTOS.etoile;
+    const s = document.createElementNS(NS, "svg");
+    s.setAttribute("viewBox", "0 0 24 24");
+    s.setAttribute("class", plein ? "picto plein" : "picto");
+    s.setAttribute("aria-hidden", "true");
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d);
+    s.append(p);
+    return s;
+  }
+  // Les moments d'une même action arrivent ensemble (deux cartes au plus, la plus importante en haut ; le
+  // serveur les trie) et repartent ensemble : jamais plus de 2 s d'écran, quelle que soit l'action.
+  const MAX_CARTES = 2;
+  let groupe = null;
+  function annonce(liste) {
+    $("#annonce").textContent = liste.map((m) => `${m.titre}.${m.texte ? ` ${m.texte}` : ""}`).join(" ");
+  }
+  function effetsDuMoment(m, carte) {
+    const r = carte.getBoundingClientRect();
+    const x = r.left + 32, y = r.top + r.height / 2;
+    if (m.type === "premier") etincelles(x, y, VIOLETS(), 18);
+    else if (m.type === "proteines" || m.type === "cible") etincelles(x, y, MENTHES(), 14);
+    else if (m.type === "serie" || m.type === "jalon") pluie(DORES(), 26);
+    else if (m.type === "pesee") pluie(DORES(), 12);
+  }
+  function finGroupe(g) {
+    if (!g || g.fini) return;
+    g.fini = true;
+    clearTimeout(g.minute);
+    for (const c of g.cartes) c.remove();
+    if (groupe === g) groupe = null;
+  }
+  function joueMoments(liste) {
+    if (!liste || !liste.length) return;
+    annonce(liste); // lecteur d'écran : tous les moments, même ceux qui n'ont pas de carte
+    if (reduit()) return; // coupés : l'information reste à l'écran (anneau, badge, bandeau) et dans #annonce
+    finGroupe(groupe); // une nouvelle action remplace les cartes encore posées
+    const g = { cartes: [], fini: false, minute: null };
+    liste.slice(0, MAX_CARTES).forEach((m, i) => {
+      const carte = el("div", { class: i ? "moment second" : "moment", "data-moment": m.type, "data-ton": m.ton },
+        el("span", { class: "disque" }, picto(PICTO_DE[m.type])),
+        el("div", {}, el("p", { class: "moment-titre", texte: m.titre }), m.texte ? el("p", { class: "moment-texte", texte: m.texte }) : null));
+      carte.addEventListener("animationend", (e) => { if (e.animationName === "envol" && i === 0) finGroupe(g); });
+      carte.addEventListener("click", () => { // toucher pour passer
+        for (const c of g.cartes) c.classList.add("passe");
+        clearTimeout(g.minute);
+        g.minute = setTimeout(() => finGroupe(g), 200);
+      });
+      g.cartes.push(carte);
+      $("#moments").append(carte);
+    });
+    g.minute = setTimeout(() => finGroupe(g), 1950); // garde-fou : jamais plus de 2 s à l'écran
+    groupe = g;
+    effetsDuMoment(liste[0], g.cartes[0]); // les effets du plus important seulement : un seul élément qui bouge
   }
   // légère lueur sous le doigt, sur les boutons principaux seulement
   document.addEventListener("pointerdown", (e) => {
@@ -351,8 +631,10 @@
   }
 
   // ---------- réglage (5 questions) ; le brouillon est écrit côté serveur à chaque changement
+  // (une valeur changée rouvre le réglage : la suite de ses questions s'écrit aussi)
   let minuteBrouillon = null;
   function noteBrouillon() {
+    etat.reglageOuvert = true;
     clearTimeout(minuteBrouillon);
     minuteBrouillon = setTimeout(async () => {
       const reglage = {};
@@ -380,17 +662,23 @@
       const v = c.valueAsNumber;
       etat.reglage[cle] = v;
       ecrit(n, v);
+      noteSaisie(n);
       noteBrouillon();
       if (cle === "poids_vise_kg") apercuDiffere();
     });
   }
+  // texte tapé dans un champ du réglage : repris tel quel au retour sur sa question, même pas encore valable
+  // (« 250 » cm, « 7 » pour 79 kg), pour ne rien perdre (27/11) ; le poids visé, tant que l'objectif est le même
+  const CHAMPS_REGLAGE = ["poids", "taille", "age", "vise"];
+  const noteSaisie = (input) => { etat.saisies[input.id] = { texte: input.value, objectif: etat.reglage.objectif }; };
+  const saisie = (id, v) => (etat.saisies[id] ? etat.saisies[id].texte : v);
   ENTREES.poids = () => {
-    ecrit($("#poids"), etat.reglage.poids_kg);
-    $("#poids-curseur").value = String(etat.reglage.poids_kg);
+    ecrit($("#poids"), saisie("poids", etat.reglage.poids_kg));
+    $("#poids-curseur").value = String(etat.reglage.poids_kg ?? 80); // position du curseur seulement, pas une valeur
   };
   ENTREES.taille = () => {
-    ecrit($("#taille"), etat.reglage.taille_cm);
-    ecrit($("#age"), etat.reglage.age);
+    ecrit($("#taille"), saisie("taille", etat.reglage.taille_cm));
+    ecrit($("#age"), saisie("age", etat.reglage.age));
     for (const b of $$("[data-sexe]")) b.setAttribute("aria-pressed", String(b.dataset.sexe === etat.reglage.sexe));
   };
   ENTREES.activite = () => { for (const b of $$("[data-activite]")) b.classList.toggle("on", b.dataset.activite === etat.reglage.activite); };
@@ -398,14 +686,35 @@
   ENTREES.cible = async () => {
     const r = etat.reglage;
     const ok = r.poids_vise_kg != null && (r.objectif === "perdre" ? r.poids_vise_kg < r.poids_kg : r.poids_vise_kg > r.poids_kg);
-    if (!ok) r.poids_vise_kg = r.objectif === "perdre" ? Math.round(r.poids_kg * 0.9) : Math.round(r.poids_kg + 3);
-    ecrit($("#vise"), r.poids_vise_kg);
-    $("#vise-curseur").value = String(r.poids_vise_kg);
-    await apercu();
+    if (!ok) r.poids_vise_kg = null; // pas de poids visé proposé d'office : l'utilisateur le tape
+    const tape = etat.saisies.vise;
+    ecrit($("#vise"), tape && tape.objectif === r.objectif ? tape.texte : r.poids_vise_kg);
+    $("#vise-curseur").value = String(r.poids_vise_kg ?? Math.round(r.objectif === "perdre" ? r.poids_kg - 5 : r.poids_kg + 3));
+    $("#vise-date").textContent = "\u00a0";
+    erreur("cible", "");
+    if (r.poids_vise_kg != null) await apercu();
   };
   ENTREES.calcul = () => {
-    if (etat.profil) $("#calcul-kcal").textContent = ent(etat.profil.calcul.cible_kcal);
+    if (etat.profil) { $("#calcul-kcal").textContent = ent(etat.profil.calcul.cible_kcal); phraseCible(etat.profil.calcul); }
   };
+  // « par jour pour atteindre 77 kg vers le 9 mars » (test d'interface du 26/11, point 8)
+  function phraseCible(c) {
+    const z = $("#calcul-phrase");
+    z.textContent = "";
+    if (c.objectif === "garder" || c.poids_vise_kg == null) { z.textContent = "par jour pour garder ton poids"; return; }
+    z.append(`par jour pour atteindre ${dec(c.poids_vise_kg)} kg`);
+    if (c.date_visee) {
+      const an = c.date_visee.slice(0, 4) !== aujourdhui().slice(0, 4) ? ` ${c.date_visee.slice(0, 4)}` : "";
+      z.append(" vers le ", el("b", { texte: dateFr(c.date_visee, { day: "numeric", month: "long" }) + an }));
+    }
+  }
+  // « Suivant » et « Que Merlin calcule » attendent une valeur tapée
+  function majReglage() {
+    const plein = (sel) => !!$(sel).value.trim();
+    $('[data-suivant="poids"]').disabled = !plein("#poids");
+    $('[data-suivant="taille"]').disabled = !(plein("#taille") && plein("#age"));
+    $("#calculer").disabled = !plein("#vise");
+  }
 
   function valideNombre(v, lo, hi, texte) {
     if (!Number.isFinite(v) || v < lo || v > hi) throw new Error(`${texte} : entre ${lo} et ${hi}.`);
@@ -444,12 +753,34 @@
 
   async function enregistre() {
     clearTimeout(minuteBrouillon); // le réglage terminé remplace le brouillon (effacé par le serveur)
+    etat.saisies = {};
+    if (etat.reglage.objectif !== "garder") etat.reglage.poids_vise_kg = valideNombre(lire($("#vise")), 30, 300, "Poids visé");
     const r = await api("PUT", "/api/profil", etat.reglage);
     etat.profil = r.profil;
+    etat.reglageOuvert = false; // réglage fini : le retraverser n'écrit plus de brouillon (m1)
     $("#calcul-kcal").textContent = ent(r.profil.calcul.cible_kcal);
+    phraseCible(r.profil.calcul);
     poseDate(aujourdhui());
+    etat.revelation = true;
     montre("calcul");
-    pluie();
+    etat.revelation = false;
+    revelation();
+  }
+  // moment 1 (lot web v3) : le chiffre sort du chapeau (CSS, 1,4 s), dans une poussière violette ;
+  // toucher l'écran passe la révélation (classe « fini »). Rien si « réduire les animations ».
+  let minutesRevelation = [];
+  function revelation() {
+    for (const m of minutesRevelation) clearTimeout(m);
+    const chapeau = $('.screen[data-id="calcul"] .chapeau-calcul');
+    const souffle = () => { if (etat.ecran === "calcul" && !$('.screen[data-id="calcul"]').classList.contains("fini")) poudre(chapeau, 14, true, VIOLETS()); };
+    souffle();
+    if (etat.ecran === "calcul") pluie(VIOLETS(), 14); // pluie d'étoiles violette : le réglage est fini
+    minutesRevelation = [setTimeout(souffle, 350), setTimeout(souffle, 700)];
+  }
+  function passeRevelation() {
+    for (const m of minutesRevelation) clearTimeout(m);
+    $('.screen[data-id="calcul"]').classList.add("fini");
+    for (const p of $$(".effet.poudre")) p.remove();
   }
 
   // ---------- voir le calcul
@@ -479,18 +810,27 @@
       const de = etat.animerDe;
       etat.animerDe = null;
       rendJour(etat.jour, de);
-      return;
+    } else {
+      rendJour(await api("GET", `/api/jour?date=${etat.date}`));
     }
-    rendJour(await api("GET", `/api/jour?date=${etat.date}`));
+    await bilanDuLundi();
+    setTimeout(montreBulle, 450); // première utilisation : trois bulles, une fois
   };
   function rendJour(j, de = null) {
     etat.jour = j;
     $("#t-jour").textContent = majuscule(dateFr(j.date, { weekday: "long", day: "numeric", month: "long" }));
     $("#vers-aujourdhui").hidden = j.date === aujourdhui();
     const reste = j.reste_kcal;
-    const trop = reste != null && reste < 0;
-    $("#anneau").classList.toggle("trop", trop);
-    $("#reste-libelle").textContent = trop ? "de trop" : "à manger";
+    const dessus = reste != null && reste < 0;
+    // état du jour calculé par le serveur (moments.py) : menthe dans la cible à ± 5 %, corail en accent au-delà ;
+    // chaque couleur a son mot (WCAG 1.4.1)
+    const anneau = $("#anneau");
+    anneau.classList.toggle("atteinte", j.etat === "atteinte");
+    anneau.classList.toggle("depasse", j.etat === "depasse");
+    $("#reste-libelle").textContent = dessus ? "au-dessus" : "à manger";
+    $("#etat-anneau").hidden = j.etat !== "atteinte";
+    $("#badge-proteines").hidden = !j.proteines_atteintes;
+    montreBandeau($("#bandeau-depassement"), j, de != null);
     const frac = j.cible_kcal ? Math.min(1, Math.max(0, j.mange_kcal / j.cible_kcal)) : 0;
     const arc = $("#arc");
     const pose = () => { arc.style.strokeDashoffset = String(CIRC * (1 - frac)); };
@@ -500,12 +840,116 @@
     scintilleAnneau(j, de != null ? 1100 : 150); // après le remplissage de l'arc
     $("#prot").textContent = ent(j.proteines_g);
     $("#prot-cible").textContent = ent(j.cible_proteines_g);
+    // lignes visiblement touchables (test d'interface du 26/11) : chevron, et « + ajouter » sur un repas vide
     const z = $("#repas-liste");
     z.textContent = "";
     for (const r of REPAS) {
       const info = j.repas[r];
-      z.append(el("button", { class: "ligne", "data-ouvre-repas": r, onclick: () => { etat.repasOuvert = r; montre("repas"); } },
-        el("span", { texte: NOMS_REPAS[r] }), el("span", { class: "gris num", texte: info.lignes.length ? ent(info.energie_kcal) : "—" })));
+      const vide = !info.lignes.length;
+      z.append(el("button", { class: vide ? "ligne vide" : "ligne", "data-ouvre-repas": r,
+        onclick: () => { etat.repasOuvert = r; montre("repas"); } },
+        el("span", { texte: NOMS_REPAS[r] }),
+        vide ? el("span", { class: "ajouter-repas", texte: "+ ajouter" }) : el("span", { class: "gris num", texte: ent(info.energie_kcal) }),
+        el("span", { class: "chevron", "aria-hidden": "true", texte: "›" })));
+    }
+    $("#invitation").hidden = !!j.nb_lignes; // journée vide : une invitation et une flèche vers le « + »
+  }
+
+  // ---------- première utilisation : trois bulles successives (le +, un repas, l'anneau), passées d'un toucher
+  // n'importe où (elles ne bloquent rien : le toucher fait aussi son effet), vues une fois sur ce téléphone
+  const CLE_BULLES = "merlin.bulles-vues";
+  const BULLES = [
+    ["plus", ".screen.on .plus", "Touche le + pour noter ce que tu manges.", "dessus"],
+    ["repas", ".screen.on [data-ouvre-repas]", "Touche un repas pour voir, ajouter ou retirer ce qu'il contient.", "dessous"],
+    ["anneau", "#anneau", "L'anneau se remplit au fil du jour. Au centre : ce qu'il te reste.", "dessous"],
+  ];
+  let bulle = null;
+  const bullesVues = () => { try { return Number(localStorage.getItem(CLE_BULLES)) || 0; } catch { return BULLES.length; } };
+  function retireBulle() { if (bulle) { bulle.remove(); bulle = null; } document.body.classList.remove("bulle-plus"); }
+  function montreBulle() {
+    const i = bullesVues();
+    if (bulle || etat.ecran !== "jour" || i >= BULLES.length || $("#infobulle").open) return;
+    if (geste) { setTimeout(montreBulle, 300); return; } // balayage en cours : la bulle attend sa fin
+    const [nom, sel, texte, cote] = BULLES[i];
+    const cible = $(sel);
+    if (!cible) return;
+    bulle = el("div", { class: `bulle ${cote}`, "data-bulle": nom, role: "note" },
+      el("p", { texte }), el("small", { texte: `${i + 1} sur ${BULLES.length} · touche pour continuer` }));
+    document.body.append(bulle);
+    // lecteur d'écran : la bulle est lue dans la zone vivante polie (relecture t_7c6e5b36, m6)
+    $("#annonce").textContent = `${texte} Astuce ${i + 1} sur ${BULLES.length}.`;
+    document.body.classList.toggle("bulle-plus", nom === "plus"); // elle dit la même chose que l'invitation
+    const r = cible.getBoundingClientRect(), b = bulle.getBoundingClientRect();
+    const x = Math.min(innerWidth - b.width - 12, Math.max(12, r.left + r.width / 2 - b.width / 2));
+    const y = cote === "dessus" ? r.top - b.height - 16 : r.bottom + 16;
+    bulle.style.left = `${x + scrollX}px`;
+    bulle.style.top = `${Math.max(8, y) + scrollY}px`;
+    bulle.style.setProperty("--pointe", `${Math.round(r.left + r.width / 2 - x)}px`);
+  }
+  function passeBulle() {
+    if (!bulle) return;
+    retireBulle();
+    try { localStorage.setItem(CLE_BULLES, String(bullesVues() + 1)); } catch { /* stockage refusé */ }
+    setTimeout(montreBulle, 260);
+  }
+  document.addEventListener("pointerdown", passeBulle, { capture: true, passive: true });
+  // au clavier, Entrée, Échap ou Espace font comme un toucher (relecture t_7c6e5b36, m6) : la touche garde son effet
+  document.addEventListener("keydown", (e) => { if (["Enter", "Escape", " "].includes(e.key)) passeBulle(); }, { capture: true });
+
+  // moment 5 : dépassement signalé sans reproche, un bandeau à bord corail (jamais un fond plein)
+  function montreBandeau(b, j, arrive) {
+    const dessus = j.etat === "depasse" && j.ecart_kcal != null;
+    const etaitCache = b.hidden;
+    b.hidden = !dessus;
+    if (!dessus) return;
+    $(".bandeau-titre", b).textContent = `${ent(j.ecart_kcal)} kcal au-dessus de ta cible`;
+    b.classList.toggle("arrive", arrive && etaitCache && !reduit());
+  }
+
+  // ---------- moment 8 : le lundi, la semaine écoulée en une carte, vue une fois
+  const CLE_BILAN = "merlin.bilan-vu";
+  const lireVu = () => { try { return localStorage.getItem(CLE_BILAN); } catch { return null; } };
+  const noteVu = (d) => { try { localStorage.setItem(CLE_BILAN, d); } catch { /* stockage refusé : la carte reviendra */ } };
+  const estLundi = (iso) => new Date(`${iso}T12:00:00`).getDay() === 1;
+  async function bilanDuLundi() {
+    const carte = $("#bilan");
+    const auj = aujourdhui();
+    if (etat.date !== auj || !estLundi(auj) || etat.bilanFerme === auj) { carte.hidden = true; return; }
+    if (etat.bilan && etat.bilan.lundi === auj) return; // déjà posé dans ce lancement : il reste jusqu'à « Fermer »
+    if (lireVu() === auj) { carte.hidden = true; return; } // vu lors d'un lancement précédent
+    let r;
+    try {
+      r = await api("GET", `/api/bilan?lundi=${auj}`);
+    } catch (e) {
+      if (e instanceof HorsLigne || e instanceof NonConnecte) throw e;
+      carte.hidden = true; // une carte bonus : son échec n'affiche pas d'erreur sur le jour
+      return;
+    }
+    if (etat.ecran !== "jour" || aujourdhui() !== auj) return;
+    etat.bilan = { lundi: auj };
+    if (!r.bilan) { carte.hidden = true; return; }
+    rendBilan(r.bilan);
+    noteVu(auj);
+    carte.hidden = false;
+    carte.classList.toggle("arrive", !reduit());
+  }
+  function rendBilan(b) {
+    const court = (iso) => dateFr(iso, { weekday: "long", day: "numeric", month: "long" });
+    $("#bilan-dates").textContent = `Du ${court(b.du)} au ${court(b.au)}`;
+    const z = $("#bilan-liste");
+    z.textContent = "";
+    const pluriel = (n, mot) => `${mot}${n > 1 ? "s" : ""}`;
+    const li = (...enfants) => z.append(el("li", {}, ...enfants));
+    li(el("b", { class: "num", texte: String(b.jours_notes) }), ` ${pluriel(b.jours_notes, "jour")} ${pluriel(b.jours_notes, "noté")} sur 7`);
+    li(el("b", { class: "num", texte: ent(b.moyenne_kcal) }), " kcal par jour en moyenne",
+      b.cible_kcal ? el("span", { class: "encre-douce", texte: `(cible ${ent(b.cible_kcal)})` }) : null);
+    // menthe et coche pour ce qui est atteint ; un zéro reste neutre
+    const compteur = (n) => el("b", { class: n > 0 ? "num ok" : "num", texte: n > 0 ? `✓ ${n}` : "0" });
+    if (b.cible_kcal) li(compteur(b.jours_dans_cible), ` ${pluriel(b.jours_dans_cible, "jour")} dans la cible`);
+    li(compteur(b.jours_proteines), ` ${pluriel(b.jours_proteines, "jour")} avec tes protéines`);
+    if (b.variation_kg != null) {
+      const v = b.variation_kg;
+      li(el("b", { class: "num poids", texte: `${v > 0 ? "+" : v < 0 ? "−" : ""}${dec(Math.abs(v))} kg` }), " sur la semaine");
     }
   }
 
@@ -518,7 +962,12 @@
     const z = $("#repas-lignes");
     z.textContent = "";
     const lignes = j.repas[r].lignes;
-    if (!lignes.length) z.append(el("p", { class: "doux", texte: "Rien pour l'instant." }));
+    // repas vide : Merlin a faim, et un seul bouton, sous lui (ajout de Meddy du 27/11)
+    const vide = !lignes.length;
+    $("#repas-faim").hidden = !vide;
+    z.hidden = vide;
+    $("#repas-bas").hidden = vide;
+    if (vide) dessineFaim();
     for (const l of lignes) {
       const sous = `${dec(l.quantite)} ${l.unite}${l.marque ? ` · ${l.marque}` : ""}`;
       z.append(el("div", { class: "ligne" },
@@ -528,6 +977,37 @@
           onclick: action(async () => { const x = await api("DELETE", `/api/journal/${l.id}`); etat.jour = x.jour; await ENTREES.repas(); }, "repas") })));
     }
   };
+
+  // Merlin a faim : dessin original servi à part (/illustrations/merlin_faim.svg), posé dans la page pour prendre
+  // les couleurs des jetons ; le chapeau s'affaisse à chaque arrivée (CSS, une fois, coupé si « réduire »)
+  let dessinFaim = null;
+  function chargeDessinFaim() {
+    if (!dessinFaim) {
+      dessinFaim = fetch("/illustrations/merlin_faim.svg")
+        .then((r) => { if (!r.ok) throw new Error(`dessin : ${r.status}`); return r.text(); })
+        .then((texte) => {
+          const doc = new DOMParser().parseFromString(texte, "image/svg+xml");
+          const svg = doc.documentElement;
+          if (svg.localName !== "svg" || doc.getElementsByTagName("parsererror").length) throw new Error("dessin illisible");
+          for (const x of svg.querySelectorAll("script, style, foreignObject, image, a")) x.remove();
+          for (const x of [svg, ...svg.querySelectorAll("*")]) {
+            for (const at of [...x.attributes]) if (/^on|^style$|href$/i.test(at.name)) x.removeAttribute(at.name);
+          }
+          svg.setAttribute("aria-hidden", "true"); // le texte alternatif est sur son cadre (role="img")
+          return svg;
+        })
+        .catch((e) => { dessinFaim = null; throw e; });
+    }
+    return dessinFaim;
+  }
+  async function dessineFaim() {
+    let svg;
+    try { svg = await chargeDessinFaim(); } catch { return; } // sans le dessin : le texte et le bouton restent
+    if (etat.ecran !== "repas" || $("#repas-faim").hidden) return;
+    const z = $(".dessin-faim");
+    z.textContent = "";
+    z.append(document.importNode(svg, true));
+  }
 
   // ---------- ajouter : recherche, récents
   let minuteRecherche = null;
@@ -549,15 +1029,32 @@
     if (q.length < 2) { rendResultats([]); info.textContent = ""; return; }
     enCours = new AbortController();
     info.textContent = "Recherche…";
-    const r = await api("GET", `/api/chercher?q=${encodeURIComponent(q)}`, undefined, enCours.signal);
+    let r;
+    try {
+      r = await api("GET", `/api/chercher?q=${encodeURIComponent(q)}`, undefined, enCours.signal);
+    } catch (e) {
+      // recherche en erreur : ni lignes fantômes ni « Recherche… » à côté du message (relecture t_7c6e5b36, m2) ;
+      // remplacée par une recherche plus récente (AbortError) : c'est elle qui affiche
+      if (e.name !== "AbortError") { rendResultats([]); info.textContent = ""; }
+      throw e;
+    }
     rendResultats(r.resultats);
     info.textContent = r.resultats.length ? (r.partiel ? "Résultats partiels : précise ta recherche." : "")
       : r.partiel ? "Recherche trop longue : précise ta recherche." : "Aucun aliment trouvé.";
+  }
+  // lignes fantômes dès la frappe (test d'interface du 26/11) : on voit tout de suite que la recherche part
+  function rendFantomes() {
+    const z = $("#resultats");
+    z.textContent = "";
+    for (let i = 0; i < 5; i++) {
+      z.append(el("div", { class: "ligne fantome", "aria-hidden": "true" }, el("span", { class: "os long" }), el("span", { class: "os court" })));
+    }
   }
   function videRecherche() {
     if (enCours) enCours.abort();
     clearTimeout(minuteRecherche);
     $("#recherche").value = "";
+    majEffacer($("#recherche"));
     $("#etat-recherche").textContent = "";
     rendResultats([]);
   }
@@ -571,36 +1068,89 @@
     $("#recents-bloc").hidden = !recents.length;
     for (const x of recents) {
       z.append(el("button", { class: "pastille", texte: x.nom,
-        onclick: action(async () => { const a = await api("GET", `/api/aliment?cle=${encodeURIComponent(x.cle)}`); ouvrePortion(a.aliment, x.quantite); }) }));
+        onclick: action(async () => { const f = await api("GET", `/api/aliment?cle=${encodeURIComponent(x.cle)}`); ouvrePortion(f.aliment, x.quantite, f); }) }));
     }
   };
 
   // ---------- quantité et ajout
+  // un ajout commence (« + » du jour, ou depuis un repas) : on note d'où il part, pour y revenir après « C'est noté »
+  function debutAjout(repas) {
+    etat.repasForce = repas;
+    videRecherche();
+    etat.avantAjout = nav.pos;
+    etat.saisiePortion = null;
+  }
+  // quantité et repas choisis, gardés quand on quitte l'écran de la quantité sans ajouter (retour, scan…)
+  function noteSaisiePortion() {
+    if (!etat.aliment) return;
+    etat.saisiePortion = { cle: etat.aliment.cle, texte: $("#quantite").value, quantite: etat.quantite, repas: etat.repas,
+      repasChoisi: etat.repasChoisi, idAjout: etat.idAjout };
+  }
   function repasParDefaut() {
     const h = new Date().getHours() + new Date().getMinutes() / 60;
     if (etat.date && etat.date !== aujourdhui()) return "soir";
     return h < 10.5 ? "matin" : h < 15 ? "midi" : h < 18 ? "collation" : "soir";
   }
-  function ouvrePortion(a, q) {
+  // fiche = réponse de /api/aliment ou /api/code (portions de la source, dernière quantité notée) ; sans elle,
+  // l'écran s'ouvre tout de suite et la fiche arrive ensuite
+  function ouvrePortion(a, q, fiche = null) {
     suitLeJour();
-    etat.idAjout = nouvelId();
-    etat.repasChoisi = false;
+    // même aliment rouvert pendant l'ajout, après un retour : la quantité et le repas choisis reviennent (27/11) ;
+    // même clé d'ajout aussi (un envoi perdu puis refait ne double pas la ligne)
+    const s = etat.saisiePortion && etat.saisiePortion.cle === a.cle ? etat.saisiePortion : null;
+    etat.idAjout = (s && s.idAjout) || nouvelId();
+    etat.repasChoisi = s ? s.repasChoisi : false;
     etat.aliment = a;
-    etat.quantite = q || 100;
-    etat.repas = etat.repasForce || repasParDefaut();
+    etat.quantiteTouchee = !!s;
+    etat.derniereQuantite = fiche ? fiche.derniere_quantite : null;
+    etat.quantite = s ? s.quantite : (fiche && fiche.derniere_quantite) || q || 100;
+    rendPortions();
+    if (!fiche) chargeFiche(a.cle);
+    etat.repas = s && s.repasChoisi ? s.repas : etat.repasForce || repasParDefaut();
     $("#t-portion").textContent = a.nom || a.cle;
     $("#portion-marque").textContent = a.marque || "";
     $("#portion-unite").textContent = a.unite;
     $("#portion-source").textContent = `source ${a.source_libelle}`;
-    ecrit($("#quantite"), etat.quantite);
+    ecrit($("#quantite"), s ? s.texte : etat.quantite);
     $("#quantite-curseur").value = String(Math.min(600, etat.quantite));
     for (const b of $$("[data-repas]")) b.setAttribute("aria-pressed", String(b.dataset.repas === etat.repas));
     erreur("portion", "");
     majPortion();
+    if (!(lire($("#quantite")) > 0)) { $("#portion-kcal").textContent = "—"; $("#portion-prot").textContent = "—"; }
     montre("portion");
+  }
+  async function chargeFiche(cle) {
+    let f;
+    try { f = await api("GET", `/api/aliment?cle=${encodeURIComponent(cle)}`); } catch { return; } // bonus : sans elle, l'écran marche
+    if (!etat.aliment || etat.aliment.cle !== cle) return;
+    etat.aliment = Object.assign({}, etat.aliment, { portions: f.aliment.portions || [] });
+    etat.derniereQuantite = f.derniere_quantite;
+    if (f.derniere_quantite && !etat.quantiteTouchee && etat.ecran === "portion") choisitQuantite(f.derniere_quantite, false);
+    rendPortions();
+  }
+  // portions usuelles données par la source (pot, tranche, c. à soupe) et dernière quantité notée
+  function rendPortions() {
+    const a = etat.aliment, z = $("#portions-usuelles");
+    z.textContent = "";
+    const choix = (a.portions || []).map((p) => [p.libelle, p.quantite]);
+    const d = etat.derniereQuantite;
+    if (d && !choix.some(([, q]) => q === d)) choix.unshift([`${dec(d)} ${a.unite} la dernière fois`, d]);
+    for (const [libelle, q] of choix) {
+      z.append(el("button", { type: "button", class: "pastille", "data-quantite": String(q), "aria-pressed": String(etat.quantite === q),
+        texte: libelle, onclick: () => choisitQuantite(q) }));
+    }
+    z.hidden = !choix.length;
+  }
+  function choisitQuantite(q, main = true) {
+    etat.quantite = q;
+    if (main) etat.quantiteTouchee = true;
+    ecrit($("#quantite"), q);
+    $("#quantite-curseur").value = String(Math.min(600, q));
+    majPortion();
   }
   function majPortion() {
     const a = etat.aliment, q = etat.quantite;
+    for (const b of $$("#portions-usuelles [data-quantite]")) b.setAttribute("aria-pressed", String(Number(b.dataset.quantite) === q));
     $("#portion-kcal").textContent = ent(a.energie_kcal * q / 100);
     $("#portion-prot").textContent = a.proteines_g == null ? "—" : ent(a.proteines_g * q / 100);
   }
@@ -638,15 +1188,51 @@
       p.textContent = "";
       if (reste == null) p.textContent = "Fais le réglage pour voir ce qu'il te reste.";
       else if (reste >= 0) p.append("Il te reste ", el("b", { class: "num", texte: ent(reste) }), " calories.");
-      else p.append("Tu as dépassé de ", el("b", { class: "num", texte: ent(-reste) }), " calories.");
-      montre("ajoute", { mode: "remplacer" }); // le retour ne repasse pas par la quantité déjà notée
+      else if (r.jour.etat === "atteinte") p.append("Pile dans ta cible, à ", el("b", { class: "num", texte: ent(-reste) }), " calories près.");
+      else p.append("Ta journée en est à ", el("b", { class: "num", texte: ent(r.jour.mange_kcal) }), " calories.");
+      montreBandeau($("#ajoute-bandeau"), r.jour, true); // moment 5, sans reproche
+      rendResume(r.jour, r.ligne.repas);
+      etat.saisiePortion = null;
+      noteAjoute(); // le retour mène à l'écran d'où l'ajout est parti
+      inviteEncore();
+      joueMoments(r.moments); // moments 2 à 5 et 7, décidés par le serveur au passage d'un seuil
     } finally {
       b.disabled = false;
     }
   }
 
-  // ---------- code-barres : caméra si BarcodeDetector, sinon saisie
-  let flux = null, boucle = null;
+  // « C'est noté » (ajout de Meddy du 27/11) : le repas en cours (ce qui est déjà noté, son total), l'action
+  // principale « + Ajouter un autre aliment au midi », la secondaire « Terminer le midi »
+  function rendResume(j, repas) {
+    const info = j.repas[repas];
+    $("#t-resume").textContent = NOMS_REPAS[repas];
+    const z = $("#resume-lignes");
+    z.textContent = "";
+    for (const l of info.lignes) {
+      z.append(el("li", {}, el("span", { class: "nom", texte: l.nom }),
+        el("span", { class: "num", texte: `${dec(l.quantite)} ${l.unite} · ${ent(l.energie_kcal)} kcal` })));
+    }
+    $("#resume-total").textContent = `${ent(info.energie_kcal)} kcal`;
+    $("#encore-texte").textContent = `Ajouter un autre aliment ${AU_REPAS[repas]}`;
+    $("#apres-ajout").textContent = `Terminer ${LE_REPAS[repas]}`;
+  }
+  // invitation : léger rebond du bouton et poussière qui s'échappe du « + », une fois ; rien si « réduire les
+  // animations »
+  function inviteEncore() {
+    const b = $("#encore");
+    b.classList.remove("invite");
+    if (reduit()) return;
+    void b.offsetWidth;
+    b.classList.add("invite");
+    // tout de suite : chaque grain se montre en fondu (CSS) et tout est parti en moins d'une seconde (règle des
+    // effets du lot v3)
+    if (etat.ecran === "ajoute") poudre($("#encore .signe"), 12);
+  }
+
+  // ---------- code-barres : caméra arrière ; BarcodeDetector s'il existe, sinon le décodeur ZXing servi par Merlin
+  // (Safari iOS n'a pas BarcodeDetector ; test d'interface du 26/11), chargé seulement à l'ouverture du scan ;
+  // repli sur la saisie du code si la caméra ou le lecteur manquent
+  let flux = null, boucle = null, lecteurJs = null;
   function arreteCamera() {
     clearTimeout(boucle);
     boucle = null;
@@ -654,34 +1240,72 @@
     const v = $("#video");
     if (v) v.srcObject = null;
     const c = $("#camera");
-    if (c) c.hidden = true;
+    if (c) { c.hidden = true; c.classList.remove("lu"); }
+  }
+  function chargeLecteurCode() {
+    if (window.MerlinCode) return window.MerlinCode.pret;
+    if (!lecteurJs) {
+      lecteurJs = new Promise((ok, ko) => {
+        const s = document.createElement("script");
+        s.src = "/lecteur-code.js";
+        s.onload = () => window.MerlinCode.pret.then(ok, ko);
+        s.onerror = () => ko(new Error("lecteur de codes-barres indisponible"));
+        document.head.append(s);
+      }).catch((e) => { lecteurJs = null; throw e; });
+    }
+    return lecteurJs;
+  }
+  async function lecteurNatif() {
+    if (!("BarcodeDetector" in window)) return null;
+    try {
+      const formats = await window.BarcodeDetector.getSupportedFormats();
+      const voulus = ["ean_13", "ean_8", "upc_a", "upc_e"].filter((f) => formats.includes(f));
+      if (!voulus.length) return null;
+      const det = new window.BarcodeDetector({ formats: voulus });
+      return async (v) => { const codes = await det.detect(v); return codes.length ? codes[0].rawValue : null; };
+    } catch { return null; }
+  }
+  // code lu : éclair sur le cadre, vibration là où le téléphone sait le faire (pas Safari iOS), puis le produit
+  async function codeLu(code) {
+    $("#camera").classList.add("lu");
+    if (typeof navigator.vibrate === "function") { try { navigator.vibrate(60); } catch { /* refusé */ } }
+    await attente(reduit() ? 0 : 220);
+    arreteCamera();
+    await action(() => chercheCode(code), "scan")();
   }
   ENTREES.scan = async () => {
     const msg = $("#scan-message");
     const saisie = "Tape le code imprimé sous les barres.";
-    if (!("BarcodeDetector" in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      msg.textContent = `Ce navigateur ne lit pas les codes-barres avec la caméra. ${saisie}`;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      msg.textContent = `Ce navigateur n'ouvre pas la caméra. ${saisie}`;
       return;
     }
+    msg.textContent = "Ouverture de la caméra…";
+    let lire = await lecteurNatif();
+    if (!lire) {
+      try {
+        await chargeLecteurCode();
+        lire = async (v) => window.MerlinCode.lire(v);
+      } catch {
+        msg.textContent = `Le lecteur de codes-barres ne se charge pas. ${saisie}`;
+        return;
+      }
+    }
+    if (etat.ecran !== "scan") return;
     try {
-      const formats = await window.BarcodeDetector.getSupportedFormats();
-      const voulus = ["ean_13", "ean_8", "upc_a", "upc_e"].filter((f) => formats.includes(f));
-      if (!voulus.length) { msg.textContent = `La caméra ne lit pas ces codes ici. ${saisie}`; return; }
-      const det = new window.BarcodeDetector({ formats: voulus });
-      flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+      flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
       if (etat.ecran !== "scan") { arreteCamera(); return; }
       const v = $("#video");
       v.srcObject = flux;
       await v.play();
       $("#camera").hidden = false;
-      msg.textContent = `Vise le code-barres, ou ${saisie.charAt(0).toLowerCase()}${saisie.slice(1)}`;
+      msg.textContent = `Vise le code-barres dans le cadre, ou ${saisie.charAt(0).toLowerCase()}${saisie.slice(1)}`;
       const tour = async () => {
         if (!flux) return;
-        try {
-          const codes = await det.detect(v);
-          if (codes.length) { const c = codes[0].rawValue; arreteCamera(); await action(() => chercheCode(c), "scan")(); return; }
-        } catch { /* image pas prête */ }
-        boucle = setTimeout(tour, 250);
+        let code = null;
+        try { code = await lire(v); } catch { /* image pas prête */ }
+        if (code && flux) { await codeLu(code); return; }
+        boucle = setTimeout(tour, 200);
       };
       tour();
     } catch {
@@ -694,7 +1318,7 @@
     if (code.length < 8) throw new Error("Un code-barres compte 8 à 14 chiffres.");
     try {
       const r = await api("GET", `/api/code?code=${code}`);
-      ouvrePortion(r.aliment, quantiteHabituelle(r.aliment.cle));
+      ouvrePortion(r.aliment, quantiteHabituelle(r.aliment.cle), r);
     } catch (e) {
       if (e.statut === 404) throw new Error(`Code ${code} inconnu du catalogue (ou clé de contrôle fausse).`);
       throw e;
@@ -719,7 +1343,7 @@
       rect.setAttribute("width", String(largeur - 20));
       rect.setAttribute("height", String(h));
       rect.setAttribute("rx", "6");
-      rect.setAttribute("class", j.lignes ? "b" : "b vide");
+      rect.setAttribute("class", !j.lignes ? "b vide" : dansCible(j) ? "b atteinte" : "b");
       svg.append(rect);
     });
     if (cible) {
@@ -732,6 +1356,8 @@
     const moy = notes.length ? notes.reduce((s, j) => s + j.mange_kcal, 0) / notes.length : null;
     $("#moyenne").textContent = "";
     $("#moyenne").append(moy == null ? "—" : ent(moy), el("small", { texte: " kcal" }));
+    // 5 chiffres : nombre plus petit, pour que le cercle tienne dans l'écran (relecture t_51495c29, N1)
+    $("#moyenne").classList.toggle("long", moy != null && Math.round(moy) >= 10000);
     $("#moyenne-texte").textContent = notes.length
       ? `par jour en moyenne, sur ${notes.length} jour${notes.length > 1 ? "s" : ""} noté${notes.length > 1 ? "s" : ""}${cible ? ` (cible ${ent(cible)})` : ""}`
       : "Rien de noté cette semaine.";
@@ -740,9 +1366,12 @@
     for (const j of [...jours].reverse()) {
       z.append(el("button", { class: "ligne", "data-jour": j.date, onclick: () => { poseDate(j.date); montre("jour"); } },
         el("span", { texte: majuscule(dateFr(j.date, { weekday: "short", day: "numeric", month: "short" })) }),
-        el("span", { class: "gris num", texte: j.lignes ? `${ent(j.mange_kcal)}${j.cible_kcal ? ` / ${ent(j.cible_kcal)}` : ""}` : "—" })));
+        el("span", { class: "gris num", texte: j.lignes ? `${ent(j.mange_kcal)}${j.cible_kcal ? ` / ${ent(j.cible_kcal)}` : ""}` : "—" },
+          j.lignes && dansCible(j) ? el("span", { class: "ok", texte: "✓ cible" }) : null)));
     }
   };
+  // même règle que le serveur (moments.etat_jour) : cible du jour à ± 5 %
+  const dansCible = (j) => !!j.cible_kcal && Math.abs(j.mange_kcal - j.cible_kcal) <= 0.05 * j.cible_kcal + 1e-9;
 
   // ---------- moi
   ENTREES.moi = () => {
@@ -756,12 +1385,15 @@
 
   // ---------- mes infos : chaque changement est écrit côté serveur, la cible se recalcule
   const INFOS = { taille_cm: "#infos-taille", age: "#infos-age", poids_vise_kg: "#infos-vise" };
+  // valeur enregistrée, telle qu'affichée : ce que la sortie d'un champ remet s'il est laissé vide, et ce à quoi elle
+  // compare la saisie (relecture t_7c6e5b36, I1)
+  const poseInfo = (input, v) => { ecrit(input, v); input.dataset.enregistre = input.value; };
   function remplitInfos(p, poidsAffiche) {
     const r = p.reglage;
-    ecrit($("#infos-poids"), poidsAffiche != null ? poidsAffiche : r.poids_kg);
-    ecrit($("#infos-taille"), r.taille_cm);
-    ecrit($("#infos-age"), r.age);
-    ecrit($("#infos-vise"), r.objectif === "garder" ? null : r.poids_vise_kg);
+    poseInfo($("#infos-poids"), poidsAffiche != null ? poidsAffiche : r.poids_kg);
+    poseInfo($("#infos-taille"), r.taille_cm);
+    poseInfo($("#infos-age"), r.age);
+    poseInfo($("#infos-vise"), r.objectif === "garder" ? null : r.poids_vise_kg);
     for (const b of $$("[data-infos-sexe]")) b.setAttribute("aria-pressed", String(b.dataset.infosSexe === r.sexe));
     $("#infos-activite").value = r.activite;
     $("#infos-objectif").value = r.objectif;
@@ -798,7 +1430,8 @@
       if (info.textContent === "Chargement…") info.textContent = "";
     }
   };
-  function lireInfos() {
+  // edite : sélecteur du champ qu'on enregistre (null pour sexe, activité, objectif)
+  function lireInfos(edite) {
     const r = { ...etat.profil.reglage };
     const champs = { poids_kg: "#infos-poids", ...INFOS };
     const noms = { poids_kg: "Poids", taille_cm: "Taille", age: "Âge", poids_vise_kg: "Poids visé" };
@@ -808,6 +1441,10 @@
     if (b) r.sexe = b.dataset.infosSexe;
     for (const [cle, sel] of Object.entries(champs)) {
       if (cle === "poids_vise_kg" && r.objectif === "garder") { r.poids_vise_kg = null; continue; }
+      // un autre champ laissé vide (« × » touché, champ pas encore quitté) garde sa valeur enregistrée : il ne bloque
+      // pas l'enregistrement de celui-ci (relecture t_7c6e5b36, I1) ; sauf le poids visé d'un objectif qui change
+      const objectifChange = r.objectif !== etat.profil.reglage.objectif;
+      if (sel !== edite && !$(sel).value.trim() && !(cle === "poids_vise_kg" && objectifChange)) continue;
       const v = lire($(sel));
       if (cle === "poids_vise_kg") {
         // objectif changé : un poids visé du mauvais côté est remplacé par une proposition raisonnable
@@ -823,7 +1460,7 @@
   }
   async function sauveInfos(champ) {
     if (!etat.profil) return;
-    const r = lireInfos();
+    const r = lireInfos(["poids", "taille", "age", "vise"].includes(champ) ? `#infos-${champ}` : null);
     const info = $("#infos-etat");
     info.textContent = "Enregistrement…";
     if (champ === "poids") {
@@ -834,7 +1471,7 @@
       remplitInfos(etat.profil, x.alerte ? r.poids_kg : null);
       rendPesees((await api("GET", "/api/pesees")).pesees);
       info.textContent = x.alerte || "Enregistré";
-      if (!x.alerte) pluie();
+      joueMoments(x.moments); // moment 6 : pesée notée, jalon à chaque kilo perdu (doré, pluie d'étoiles)
       return;
     }
     const x = await api("PUT", "/api/profil", r);
@@ -867,6 +1504,8 @@
     for (const b of $$("[data-periode]")) b.setAttribute("aria-pressed", String(b.dataset.periode === code));
     $("#export-du").value = code === "tout" ? "" : ilYa(Number(code) - 1);
     $("#export-au").value = code === "tout" ? "" : aujourdhui();
+    majEffacer($("#export-du")); // valeurs posées par script : « × » suit (relecture t_7c6e5b36, m5)
+    majEffacer($("#export-au"));
   }
   function exportImpossible() {
     if (!presses("data-export-repas").length) return "Choisis au moins un repas.";
@@ -986,20 +1625,32 @@
   };
 
   // ---------- infobulle « Comment Merlin calcule » (fermée par défaut)
+  // Elle a son entrée d'historique (27/11) : le retour du système, le balayage et history.back la ferment sans
+  // quitter l'écran ; « Fermer », le voile et Échap retirent cette entrée.
   let ouvreur = null;
   const dlg = $("#infobulle");
-  function ouvreInfo(ev) {
-    ouvreur = ev.currentTarget;
-    if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
+  function montreFeuille() {
+    if (!dlg.open) { if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", ""); }
     dlg.scrollTop = 0;
     $("#t-infobulle").focus({ preventScroll: true }); // lecture depuis le haut
   }
-  function fermeInfo() {
-    if (typeof dlg.close === "function") dlg.close(); else dlg.removeAttribute("open");
+  function cacheFeuille() {
+    if (!dlg.open) return;
+    if (typeof dlg.close === "function") dlg.close();
+    else { dlg.removeAttribute("open"); dlg.dispatchEvent(new Event("close")); }
   }
-  dlg.addEventListener("close", () => { if (ouvreur) ouvreur.focus(); });
-  dlg.addEventListener("click", (e) => { if (e.target === dlg) fermeInfo(); }); // toucher le voile ferme
-  $("#fermer-infobulle").addEventListener("click", fermeInfo);
+  function ouvreInfo(ev) {
+    ouvreur = ev.currentTarget;
+    montreFeuille();
+    nav.couche = true;
+    pousse(etat.ecran, { couche: "infobulle" }); // au plus une au-dessus de la borne : la feuille ne s'empile pas
+  }
+  dlg.addEventListener("close", () => {
+    if (nav.couche) { nav.couche = false; nav.retireCouche = true; va(-1); } // l'entrée de la feuille part
+    if (ouvreur) ouvreur.focus();
+  });
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) cacheFeuille(); }); // toucher le voile ferme
+  $("#fermer-infobulle").addEventListener("click", cacheFeuille);
   for (const b of $$("[data-info]")) b.addEventListener("click", ouvreInfo);
 
   // ---------- branchements
@@ -1009,25 +1660,25 @@
     if (b.hasAttribute("data-retour")) return retour();
     if (b.dataset.onglet) {
       if (b.dataset.onglet === "jour") poseDate(aujourdhui());
-      return montre(b.dataset.onglet, { mode: nav.pos === 0 ? "remplacer" : "pousser" });
+      return montre(b.dataset.onglet); // chaque onglet s'empile : « ‹ » ramène à l'écran d'avant (27/11)
     }
-    if (b.dataset.go === "ajout") { etat.repasForce = null; videRecherche(); }
+    if (b.dataset.go === "ajout") debutAjout(null);
     if (b.classList.contains("plus")) poudre(b);
-    if (RACINES.includes(b.dataset.go)) return versRacine(b.dataset.go); // « C'est parti » : la pile repart du jour
-    montre(b.dataset.go);
+    montre(b.dataset.go); // « C'est parti » aussi : le jour garde son retour vers la cible du réglage
   });
   for (const [cle, fn] of Object.entries(suivants)) $(`[data-suivant="${cle}"]`).addEventListener("click", action(fn, cle));
+  // un choix refait à l'identique ne change rien : pas de brouillon pour lui (réglage fini retraversé, m1)
+  const choisit = (cle, v) => { const change = etat.reglage[cle] !== v; etat.reglage[cle] = v; if (change) noteBrouillon(); };
   for (const b of $$("[data-sexe]")) b.addEventListener("click", () => {
-    etat.reglage.sexe = b.dataset.sexe;
+    choisit("sexe", b.dataset.sexe);
     for (const x of $$("[data-sexe]")) x.setAttribute("aria-pressed", String(x === b));
-    noteBrouillon();
   });
   for (const [sel, cle] of [["#taille", "taille_cm"], ["#age", "age"]]) {
     $(sel).addEventListener("input", () => { const v = lire($(sel)); if (dansBornes(cle, v)) { etat.reglage[cle] = v; noteBrouillon(); } });
   }
-  for (const b of $$("[data-activite]")) b.addEventListener("click", () => { etat.reglage.activite = b.dataset.activite; montre("objectif"); });
+  for (const b of $$("[data-activite]")) b.addEventListener("click", () => { choisit("activite", b.dataset.activite); montre("objectif"); });
   for (const b of $$("[data-objectif]")) b.addEventListener("click", action(async () => {
-    etat.reglage.objectif = b.dataset.objectif;
+    choisit("objectif", b.dataset.objectif);
     if (b.dataset.objectif === "garder") { etat.reglage.poids_vise_kg = null; await enregistre(); } else montre("cible");
   }, "objectif"));
   lieGrand("#poids", "#poids-curseur", "poids_kg");
@@ -1038,14 +1689,21 @@
       if (e.key === "Enter") { e.preventDefault(); const s = e.target.closest(".screen"); const b = s && s.querySelector(".bas .bouton"); if (b) b.click(); }
     });
   }
-  $("#recherche").addEventListener("input", () => { clearTimeout(minuteRecherche); minuteRecherche = setTimeout(action(cherche, "ajout"), 250); });
+  $("#recherche").addEventListener("input", () => {
+    clearTimeout(minuteRecherche);
+    if ($("#recherche").value.trim().length >= 2) { rendFantomes(); $("#etat-recherche").textContent = "Recherche…"; }
+    minuteRecherche = setTimeout(action(cherche, "ajout"), 180);
+  });
   $("#recherche").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(minuteRecherche); action(cherche, "ajout")(); } });
   $("#quantite").addEventListener("input", () => {
     const v = lire($("#quantite"));
+    etat.quantiteTouchee = true;
     if (Number.isFinite(v) && v > 0) { etat.quantite = v; $("#quantite-curseur").value = String(Math.min(600, v)); majPortion(); }
+    else { $("#portion-kcal").textContent = "—"; $("#portion-prot").textContent = "—"; } // vide : pas l'ancien compte (m9)
   });
   $("#quantite-curseur").addEventListener("input", () => {
     trainee($("#quantite-curseur"));
+    etat.quantiteTouchee = true;
     etat.quantite = $("#quantite-curseur").valueAsNumber;
     ecrit($("#quantite"), etat.quantite);
     majPortion();
@@ -1056,7 +1714,12 @@
     for (const x of $$("[data-repas]")) x.setAttribute("aria-pressed", String(x === b));
   });
   $("#ajouter").addEventListener("click", action(ajoute, "portion"));
-  $("#apres-ajout").addEventListener("click", () => versRacine("jour"));
+  // « Terminer le midi » : le jour de l'ajout, plus bas dans la pile (sinon le jour d'aujourd'hui)
+  $("#apres-ajout").addEventListener("click", () => {
+    const p = nav.pile.slice(0, nav.pos).map((e) => e && e.ecran).lastIndexOf("jour");
+    if (p >= 0) va(p - nav.pos); else versRacine("jour");
+  });
+  // « Annuler » : la ligne part, retour à l'écran d'avant l'ajout
   $("#annuler-ajout").addEventListener("click", action(async () => {
     if (etat.derniere) {
       const r = await api("DELETE", `/api/journal/${etat.derniere.id}`);
@@ -1064,43 +1727,137 @@
       etat.jour = r.jour;
       etat.animerDe = null;
     }
-    versRacine("jour");
+    retour();
   }));
-  $("#ajouter-au-repas").addEventListener("click", () => {
+  // une recherche qui s'ouvre sur un repas : champ vide, clavier ouvert (le focus dans le geste même, pour Safari)
+  function chercheDansLeRepas(repas) {
     // écran resté ouvert après minuit : il montrait la veille ; on revient au jour qui commence (relecture v2, m10)
     if (suitLeJour()) return versRacine("jour");
-    etat.repasForce = etat.repasOuvert;
-    videRecherche();
     montre("ajout");
+    etat.repasForce = repas;
+    $("#recherche").focus();
+  }
+  // depuis le détail d'un repas : « + Ajouter à ce repas », ou « + Ajouter un aliment » sous Merlin qui a faim
+  for (const sel of ["#ajouter-au-repas", "#faim-ajouter"]) {
+    $(sel).addEventListener("click", () => {
+      debutAjout(etat.repasOuvert);
+      chercheDansLeRepas(etat.repasOuvert);
+    });
+  }
+  // « + Ajouter un autre aliment au midi » (ajout de Meddy du 27/11) : on reste sur le repas, sans repasser par
+  // le jour ; l'écran d'où l'ajout est parti ne change pas (le retour y mène toujours)
+  $("#encore").addEventListener("click", () => {
+    const repas = etat.derniere ? etat.derniere.repas : etat.repas;
+    videRecherche();
+    etat.saisiePortion = null;
+    chercheDansLeRepas(repas);
   });
-  $("#vers-aujourdhui").addEventListener("click", action(async () => { poseDate(aujourdhui()); await ENTREES.jour(); }, "jour"));
+  $("#encore").addEventListener("animationend", (e) => { if (e.animationName === "invite") $("#encore").classList.remove("invite"); });
+  $("#encore").addEventListener("animationcancel", () => $("#encore").classList.remove("invite"));
+  $("#vers-aujourdhui").addEventListener("click", action(async () => {
+    poseDate(aujourdhui());
+    remplace("jour");
+    await ENTREES.jour();
+  }, "jour"));
+  // moment 1 : toucher l'écran (hors boutons) passe la révélation de la cible
+  $('.screen[data-id="calcul"]').addEventListener("click", (e) => { if (!e.target.closest("button")) passeRevelation(); });
+  // moment 8 : la carte du lundi se ferme et ne revient pas ce lundi
+  $("#fermer-bilan").addEventListener("click", () => {
+    etat.bilanFerme = aujourdhui();
+    noteVu(etat.bilanFerme);
+    $("#bilan").hidden = true;
+    $("#t-jour").focus({ preventScroll: true });
+  });
   $("#form-code").addEventListener("submit", (e) => { e.preventDefault(); action(() => chercheCode($("#code").value), "scan")(); });
   $("#refaire").addEventListener("click", action(async () => {
+    etat.saisies = {};
     if (etat.profil) Object.assign(etat.reglage, etat.profil.reglage);
     const b = (await api("GET", "/api/brouillon")).brouillon; // réglage refait puis interrompu : on le reprend
     if (b && etat.profil && b.maj > etat.profil.maj) Object.assign(etat.reglage, b.reglage);
+    etat.reglageOuvert = true; // réglage refait : chaque question atteinte s'écrit au brouillon
     montre("poids");
   }, "moi"));
   $("#reessayer").addEventListener("click", () => demarre());
-  $("#connexion-recharger button").addEventListener("click", () => location.replace("/?recharge=1"));
-  // mes infos
-  for (const [sel, champ] of [["#infos-poids", "poids"], ["#infos-taille", "taille"], ["#infos-age", "age"], ["#infos-vise", "vise"]]) {
-    $(sel).addEventListener("focus", (e) => { e.target.dataset.avant = e.target.value; delete e.target.dataset.frappe; });
-    $(sel).addEventListener("input", (e) => { e.target.dataset.frappe = "1"; });
-    $(sel).addEventListener("change", sauve(champ));
-    // Même poids ressaisi un autre jour : la valeur ne change pas, donc pas d'événement « change » ; la pesée est
-    // notée quand même à la sortie du champ, dès qu'une frappe a eu lieu depuis le focus (relecture v2, m6 et R2 :
-    // le pavé décimal de l'iPhone n'a pas de touche Entrée, on quitte le champ par « OK » ou un toucher ailleurs).
-    // Un focus sans frappe n'enregistre rien ; valeur changée : « change » s'en charge (un seul envoi).
-    $(sel).addEventListener("blur", (e) => {
-      const ressaisi = e.target.dataset.frappe && e.target.value === e.target.dataset.avant;
-      delete e.target.dataset.frappe;
-      if (ressaisi && champ === "poids") sauve(champ)();
+  // boutons « Effacer » : le champ est vidé, garde le focus (le clavier reste ouvert), et n'enregistre rien.
+  // Pendant l'appui (du pointerdown au clic), la sortie du champ de Mes infos attend : si l'appui lui fait perdre le
+  // focus, la valeur en cours n'est ni enregistrée ni perdue. Un appui qui ne finit pas en clic (doigt qui glisse,
+  // défilement commencé sur « × » : pointercancel ; doigt relevé hors du bouton) lève l'attente, et la sortie
+  // différée se fait (relecture t_90b9cb28, H1 : la garde restait posée, les saisies suivantes étaient perdues).
+  let effacement = null; // { champ, sortie } : appui en cours sur un « × » ; sortie : le champ a perdu le focus
+  const SORTIES = new Map(); // champ de Mes infos → ce que fait sa sortie
+  function finEffacement(appui) {
+    if (effacement !== appui) return;
+    effacement = null;
+    const sortie = SORTIES.get(appui.champ);
+    if (appui.sortie && sortie && document.activeElement !== appui.champ) sortie();
+  }
+  for (const b of $$("[data-efface]")) {
+    const champ = $(`#${b.dataset.efface}`);
+    b.addEventListener("pointerdown", (e) => {
+      const appui = { champ, sortie: false };
+      effacement = appui;
+      e.preventDefault();
+      const fin = (ev) => {
+        document.removeEventListener("pointerup", fin, true);
+        document.removeEventListener("pointercancel", fin, true);
+        // relevé : le clic suit s'il y en a un (il pose sa propre garde) ; annulé : plus de clic à attendre
+        setTimeout(() => finEffacement(appui), ev.type === "pointercancel" ? 0 : 400);
+      };
+      document.addEventListener("pointerup", fin, true);
+      document.addEventListener("pointercancel", fin, true);
     });
-    $(sel).addEventListener("keydown", (e) => {
+    b.addEventListener("click", () => {
+      const appui = { champ, sortie: false };
+      effacement = appui;
+      champ.value = "";
+      champ.dispatchEvent(new Event("input", { bubbles: true }));
+      // une date n'a pas d'événement « input » écouté : « change », comme le sélecteur (relecture t_7c6e5b36, m5)
+      if (champ.type === "date") champ.dispatchEvent(new Event("change", { bubbles: true }));
+      champ.focus();
+      setTimeout(() => finEffacement(appui), 0);
+    });
+  }
+  document.addEventListener("input", (e) => {
+    if (e.target.matches("input")) { majEffacer(e.target); majCurseur(e.target); majReglage(); }
+    if (CHAMPS_REGLAGE.includes(e.target.id)) noteSaisie(e.target);
+  });
+  $("#connexion-recharger button").addEventListener("click", () => location.replace("/?recharge=1"));
+  // mes infos : chaque champ s'enregistre à sa sortie (toucher ailleurs, « OK » au-dessus du clavier, Tab, Entrée),
+  // jugée contre la valeur enregistrée (affichée par remplitInfos), pas contre celle du focus ni par l'événement
+  // « change » (une valeur posée par script, comme celle de « × », n'en déclenche pas) :
+  // - vidé (« × », retour arrière) puis quitté : la valeur enregistrée revient, rien n'est envoyé (relecture
+  //   t_7c6e5b36, I1 ; t_90b9cb28, H2 et m1) ;
+  // - changé : enregistré, un envoi ;
+  // - même poids ressaisi (une frappe depuis le focus : le pavé décimal de l'iPhone n'a pas de touche Entrée,
+  //   relecture v2, m6 et R2) ou validé par Entrée, même sans frappe (relecture t_a59a7747, M1) : une pesée du
+  //   jour ; taille, âge, poids visé à valeur égale : rien.
+  function sortieInfos(input, champ) {
+    const frappe = input.dataset.frappe, entree = input.dataset.entree;
+    delete input.dataset.frappe;
+    delete input.dataset.entree;
+    if (!etat.profil) return;
+    const avant = input.dataset.enregistre || "";
+    if (!input.value.trim()) { input.value = avant; majEffacer(input); return; }
+    if (lire(input) !== lire({ value: avant })) sauve(champ)();
+    else if (champ === "poids" && (frappe || entree)) sauve(champ)();
+  }
+  for (const [sel, champ] of [["#infos-poids", "poids"], ["#infos-taille", "taille"], ["#infos-age", "age"], ["#infos-vise", "vise"]]) {
+    const input = $(sel);
+    SORTIES.set(input, () => sortieInfos(input, champ));
+    input.addEventListener("focus", () => { delete input.dataset.frappe; delete input.dataset.entree; });
+    input.addEventListener("input", () => {
+      if (effacement && effacement.champ === input) return; // vidé par « × » : pas une frappe
+      input.dataset.frappe = "1";
+    });
+    input.addEventListener("blur", () => {
+      if (effacement && effacement.champ === input) { effacement.sortie = true; return; } // appui sur « × » : attend
+      sortieInfos(input, champ);
+    });
+    input.addEventListener("keydown", (e) => {
       if (e.key !== "Enter") return;
       e.preventDefault();
-      e.target.blur(); // clavier avec Entrée : même chemin que la sortie du champ
+      input.dataset.entree = "1";
+      input.blur();
     });
   }
   for (const sel of ["#infos-activite", "#infos-objectif"]) $(sel).addEventListener("change", sauve(sel));
@@ -1155,12 +1912,24 @@
   // session, stricte ; hors session (mode Google), elle laisse passer les styles du bouton de Google. L'écran
   // de connexion le vérifie lui-même à son entrée (ENTREES.connexion) et recharge la page s'il le faut.
   async function demarre() {
-    const avant = history.state && history.state.merlin ? history.state : null;
+    // entrée relue : la pile reprend avec son ancre ; une entrée sans ancre (version d'avant) ou hors de la borne
+    // est traitée comme une page neuve (relecture t_b8039a3d, I1)
+    const lu = history.state && history.state.merlin ? history.state : null;
+    const etatPage = lu && lu.ancre && (lu.garde || (lu.pos >= 0 && lu.pos <= PROFONDEUR + 1)) ? lu : null;
+    const avant = etatPage && !etatPage.garde ? etatPage : null;
     const q = new URLSearchParams(location.search);
     const refus = q.get("connexion") === "refusee" ? (RAISONS[q.get("raison")] || RAISONS.jeton) : "";
     if (q.get("sortie") === "1") etat.sortieGoogle = true;
     if (q.get("recharge") === "1") etat.rechargee = true;
-    if (location.search) history.replaceState(avant, "", "/"); // adresse nettoyée
+    if (location.search) history.replaceState(history.state, "", "/"); // adresse nettoyée
+    if (etatPage) nav.ancre = etatPage.ancre;
+    if (!avant) {
+      // page neuve : une entrée « garde » sous le premier écran ; le retour du système y arrive et revient
+      // aussitôt (popstate) : on ne sort pas de l'appli par le retour (demande de Meddy du 27/11)
+      if (!etatPage) history.replaceState(garde(), "", "/");
+      history.pushState({ merlin: 1, ancre: nav.ancre, pos: 0, ecran: null }, "", "/");
+      nav.pile = [];
+    }
     try {
       etat.session = await api("GET", "/api/session");
       if (etat.session.mode === "google" && !etat.session.connecte) {
@@ -1179,7 +1948,8 @@
       poseDate(aujourdhui());
       etat.ecran = null;
       if (avant && ETAPES.includes(avant.ecran) && (brouillon || !p.profil)) {
-        // rechargement au milieu du réglage : même écran, même pile
+        // rechargement au milieu du réglage : même écran, même pile ; un brouillon en base : réglage en cours
+        etat.reglageOuvert = !!brouillon;
         nav.pos = avant.pos;
         montre(avant.ecran, { mode: "remplacer" });
       } else if (avant && avant.pos > 0) {

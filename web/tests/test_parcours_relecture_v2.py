@@ -114,6 +114,11 @@ class RelectureV2(Navigateur):
         self.ecran(page, "moi").get_by_role("button", name=re.compile("Objectif")).tap()
         self.ecran(page, "calculdetail").locator("[data-info]").tap()
         expect(page.locator("#infobulle")).to_have_attribute("open", "")
+        # depuis la demande de Meddy du 27/11 (carte t_2bfb73d1), le retour ferme d'abord la feuille et reste sur
+        # l'écran ; un second retour quitte l'écran, et la feuille ne le suit pas
+        page.go_back()
+        self.ecran(page, "calculdetail")
+        expect(page.locator("#infobulle")).not_to_have_attribute("open", re.compile(".*"))
         page.go_back()
         self.ecran(page, "moi")
         expect(page.locator("#infobulle")).not_to_have_attribute("open", re.compile(".*"))
@@ -136,12 +141,12 @@ class RelectureV2(Navigateur):
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         self.ecran(page, "jour")
         expect(page.locator("#vers-aujourdhui")).to_be_hidden()
-        expect(page.locator('[data-ouvre-repas="soir"]')).to_contain_text("—")
-        page.locator(".screen.on").get_by_role("button", name="Ajouter").tap()
+        expect(page.locator('[data-ouvre-repas="soir"]')).to_contain_text("+ ajouter")  # repas vide (26/11)
+        page.locator(".screen.on").get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajout")
         page.fill("#recherche", "saumon")
         page.locator('#resultats [data-cle="ciqual:26037"]').tap()
-        self.ecran(page, "portion").get_by_role("button", name="Ajouter").tap()
+        self.ecran(page, "portion").get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajoute")
         lendemain = (aujourdhui() + timedelta(days=1)).isoformat()
         lignes = [(x["nom"], x["jour"], x["repas"]) for x in self.db.journal_periode(1, None, None)]
@@ -163,7 +168,7 @@ class RelectureV2(Navigateur):
         page.clock.fast_forward("02:00")
         s.get_by_role("button", name="Ajouter à ce repas").tap()
         self.ecran(page, "jour")
-        expect(page.locator('[data-ouvre-repas="soir"]')).to_contain_text("—")
+        expect(page.locator('[data-ouvre-repas="soir"]')).to_contain_text("+ ajouter")  # repas vide (26/11)
         self.assertEqual(erreurs, [])
         ctx.close()
 

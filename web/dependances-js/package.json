@@ -1,0 +1,10 @@
+{
+  "name": "merlin-web-vendor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bibliothèques JavaScript recopiées dans web/static/vendor/ (manifeste pour OSV-Scanner et failles, jamais installé par npm)",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@zxing/library": "0.23.0"
+  }
+}

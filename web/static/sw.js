@@ -1,7 +1,7 @@
 /* Service worker de Merlin : garde la coquille de l'appli pour l'écran hors ligne.
    Les données (/api/) ne sont jamais mises en cache : toujours le réseau. */
 "use strict";
-const VERSION = "merlin-coquille-v2";
+const VERSION = "merlin-coquille-v5"; // v5 : borne de l'historique (relecture t_b8039a3d) ; v4 : retour partout, Merlin a faim (27/11)
 const COQUILLE = [
   "/",
   "/app.css",
@@ -12,6 +12,15 @@ const COQUILLE = [
   "/icones/apple-touch-icon.png",
   "/icones/icone-192.png",
   "/icones/icone-512.png",
+  "/papier.png",
+  "/traits/souligne.svg",
+  "/traits/cercle.svg",
+  "/traits/fleche.svg",
+  "/traits/coche.svg",
+  "/traits/etoile.svg",
+  "/illustrations/merlin_faim.svg",
+  "/lecteur-code.js",
+  "/vendor/zxing/zxing.min.js",
 ];
 
 self.addEventListener("install", (e) => {

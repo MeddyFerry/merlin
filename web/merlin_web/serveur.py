@@ -27,9 +27,10 @@ from typing import Iterable, Optional
 from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
-from . import RACINE_DEPOT, calcul, export
+from . import RACINE_DEPOT, calcul, export, moments
 from .comptes import ConnexionRefusee, Nonces
 from .donnees import DUREE_SESSION, UTILISATEUR_DEFAUT, CleDejaPrise, Donnees, EntreeInvalide
+from .portions import Portions
 from .recherche import Catalogue
 
 STATIQUE = Path(__file__).resolve().parents[1] / "static"
@@ -422,12 +423,12 @@ class Gestionnaire(BaseHTTPRequestHandler):
             a = srv.catalogue.aliment(q.get("cle", ""))
             if a is None:
                 raise ErreurHttp(404, "aliment inconnu")
-            return self._json(200, {"aliment": a})
+            return self._json(200, self._fiche(uid, a))
         if chemin == "/api/code" and m == "GET":
             a = srv.catalogue.par_code(q.get("code", ""))
             if a is None:
                 raise ErreurHttp(404, "code inconnu du catalogue")
-            return self._json(200, {"aliment": a})
+            return self._json(200, self._fiche(uid, a))
         if chemin == "/api/journal" and m == "POST":
             corps = self._corps()
             jour = _jour(corps.get("jour"), srv.fuseau)
@@ -439,6 +440,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
             a = srv.catalogue.aliment(str(corps.get("cle") or ""))
             if a is None:
                 raise ErreurHttp(404, "aliment inconnu")
+            avant = srv.donnees.jour(uid, jour)  # pour les moments : un seuil se fête au passage seulement
             try:
                 ligne, nouvelle = srv.donnees.ajouter(uid, a, corps.get("quantite"), str(corps.get("repas") or ""),
                                                       jour, id_client=id_client, avec_statut=True)
@@ -447,9 +449,15 @@ class Gestionnaire(BaseHTTPRequestHandler):
             except CleDejaPrise as e:
                 raise ErreurHttp(409, str(e)) from None
             # réessai d'un ajout déjà reçu (réponse perdue) : la même ligne, pas de doublon (relecture M8),
-            # mise à jour si la quantité, le repas ou le jour ont changé entre-temps (relecture v2, m3)
+            # mise à jour si la quantité, le repas ou le jour ont changé entre-temps (relecture v2, m3) ;
+            # pas de moment pour un réessai (il a déjà été rendu au premier envoi)
             j = date.fromisoformat(ligne["jour"])
-            return self._json(201 if nouvelle else 200, {"ligne": ligne, "jour": srv.donnees.jour(uid, j)})
+            apres = srv.donnees.jour(uid, j)
+            faits = []
+            if nouvelle:
+                serie = srv.donnees.serie(uid, j) if j == srv.aujourdhui() else 0
+                faits = moments.apres_ajout(avant, apres, serie_jours=serie)
+            return self._json(201 if nouvelle else 200, {"ligne": ligne, "jour": apres, "moments": faits})
         mt = _LIGNE.match(chemin)
         if mt and m == "DELETE":
             lid = int(mt.group(1))
@@ -461,11 +469,23 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._json(200, srv.donnees.jour(uid, _jour(q.get("date"), srv.fuseau)))
         if chemin == "/api/semaine" and m == "GET":
             return self._json(200, {"jours": srv.donnees.semaine(uid, _jour(q.get("fin"), srv.fuseau))})
+        if chemin == "/api/bilan" and m == "GET":
+            lundi = _jour(q.get("lundi"), srv.fuseau)
+            if lundi.weekday() != 0:
+                raise ErreurHttp(400, "lundi : la date doit être un lundi")
+            return self._json(200, {"bilan": srv.donnees.bilan(uid, lundi)})
         if chemin == "/api/recents" and m == "GET":
             return self._json(200, {"recents": srv.donnees.recents(uid)})
         if chemin == "/api/export" and m == "GET":
             return self._export(uid, q)
         raise ErreurHttp(404 if m in ("GET", "HEAD") else 405, "route inconnue")
+
+    def _fiche(self, uid: int, a: dict) -> dict:
+        """Aliment, ses portions usuelles données par la source (pot, tranche, c. à soupe, dans son unité) et
+        la dernière quantité que l'utilisateur en a notée (test d'interface du 26/11, point 9)."""
+        portions = [p for p in self.server.portions.lire(a["cle"]) if p["unite"] == a.get("unite")]
+        return {"aliment": dict(a, portions=portions),
+                "derniere_quantite": self.server.donnees.derniere_quantite(uid, a["cle"])}
 
     def _pesee(self, uid: int):
         """Pesée historisée (date, heure) ; si c'est la plus récente, le profil prend ce poids et la
@@ -480,17 +500,23 @@ class Gestionnaire(BaseHTTPRequestHandler):
         jour = _jour(corps.get("jour"), srv.fuseau)
         if jour > srv.aujourdhui() + timedelta(days=1):  # téléphone en avance d'un fuseau : permis
             raise ErreurHttp(400, "date : pas dans le futur")
+        avant = [p["poids_kg"] for p in srv.donnees.pesees(uid, None, None)]
         pesee, nouvelle = srv.donnees.ajouter_pesee(uid, poids, jour, avec_statut=True)
-        profil, alerte = srv.donnees.lire_profil(uid), None
+        profil, alerte, faits = srv.donnees.lire_profil(uid), None, []
         derniere = srv.donnees.derniere_pesee(uid)
         if profil and derniere and derniere["id"] == pesee["id"]:
             try:
                 r = calcul.valider_reglage({**profil["reglage"], "poids_kg": poids})
                 profil = srv.donnees.ecrire_profil(uid, r, calcul.calculer(r, srv.aujourdhui()), jour=jour,
                                                    garder_brouillon=True)
+                # moments (lot web v3) : pesée notée, jalon à chaque kilo perdu depuis le départ ;
+                # rien pour le même poids ressaisi (pas de nouvelle pesée)
+                if nouvelle:
+                    faits = moments.apres_pesee(avant, poids, profil["reglage"].get("objectif"))
             except calcul.ReglageInvalide as e:
                 alerte = f"Pesée notée. Ton objectif est à revoir ({e})."
-        return self._json(201 if nouvelle else 200, {"pesee": pesee, "profil": profil, "alerte": alerte})
+        return self._json(201 if nouvelle else 200, {"pesee": pesee, "profil": profil, "alerte": alerte,
+                                                     "moments": faits})
 
     def _export(self, uid: int, q: dict):
         srv = self.server
@@ -527,8 +553,9 @@ class ServeurMerlin(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, adresse, catalogue: Catalogue, donnees: Donnees, *, hotes=(), fuseau="Europe/Paris",
-                 journal: bool = True, google=None):
+                 journal: bool = True, google=None, portions: Optional[Portions] = None):
         super().__init__(adresse, Gestionnaire)
+        self.portions = portions or Portions(None)  # portions usuelles (portions.db, facultatif)
         self.journal = journal
         self.catalogue, self.donnees = catalogue, donnees
         self.google = google  # VerificateurGoogle, ou None : mode sans compte
@@ -550,5 +577,7 @@ class ServeurMerlin(ThreadingHTTPServer):
 
 
 def creer_serveur(hote: str, port: int, catalogue: Catalogue, donnees: Donnees, *, hotes=(),
-                  fuseau: str = "Europe/Paris", journal: bool = True, google=None) -> ServeurMerlin:
-    return ServeurMerlin((hote, port), catalogue, donnees, hotes=hotes, fuseau=fuseau, journal=journal, google=google)
+                  fuseau: str = "Europe/Paris", journal: bool = True, google=None,
+                  portions: Optional[Portions] = None) -> ServeurMerlin:
+    return ServeurMerlin((hote, port), catalogue, donnees, hotes=hotes, fuseau=fuseau, journal=journal, google=google,
+                         portions=portions)

@@ -50,7 +50,8 @@ class VraieBibliotheque(AvecGoogle):
 
     @staticmethod
     def suivre_script(page):
-        """Statut de chaque chargement du vrai script, ou la raison de son échec (réseau absent, accès bloqué)."""
+        """Statut de chaque chargement du vrai script, ou la raison de son échec (réseau absent, refus par la
+        CSP : raison « csp » dans Chromium)."""
         script = []
         page.on("response", lambda r: script.append(r.status) if r.url == GSI else None)
         page.on("requestfailed", lambda r: script.append(f"échec : {r.failure}") if r.url == GSI else None)
@@ -63,9 +64,16 @@ class VraieBibliotheque(AvecGoogle):
                 break
             page.wait_for_timeout(50)
         page.wait_for_timeout(1500)
-        # script demandé mais pas chargé (réseau absent, accès bloqué) : l'essai se saute avec sa raison (R5) ;
-        # script jamais demandé par l'appli : c'est un échec, pas un saut
+        # script refusé par la CSP de Merlin : c'est l'objet de l'essai, donc un échec, jamais un saut (relecture
+        # t_a59a7747, M2) ; Chromium le dit de deux façons : raison « csp » du chargement manqué, et violation
+        # script-src qui nomme le script
         echecs = [s for s in script if s != 200]
+        refus = [s for s in echecs if "csp" in str(s).lower()]
+        refus += [v for v in (page.evaluate("window.__csp") or [])
+                  if v.split(" | ")[0].startswith("script-src") and v.split(" | ")[1:2] == [GSI]]
+        self.assertEqual(refus, [], f"le script {GSI} est refusé par la CSP de Merlin")
+        # script demandé mais pas chargé (réseau absent, réponse de Google autre que 200) : l'essai se saute
+        # avec sa raison (R5) ; script jamais demandé par l'appli : c'est un échec, pas un saut
         if echecs:
             self.skipTest(f"le script {GSI} ne s'est pas chargé ({echecs[0]}) : réseau absent ?")
         self.assertEqual(script, [200], "le script de Google n'a pas été demandé une fois et une seule")
@@ -73,6 +81,10 @@ class VraieBibliotheque(AvecGoogle):
         zone = page.evaluate(BOITE + "('#bouton-google')")
         self.assertIsNotNone(zone)
         self.assertLessEqual(zone[1], 80, f"zone du bouton {zone}")
+        # test d'interface du 26/11 : le bouton garde la taille d'un bouton et reste dans l'écran du téléphone
+        self.assertLess(zone[1], 60, f"zone du bouton {zone}")
+        self.assertTrue(page.evaluate("document.querySelector('#bouton-google').getBoundingClientRect().bottom"
+                                      " <= innerHeight"), "bouton Google hors de l'écran")
         g = page.evaluate(BOITE + "('#bouton-google svg')")
         if g is not None:  # bouton de repli : le G de Google, pas une image de 334 px
             self.assertLessEqual(max(g), 32, f"image du G {g}")
@@ -120,8 +132,10 @@ class BibliothequeReelle(VraieBibliotheque):
 
 @unittest.skipIf(sync_playwright is None, SANS_NAVIGATEUR)
 class ScriptGoogleInjoignable(VraieBibliotheque):
-    """R5 : quand le script de Google ne se charge pas (pas de réseau), l'essai se saute avec sa raison au lieu
-    d'échouer. Le script est bloqué ici par une route : aucun appel extérieur, d'où un test toujours lancé."""
+    """R5 : quand le script de Google ne se charge pas (pas de réseau, réponse autre que 200), l'essai se saute
+    avec sa raison au lieu d'échouer. M2 (relecture t_a59a7747) : quand c'est la CSP de Merlin qui le refuse,
+    l'essai échoue. Le script est coupé ou remplacé ici par une route : aucun appel extérieur, d'où des tests
+    toujours lancés."""
 
     def test_l_essai_se_saute_sans_le_script(self):
         ctx, page, erreurs = self.ouvrir_espionne()
@@ -133,6 +147,69 @@ class ScriptGoogleInjoignable(VraieBibliotheque):
             self.bouton_reel(page, script, erreurs)
         self.assertIn("gsi/client", str(saut.exception))
         ctx.close()
+
+    def issue(self, page, script, erreurs):
+        """Ce que rend `bouton_reel` : « sauté : … », « échec : … » ou « vert »."""
+        try:
+            self.bouton_reel(page, script, erreurs)
+        except unittest.SkipTest as e:
+            return f"sauté : {e}"
+        except AssertionError as e:
+            return f"échec : {e}"
+        return "vert"
+
+    def test_m2_csp_de_merlin_qui_bloque_le_script_est_un_echec(self):
+        """Relecture t_a59a7747, M2 : la CSP de Merlin qui refuse gsi/client est une régression de Merlin, pas
+        une panne de réseau ; l'essai, dont c'est l'objet, échoue au lieu de se sauter. La page est servie avec
+        sa propre CSP privée de gsi/client (route qui réécrit l'en-tête). Aucun appel extérieur : si le script
+        partait malgré tout, la route qui le coupe ferait sauter l'essai, et ce test tomberait."""
+        ctx, page, erreurs = self.ouvrir_espionne()
+        page.route(GSI, lambda route: route.abort("internetdisconnected"))
+        csp = []
+
+        def sans_google(route):
+            r = route.fetch()
+            avant = r.headers["content-security-policy"]
+            csp.append((avant, avant.replace(f" {GSI}", "")))
+            route.fulfill(response=r, headers={**r.headers, "content-security-policy": csp[-1][1]})
+        page.route(re.compile(re.escape(self.base) + r"/(\?[^/]*)?$"), sans_google)
+        script = self.suivre_script(page)
+        page.goto(self.base + "/")
+        self.ecran(page, "connexion")
+        issue = self.issue(page, script, erreurs)
+        ctx.close()
+        self.assertTrue(csp, "page non servie par la route")
+        for avant, apres in csp:  # la page autorisait bien le script, et ne l'autorise plus
+            self.assertIn(GSI, avant)
+            self.assertNotIn(GSI, apres)
+        self.assertTrue(issue.startswith("échec"), issue)
+        self.assertIn("CSP", issue)
+
+    def test_reponse_de_google_autre_que_200_saute_l_essai(self):
+        """Garde de M2 : Google qui répond autre chose que 200 n'est pas une faute de Merlin (saut, R5)."""
+        ctx, page, erreurs = self.ouvrir_espionne()
+        page.route(GSI, lambda route: route.fulfill(status=500, body="non"))
+        script = self.suivre_script(page)
+        page.goto(self.base + "/")
+        self.ecran(page, "connexion")
+        issue = self.issue(page, script, erreurs)
+        ctx.close()
+        self.assertTrue(issue.startswith("sauté"), issue)
+        self.assertIn("500", issue)
+
+    def test_script_jamais_demande_est_un_echec(self):
+        """Garde de M2 : un script que l'appli ne demande pas reste un échec (R5). Le suivi est posé après le
+        chargement : pour lui, le script (ici le faux bouton) n'a jamais été demandé."""
+        ctx, page, erreurs = self.ouvrir_espionne()
+        self.faux_bouton(page)
+        page.goto(self.base + "/")
+        self.ecran(page, "connexion")
+        page.wait_for_timeout(500)
+        script = self.suivre_script(page)
+        issue = self.issue(page, script, erreurs)
+        ctx.close()
+        self.assertTrue(issue.startswith("échec"), issue)
+        self.assertIn("demandé", issue)
 
 
 if __name__ == "__main__":

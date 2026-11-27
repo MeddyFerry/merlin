@@ -49,7 +49,7 @@ class Relecture(Navigateur):
         page.fill("#recherche", texte)
         page.locator(f'#resultats [data-cle="{cle}"]').tap()
         s = self.ecran(page, "portion")
-        s.get_by_role("button", name="Ajouter").tap()
+        s.get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajoute")
 
     def lignes(self):
@@ -61,10 +61,10 @@ class Relecture(Navigateur):
         ctx, page, erreurs = self.ouvrir()
         page.clock.install(time=veille)
         page.goto(self.base + "/")
-        self.ecran(page, "jour").get_by_role("button", name="Ajouter").tap()
+        self.ecran(page, "jour").get_by_role("button", name="Ajouter", exact=True).tap()
         self.ajouter_par_recherche(page, "skyr", "ciqual:19024")
-        page.get_by_role("button", name="Retour", exact=True).tap()
-        self.ecran(page, "jour").get_by_role("button", name="Ajouter").tap()
+        page.get_by_role("button", name=re.compile(r"^Terminer ")).tap()
+        self.ecran(page, "jour").get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajout")
         # nuit : le téléphone dort sur l'écran de recherche, puis revient au premier plan à 8 h 30
         page.clock.fast_forward("08:40:00")
@@ -72,7 +72,7 @@ class Relecture(Navigateur):
         self.ajouter_par_recherche(page, "saumon", "ciqual:26037")
         lendemain = (aujourdhui() + timedelta(days=1)).isoformat()
         self.assertIn(("Saumon, cuit au four", lendemain, "matin"), self.lignes())
-        page.get_by_role("button", name="Retour", exact=True).tap()
+        page.get_by_role("button", name=re.compile(r"^Terminer ")).tap()
         self.ecran(page, "jour")
         expect(page.locator("#vers-aujourdhui")).to_be_hidden()  # le jour affiché est bien le lendemain
         self.assertEqual(erreurs, [])
@@ -121,7 +121,7 @@ class Relecture(Navigateur):
         page.route("**/api/chercher?*", lambda r: r.fulfill(status=200, content_type="application/json",
                                                            body='{"resultats": [], "partiel": true}'))
         page.goto(self.base + "/")
-        self.ecran(page, "jour").get_by_role("button", name="Ajouter").tap()
+        self.ecran(page, "jour").get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajout")
         page.fill("#recherche", "cho")
         expect(page.locator("#etat-recherche")).to_have_text(re.compile("trop longue|précise"))
@@ -133,7 +133,7 @@ class Relecture(Navigateur):
         """M8 : la saisie reste ; réessayer ne crée pas de doublon même si seule la réponse s'est perdue."""
         ctx, page, erreurs = self.ouvrir()
         page.goto(self.base + "/")
-        self.ecran(page, "jour").get_by_role("button", name="Ajouter").tap()
+        self.ecran(page, "jour").get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajout")
         page.fill("#recherche", "skyr")
         page.locator('#resultats [data-cle="ciqual:19024"]').tap()
@@ -144,13 +144,13 @@ class Relecture(Navigateur):
             route.fetch()
             route.abort("internetdisconnected")
         page.route("**/api/journal", reponse_perdue)
-        s.get_by_role("button", name="Ajouter").tap()
+        s.get_by_role("button", name="Ajouter", exact=True).tap()
         expect(s.locator('[data-erreur="portion"]')).to_have_text(re.compile("réseau|connexion", re.I))
         self.ecran(page, "portion")
         self.assertEqual(page.input_value("#quantite"), "175")
         # 2) le réseau revient, on réessaie : une seule ligne
         page.unroute("**/api/journal")
-        s.get_by_role("button", name="Ajouter").tap()
+        s.get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajoute")
         skyr = [x for x in self.db.journal_periode(1, None, None) if x["cle"] == "ciqual:19024"]
         self.assertEqual(len(skyr), 1, skyr)
@@ -195,7 +195,7 @@ class Effets(Navigateur):
               .observe(e, { attributes: true, attributeFilter: ['class'] });
           }
         }""")
-        s.get_by_role("button", name="Ajouter").tap()
+        s.get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajout")
         self.assertGreater(page.evaluate("document.querySelectorAll('.effet.poudre').length"), 0)  # du « + »
         t = page.evaluate("window.__t")
@@ -213,7 +213,7 @@ class Effets(Navigateur):
         }""")
         self.assertGreater(page.evaluate("document.querySelectorAll('.effet.trainee').length"), 0)
         page.evaluate("window.__t.down = undefined")
-        p.get_by_role("button", name="Ajouter").tap()
+        p.get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajoute")
         t = page.evaluate("window.__t")
         self.assertLess(t["ajoute"] - t["down"], 300)  # étincelles comprises : l'action n'attend pas plus
@@ -253,11 +253,11 @@ class Effets(Navigateur):
             if (n.classList && n.classList.contains('effet')) window.__vus++; })
             .observe(document.body, { childList: true, subtree: true }); }""")
         self.assertNotRegex(page.locator("#anneau").get_attribute("class"), r"\bscintille\b")
-        s.get_by_role("button", name="Ajouter").tap()
+        s.get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajout")
         page.fill("#recherche", "skyr")
         page.locator('#resultats [data-cle="ciqual:19024"]').tap()
-        self.ecran(page, "portion").get_by_role("button", name="Ajouter").tap()
+        self.ecran(page, "portion").get_by_role("button", name="Ajouter", exact=True).tap()
         self.ecran(page, "ajoute")
         self.assertEqual(page.evaluate("window.__vus"), 0)
         self.assertEqual(erreurs, [])

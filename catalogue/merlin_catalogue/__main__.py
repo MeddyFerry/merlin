@@ -5,6 +5,7 @@
   python -m merlin_catalogue charger off <fichier.csv[.gz]> --base catalogue.db
   python -m merlin_catalogue chercher "saumon cuit" --base catalogue.db
   python -m merlin_catalogue stats --base catalogue.db
+  python -m merlin_catalogue portions --sortie portions.db --off <fichier.csv.gz> --usda <fichier.json>...
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import stockage
+from . import portions, stockage
 from .sources import ciqual, off, usda
 
 LECTEURS = {"ciqual": ciqual.lire, "usda": usda.lire, "off": off.lire}
@@ -32,7 +33,22 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("requete")
     r.add_argument("--limite", type=int, default=10)
     sp.add_parser("stats")
+    pp = sp.add_parser("portions", help="construit portions.db (portions usuelles OFF / USDA)")
+    pp.add_argument("--sortie", type=Path, required=True)
+    pp.add_argument("--off", type=Path, default=None)
+    pp.add_argument("--version-off", default="")
+    pp.add_argument("--usda", type=Path, action="append", default=[])
     a = p.parse_args(argv)
+
+    if a.cmd == "portions":  # avant stockage.ouvrir : ni création ni écriture de catalogue.db
+        try:
+            res = portions.construire(a.sortie, off=a.off, usda=a.usda, version_off=a.version_off,
+                                      journal=lambda m: print(m, file=sys.stderr, flush=True))
+        except (OSError, ValueError) as e:
+            print(f"portions : {e}", file=sys.stderr)
+            return 1
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
 
     cx = stockage.ouvrir(a.base)
     if a.cmd == "charger":

@@ -2,7 +2,161 @@
 
 ## [Non publié]
 
+### Ajouté
+- 2026-11-27 — Demandes de Meddy du 27/11 (carte `t_2bfb73d1`), un test rouge d'abord pour chacune
+  (`web/tests/test_parcours_retour.py`, aux formats 430 × 932 et 375 × 812) :
+  - **Retour en arrière partout** (« j'aimerai pouvoir revenir en arrière à chaque fois ») : un bouton
+    « ‹ Retour » sur chaque écran, onglets Jour, Semaine et Moi compris ; il n'est caché que sur le premier
+    écran de la session (le jour, l'ouverture avant le réglage, la connexion, l'écran hors ligne au
+    lancement), où rien n'est derrière. Les onglets s'empilent : « ‹ » ramène à l'écran d'avant (le jour,
+    ou l'onglet quitté) ; sur Semaine ou Moi sans rien derrière, au jour. « C'est parti » à la fin du
+    réglage aussi : le jour garde un retour vers la cible. Chaque entrée de l'historique garde le jour et
+    le repas affichés (un jour ouvert depuis la semaine revient tel quel).
+  - Le balayage depuis le bord gauche et le retour du système (`history.back`) marchent sur tous ces
+    écrans, et ferment ce qui est posé dessus : bulle d'aide (comptée vue), moments, feuille « Comment
+    Merlin calcule » (qui a maintenant son entrée d'historique : le retour la ferme sans quitter l'écran).
+    Un balayage qui part d'un curseur règle la valeur, pas un retour.
+  - **Jamais hors de l'appli par le retour** : une entrée « garde » sous le premier écran ; le retour du
+    système y arrive, ferme ce qui est ouvert et revient aussitôt. **Aucune saisie perdue** : texte tapé
+    dans le réglage (même pas encore valable, « 250 » cm), quantité et repas choisis pour un aliment
+    (repris si on y revient pendant l'ajout, même clé d'ajout), filtres de l'export, valeur tapée dans Mes
+    infos (enregistrée à la sortie du champ, faite avant de cacher l'écran).
+  - **Après « C'est noté »**, le retour mène à l'écran d'où l'ajout est parti (le jour, ou le détail du
+    repas), plus à la recherche ni à la quantité ; « Annuler » aussi.
+  - **« C'est noté » invite à continuer le repas** (« pas de motion qui m'invite à ajouter un nouvel
+    aliment ») : action principale « + Ajouter un autre aliment au midi » (violet, léger rebond et
+    poussière qui s'échappe du « + », une fois, moins d'une seconde, coupés par « réduire les
+    animations »), qui rouvre la recherche sur le même repas, champ vide et clavier ouvert ; action
+    secondaire « Terminer le midi », vers le jour ; au-dessus, le résumé du repas (aliments, quantités,
+    total). Trois aliments d'affilée au même repas sans repasser par le jour.
+  - **Repas vide : Merlin a faim** : à la place de « Rien pour l'instant. », un dessin original au trait
+    (`web/static/illustrations/merlin_faim.svg` : Merlin assis en tailleur, assiette vide, ventre qui
+    gargouille, une larme, chapeau qui glisse ; 132 px de haut, texte alternatif), « Merlin a faim… » et
+    un seul bouton, « + Ajouter un aliment », qui ouvre la recherche sur ce repas ; le chapeau s'affaisse
+    une fois à l'arrivée (0,7 s). Le logo n'est ni touché ni repris (aucun tracé commun, vérifié par le
+    test). Le dessin est dans la coquille hors ligne (service worker `merlin-coquille-v4`).
+  - Détail d'un repas non vide : « + Ajouter à ce repas » reste visible en bas, même quand la liste défile
+    (bas collé à l'écran). Le « + » et les onglets du jour, de la semaine et de Moi aussi : à 375 × 812, les
+    onglets du jour sortaient déjà de l'écran avant cette carte.
+  - Jour : « ‹ » se place sur la ligne de la date. Sur les écrans de 860 px de haut au plus (375 × 812,
+    390 × 844), l'anneau passe de 250 à 220 px (nombre de 68 à 60 px) : la journée vide tient sans défiler
+    et la flèche dessinée vers le « + » n'est plus cachée par le bas de l'écran (vu à 375 × 812, test
+    rouge d'abord).
+
 ### Corrigé
+- 2026-11-27 — Relecture en aveugle `t_b8039a3d` du retour partout ci-dessus (1 important, 1 mineur ; carte
+  `t_5c9986a8`), un test rouge d'abord pour chacun (`web/tests/test_parcours_retour_borne.py`) :
+  - **I1, historique sans borne** : chaque onglet empilait une entrée, sans limite ; Chromium en garde 50
+    par onglet (Firefox aussi, WebKit 100) et élague les plus vieilles, la garde d'abord. Au 50e écran
+    empilé, un rechargement laissait l'appli vide, le passage de minuit depuis un repas ne faisait rien
+    puis « ‹ » ne répondait plus, et au fond de la pile « ‹ » restait affiché sans effet. Borne retenue :
+    40 écrans empilés au plus au-dessus du premier (43 entrées à Merlin au plus, garde et feuille
+    comprises). À la borne, la pile est refaite tout de suite, sans traversée, au-dessus d'une nouvelle
+    garde : le premier écran puis les 20 derniers, le nouveau compris ; « ‹ » sur Semaine et Moi mène
+    toujours à l'écran d'avant, et un ajout commencé sous la borne revient toujours à son écran de départ.
+    Chaque entrée porte la marque de sa pile : une entrée laissée derrière (ou écrite par une version
+    d'avant), atteinte par la liste de l'historique du navigateur, repart comme une page neuve. Après 60
+    changements d'onglet : rechargement et minuit ramènent au jour, chaque « ‹ » affiché mène quelque
+    part, le retour ne sort pas de l'appli. Coquille hors ligne `merlin-coquille-v5`.
+  - **m1, brouillon réécrit** : après le premier réglage, revenir en arrière depuis le jour à travers les
+    questions réécrivait un brouillon en base. Un réglage fini qu'on ne fait que retraverser n'en écrit
+    plus ; une valeur changée en chemin s'écrit (et rouvre le réglage) ; « Refaire le réglage » et un
+    réglage repris au lancement s'écrivent comme avant.
+- 2026-11-27 — Relecture en aveugle `t_51495c29` des correctifs ci-dessous (1 important, 2 mineurs), un
+  test rouge d'abord pour chacun (`web/tests/test_parcours_relecture_v3_suite.py`, `test_recherche.py`) :
+  - **N1, cercle hors de l'écran** : le cercle de m7 (1,56 fois la largeur du nombre) sortait de l'écran
+    dès 2 000 kcal sur les téléphones de 375 à 393 px, et la page devenait plus large que l'écran
+    (moyenne « 2 050 kcal » à 390 px : cercle de −5 à 395 px). Le trait étant un ovale, le cercle prend
+    sa place en hauteur et serre le nombre en largeur (`inset:-.45em -17% -.5em`, moyenne `-20.5%`) ; la
+    taille du nombre suit la largeur de l'écran (`min(88px, …)`, `min(64px, …)`) pour que le plus large à
+    4 chiffres et son cercle tiennent jusqu'à 320 px ; une moyenne à 5 chiffres passe plus petite
+    (classe `long`). Pleine taille gardée à partir de 380 px de large (à 375 px : 87 px au lieu de 88).
+    Mesuré de 320 à 480 px, de 61 à 8 888 (et 88 888 kcal) : cercle dans l'écran, page jamais plus large,
+    trait à 2,5 px au moins de chaque chiffre, aucun texte voisin touché.
+  - **n1, dates de l'export** : à 375 et 390 px, l'année était coupée (« 10/28/202 »). Chaque date prend
+    au moins 180 px : sous 426 px d'écran, « au » passe sous « Du » ; date entière, « × » de 46 px gardé.
+    Non vérifié sur Safari iOS (pas de WebKit ici), qui dessine le champ de date à sa façon.
+  - **n2, recherche en anglais** : une fiche « fruit ou légume » marquait tout son groupe de même tête,
+    et des légumineuses sèches USDA crues passaient en tête (« lentils » : « Lentils, raw », parce que
+    « Lentils, sprouted, raw » est classée dans les légumes). Les fruits et légumes d'une tête se classent
+    maintenant entre eux (cru d'abord), ses autres fiches entre elles (cuit d'abord) : « lentils » donne
+    les lentilles cuites en tête des fiches USDA. Sur le vrai catalogue, des 2 910 mots des têtes où se
+    mêlent fruits et légumes et autres fiches, 16 changent dans leurs 6 premiers résultats, tous anglais
+    (« beans » : haricots cuisinés au four en tête, comme avant la décision du 26/11, au lieu des haricots
+    verts crus) ; aucun mot français.
+- 2026-11-26 — Relecture du lot web v3 (`t_7c6e5b36` : I1, m1 à m9), défauts trouvés par la relecture
+  `t_90b9cb28` sur les mêmes écouteurs (H1, H2, m1) et décision de Meddy du 26/11 sur l'ordre de la
+  recherche. Un test rouge d'abord pour chacun (`web/tests/test_parcours_relecture_v3.py`,
+  `test_recherche.py`, `test_lancer.py`, `catalogue/tests/test_portions.py`) :
+  - **I1, H2, m1 (`t_90b9cb28`), Mes infos** : « × » puis sortie sans frappe laissait le champ vide, et
+    le champ suivant échouait (« Poids : entre 30 et 300. », rien d'enregistré) ; poids vidé au clavier
+    puis quitté notait une pesée à l'ancien poids. La sortie de chaque champ est maintenant jugée contre
+    la valeur enregistrée, plus par `change` (qu'une valeur posée par script ne déclenche pas) : vidé
+    puis quitté, la valeur revient, aucun envoi ; un autre champ vide ne bloque pas l'enregistrement.
+    Inchangé : « × » puis nouvelle valeur, un envoi ; focus gardé après « × » ; Entrée sans frappe note
+    la pesée ; même poids ressaisi après une frappe aussi.
+  - **H1** : un appui sur « × » qui ne finit pas en clic (doigt qui glisse, défilement : `pointercancel`)
+    laissait la garde posée, et les saisies suivantes du champ ne s'enregistraient plus. L'appui lève sa
+    garde à `pointercancel` (ou 400 ms après un `pointerup` sans clic) et fait la sortie en attente.
+  - **Q1, ordre de la recherche** : cuit d'abord, sauf fruits et légumes, cru d'abord. Règle appliquée
+    au groupe source : Ciqual « fruits, légumes, légumineuses et oléagineux » (les légumineuses sèches
+    y sont « sèches », la règle ne change rien pour elles), USDA « Vegetables and Vegetable Products » et
+    « Fruits and Fruit Juices ». « pomme » : pomme crue, puis séchée, puis pommes de terre ; « carotte »
+    : crue en tête ; « saumon », « riz », « poulet » inchangés.
+  - **m1** : les exemples en gris de la taille et de l'âge (3,91:1, couleur du navigateur) prennent un
+    jeton : `--brume` sur nuit, `--encre-douce` sur crème.
+  - **m2** : recherche en erreur, plus de lignes fantômes ni de « Recherche… » sous le message.
+  - **m3** : classement des marques coupé par le budget avant la lecture des fréquences : ordre par
+    longueur seule, maintenant rendu `partiel: true` ; la recherche suivante relit les fréquences.
+    Docstring corrigée (l'exception des mots très fréquents vaut aussi pour « cho »).
+  - **m4** : un libellé de portion qui contient `<` ou `>` est écarté à la construction ; README : les
+    portions en ml ne s'affichent pas tant que le catalogue est tout en base `100g`.
+  - **m5** : « × » sur les dates de l'export.
+  - **m6** : bulles passées aussi au clavier (Entrée, Échap, Espace) et lues dans la zone vivante polie ;
+    curseur du poids et du poids visé : `aria-valuetext` « aucun poids saisi » tant que le champ est vide.
+  - **m7** : le cercle dessiné ne coupe plus les chiffres ni le texte voisin (mesuré caractère par
+    caractère à 61, 336 et 1 845 kcal et sur la cible du jour).
+  - **m8** : `--env` qui nomme un fichier absent : une ligne sur stderr, démarrage « sans compte » gardé.
+  - **m9** : quantité vidée, compteur de calories et de protéines à « — ».
+- 2026-11-26 — Deux mineurs de la relecture `t_a59a7747` (suite de la relecture v2, approuvée), un test
+  rouge d'abord pour chacun (`web/tests/test_parcours_suite_v2.py`, `test_gis_reel.py`) :
+  - **M1, Entrée sans frappe** : dans « Mes infos », focus dans le poids puis Entrée sans rien taper ne
+    notait plus la pesée du jour (seule la sortie du champ après frappe comptait). Entrée vaut de
+    nouveau validation (`web/static/app.js`, écouteur `keydown`) : un envoi, pas de doublon le même jour.
+    Inchangé : focus sans frappe puis Tab ou toucher ailleurs, rien ; un seul envoi par sortie, poids
+    changé compris ; taille, âge et poids visé à valeur égale n'écrivent rien, même avec Entrée.
+  - **M2, essai avec la vraie bibliothèque** : quand la CSP de Merlin refusait `gsi/client`, Chromium
+    rend la raison `csp`, rangée avec les pannes de réseau : l'essai se sautait. `bouton_reel` en fait
+    maintenant un échec (raison `csp`, ou violation `script-src` qui nomme le script). Le saut reste
+    pour le réseau absent et les réponses de Google autres que 200 ; un script jamais demandé reste un
+    échec. Tests sans appel extérieur : page servie avec sa CSP privée de `gsi/client`, réponse 500,
+    script jamais demandé.
+- 2026-11-26 — Recherche d'aliments plus rapide et mieux ordonnée (test d'interface de Jarvis : « saumon »
+  1,2 s, « skyr » 0,7 s, « Saumon fumé » avant les saumons cuits), `web/merlin_web/recherche.py` :
+  - **Ordre** : pour une requête d'un seul mot, parmi les génériques d'un même aliment (même tête de nom,
+    avant la virgule), les cuits passent devant le cru et le fumé, à condition qu'une version crue ou
+    fumée existe. « saumon » donne d'abord grillé/poêlé, vapeur, rôti/cuit au four, puis Saumon fumé.
+    L'ordre est inchangé pour plusieurs mots. Effet à valider sur les fruits : « pomme » met les pommes
+    cuites en tête, puis les pommes de terre cuites.
+  - **Vitesse** : à froid, le temps partait en pages lues au hasard dans le fichier de 2,1 Go. bm25 lisait
+    la longueur de chaque fiche correspondante, et la jointure par clé lisait 3 pages par fiche.
+    Maintenant :
+    - les longueurs sont gardées en mémoire (4,8 Mo, chargées en arrière-plan en 3 à 6 s ; bm25 de
+      SQLite en attendant) ;
+    - la fréquence des mots est lue dans `fts5vocab` (table temporaire d'une connexion `mode=ro`), et
+      bm25 est recalculé en Python : même ordre que FTS5 sur 20 requêtes sur 21 ;
+    - les fiches sont lues par rowid, avec retour à la clé si l'index et `aliment` sont désalignés ;
+    - 6 fils de lecture, utilisés seulement quand le cache du système est froid ;
+    - les génériques sont retrouvés par dichotomie.
+    `catalogue.db` n'est pas modifié.
+  - Mesures sur le catalogue réel, cache du système vidé (médiane de 3) : « saumon » 1 564 → 170 ms,
+    « skyr » 953 → 113 ms, « poulet » 2 248 ms (partiel) → 235 ms, les 14 requêtes témoin sous 240 ms.
+    Au chaud : médiane 29–116 ms → 8–56 ms. Les produits de marque affichés sont identiques à avant
+    (20 requêtes, limites 30 et 60).
+  - Tests : `test_recherche.py` (ordre cuit/cru, chemin rapide = bm25 de SQLite, lecture parallèle,
+    rowid désalignés) et `test_recherche_vitesse.py` (catalogue réel : médiane au chaud < 300 ms, au plus
+    7 000 pages lues ; sauté sans le catalogue). `test_api.test_chercher` attend encore « Saumon fumé »
+    (`ciqual:26036`) en tête pour « saumon » : à passer à `ciqual:26037`.
 - 2026-11-26 — Suite de la relecture des correctifs du lot web v2 (carte `t_757f96fc`, approuvée, un
   mineur nouveau et un doute), un test qui reproduit chaque point avant son correctif
   (`web/tests/test_parcours_suite_v2.py`, `test_gis_reel.py`) :
@@ -55,6 +209,72 @@
     refusée (code 2), jamais remise à la version du code.
 
 ### Ajouté
+- 2026-11-26 — Lot web v3, direction artistique de Meddy (« editorial hand-drawn wellness app », « playful
+  minimalism ») : couleurs sémantiques en jetons CSS uniques (nuit, crème, violet ; menthe, doré, corail,
+  bleu clair pour le signal), contrastes WCAG recalculés et mesurés sur chaque texte affiché
+  (`tests/test_couleurs.py`, `tests/test_parcours_v3.py`) ; titres Kosko soulignés à la main, cercles autour
+  des chiffres clés, flèches et coches en SVG (`static/traits/`), texture de papier sur la crème ; une
+  illustration originale au trait par question du réglage (balance, mètre, chaussure, cible, chapeau).
+  Huit moments décidés par le serveur (`merlin_web/moments.py`) : la cible sort du chapeau, « Bien
+  commencé », protéines atteintes, cible du jour à ± 5 % (anneau menthe qui scintille), dépassement en
+  bandeau corail sans reproche, pesée et jalon de chaque kilo perdu (pluie d'étoiles dorée), séries de
+  3, 7 et 30 jours, bilan du lundi en une carte. Moins de 2 s, toucher pour passer, coupés par « réduire
+  les animations ». Logo inchangé.
+- 2026-11-26 — Test d'interface de Jarvis et demandes de Meddy (« l'interface doit m'inviter à cliquer ») :
+  réglage sans valeur inventée (champs vides avec un exemple, « Suivant » désactivé tant que la valeur
+  manque, poids pré-rempli seulement par une vraie pesée), texte d'aide sous les champs, bouton « Effacer »
+  (×, 46 px, garde le focus, n'enregistre rien) dans les douze champs, invitation et flèche dessinée vers
+  le « + » quand la journée est vide, chevron et « + ajouter » sur les repas, trois bulles à la première
+  ouverture (vues une fois, ne bloquent aucun toucher), lignes fantômes dès la frappe, phrase de la cible
+  (« par jour pour atteindre 77 kg vers le … ») et étape suivante, portions usuelles de la source et
+  dernière quantité notée (`/api/aliment`, `/api/code`), scan par la caméra arrière sur Safari iOS avec le
+  décodeur local (cadre de visée, éclair et vibration à la lecture, repli sur la saisie).
+- 2026-11-26 — `web/scripts/lancer.sh` (Python `/opt/data/venvs/merlin` ou `MERLIN_PYTHON`, réglages
+  `MERLIN_ENV` ; tests `web/tests/test_lancer.py`) : le serveur lit lui-même ses réglages de service
+  (`/opt/data/.config/merlin/web.env`, option `--env`), lus comme du texte ; en service, il tournait
+  « sans compte » faute d'identifiant Google dans son environnement.
+- 2026-11-26 — Portions usuelles (pot, tranche, c. à soupe…) quand la source les donne (demande de
+  Meddy) :
+  - `catalogue/merlin_catalogue/portions.py` et la sous-commande `python -m merlin_catalogue portions`.
+    Elle produit un fichier séparé `portions.db` : tables `portion` (clé du catalogue, libellé, quantité,
+    unité g ou ml, source) et `meta` (date, nom, taille et version des fichiers bruts, licences). La
+    construction passe par un fichier temporaire du même dossier, puis `os.replace`. En cas d'échec ou
+    si aucune portion n'est lue, l'ancien fichier reste. Rien n'est écrit dans `catalogue.db` ni
+    `merlin.db`.
+  - Sources : Open Food Facts (`serving_size` et `serving_quantity`, ligne gardée seulement si le texte
+    contient une quantité en g ou ml égale au nombre, car l'export ne donne pas l'unité), USDA Branded
+    (`servingSize`, `householdServingFullText`), SR Legacy et Foundation (`foodPortions`). Ciqual n'en
+    donne pas.
+  - Garde-fous : quantité de 1 à 2000, au plus 4 portions par aliment sans doublon, libellé nettoyé de
+    60 caractères au plus. « 100 g » tout seul et les conversions USDA (oz, lb) sont écartés. Les
+    mesures courantes sont traduites (cup → tasse, tbsp → c. à soupe, tsp → c. à café, slice → tranche,
+    serving → portion, RACC → portion de référence…) ; le reste garde le texte d'origine.
+  - Côté web : `web/merlin_web/portions.py`, `Portions(chemin).lire(cle)` rend au plus 4 portions
+    triées par quantité. Lecture seule (`mode=ro`), sûre entre fils, rouverte si le fichier est
+    reconstruit, liste vide si le fichier manque ou est illisible. Pas encore branché dans le serveur.
+  - Construit sur les données réelles (`/opt/data/merlin_data/db/portions.db`) : 79 Mo, 4 min 17 s,
+    1 695 548 portions pour 1 692 315 aliments (OFF 1 264 729, USDA Branded 421 316, SR Legacy 9 130,
+    Foundation 373). Exemples : yaourt Nestlé « 1 pot (125 g) », vinaigre de riz « 1 c. à soupe
+    (15 ml) », « 1 tranche, épaisse (43 g) ».
+  - Tests : `catalogue/tests/test_portions.py` (13) et `web/tests/test_portions.py` (6).
+- 2026-11-26 — Lecteur de codes-barres pour Safari iOS (pas de `BarcodeDetector`), sans CDN :
+  - `@zxing/library` 0.23.0 (Apache-2.0, module UMD pur JS) servie en local :
+    `web/static/vendor/zxing/zxing.min.js`, copie exacte de `umd/index.min.js` de l'archive npm, dont
+    l'empreinte `dist.integrity` (sha512) et la signature du registre ont été vérifiées. Ni `eval`, ni
+    `new Function`, ni WebAssembly : la CSP reste `script-src 'self'`. Licences (avec `ts-custom-error`
+    3.3.1, MIT, inclus dans le module) et provenance dans `web/static/vendor/zxing/PROVENANCE.md`.
+  - `web/static/lecteur-code.js` : `window.MerlinCode = { pret, lire(source) }`. Source : canvas ou vidéo ;
+    rend les chiffres lus (EAN-13, EAN-8, UPC-A, UPC-E, `TRY_HARDER`) ou `null`, sans erreur quand il n'y a
+    pas de code. Il charge ZXing lui-même, avec une empreinte SRI (sha384), s'il est absent. Pas encore
+    branché dans `app.js`.
+  - Manifeste pour OSV-Scanner et `failles` : `web/dependances-js/package.json` et `package-lock.json`
+    (verrou npm produit sans installation ni script). Ils sont hors de `static/`, que le serveur sert.
+    OSV-Scanner : 3 paquets, aucune faille ; `failles porte --actif merlin-web` : code 0. Manifeste cité
+    à l'inventaire des failles (actif `merlin-web`).
+  - Test navigateur `web/tests/test_lecteur_code.py` sous la vraie CSP. Un EAN-13 (3017620422003) dessiné
+    selon la norme est lu depuis un canvas, à l'envers et depuis une `<video>`. Un canvas vide ou une
+    clé fausse rendent `null`. Le test couvre aussi le chargement paresseux et exige 0 violation de CSP et
+    0 erreur de console.
 - 2026-11-26 — Lot web v2 (retours de Meddy après son premier essai sur iPhone) :
   - **Retour arrière partout** : une entrée d'historique par écran (`pushState`/`popstate`), bouton
     « ‹ Retour » sur chaque écran hors onglets, balayage depuis le bord gauche (départ ≤ 24 px,

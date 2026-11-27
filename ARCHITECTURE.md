@@ -84,11 +84,15 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
  tailscale serve ──► http://127.0.0.1:8740  merlin_web (ThreadingHTTPServer)
                          │  calcul.py      cible du jour (module pur)
                          │  recherche.py   catalogue.db en lecture seule (WAL, query_only)
+                         │  portions.py    portions.db (portions usuelles OFF et USDA), lecture seule, facultatif
+                         │  moments.py     moments à fêter ou signaler, au passage d'un seuil (module pur)
                          │  donnees.py     merlin.db : profil, brouillon, pesées, journal, comptes,
                          │                 sessions (WAL, user_id)
                          │  comptes.py     vérification des jetons Google (PyJWT + cryptography)
                          │  export.py      CSV (Excel français) et .xlsx (zip + SpreadsheetML)
-                         └  static/        écrans, police, manifest, service worker
+                         └  static/        écrans, police, jetons de couleur, traits, papier, manifest,
+                                           service worker, lecteur-code.js + vendor/zxing (scan sans BarcodeDetector)
+ lancement en service : web/scripts/lancer.sh → --env /opt/data/.config/merlin/web.env (lu, jamais exécuté)
 ```
 
 - **Calcul** : MB Mifflin-St Jeor × coefficient d'activité (1,2 à 1,9, convention d'usage
@@ -100,20 +104,68 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   suffisent pas, les 400 plus pertinents de toutes sources. Classement OFF vendus en France, USDA
   Branded, autres OFF ; un produit n'apparaît qu'une fois, avec sa fiche la plus juste ; derrière : les
   fiches sans marque, et celles dont les macros manquent ou contredisent les calories (un vrai 0 kcal à
-  0 g de macros, comme l'eau, reste devant) ; mot de 2 lettres en mot entier. Mesure du 26/11 sur
-  4,8 M d'aliments : 0,1 à 0,4 s à chaud ; à froid (cache du système vidé) 1 à 2,3 s, toujours avec
-  des marques.
+  0 g de macros, comme l'eau, reste devant) ; mot de 2 lettres en mot entier. Pour un seul mot, les
+  génériques cuits d'un même aliment passent devant le cru et le fumé (test d'interface du 26/11), sauf
+  les fruits et légumes (groupe Ciqual « fruits, légumes, légumineuses et oléagineux », groupes USDA des
+  légumes et des fruits) : le cru passe devant (décision de Meddy du 26/11). La règle se lit fiche par
+  fiche : sous une même tête, les fruits et légumes se classent entre eux, les autres fiches entre elles
+  (« lentils » : la lentille germée, légume USDA, ne fait pas remonter « Lentils, raw », légumineuse
+  sèche ; les lentilles cuites restent en tête). Classement des marques
+  coupé par le budget avant la lecture des fréquences : ordre par longueur seule, dit partiel. Mesure
+  du 26/11 au soir sur 4,8 M d'aliments, 14 requêtes : à froid strict 58 à 235 ms (contre 0,5 à 2,2 s
+  avant : longueurs bm25 lues une fois au démarrage, jointure par clé évitée), à chaud 8 à 56 ms ;
+  `tests/test_recherche_vitesse.py` sur le vrai catalogue (sauté sans lui). Pendant la frappe, l'écran
+  montre des lignes fantômes.
+- **Portions usuelles** : `portions.db`, construite à part depuis les fichiers bruts (`python -m
+  merlin_catalogue portions`, OFF `serving_size`, USDA `servingSize` et `foodPortions` ; Ciqual n'en
+  donne pas) ; `/api/aliment` et `/api/code` rendent les portions dans l'unité de l'aliment et la
+  dernière quantité notée par l'utilisateur. Le catalogue étant tout en base `100g`, les portions en ml
+  (boissons) ne s'affichent pas ; un libellé avec un chevron (`<`, `>`) est écarté à la construction.
 - **Journal** : une ligne copie nom, source, licence, version et valeurs pour 100 g au moment de l'ajout.
-- **Navigation** (lot web v2) : une entrée d'historique par écran ; le bouton « ‹ Retour », le balayage
-  depuis le bord gauche et le retour du système passent tous par `history.back()` ; un écran qui ne
-  peut pas être rouvert après un rechargement (quantité sans aliment…) retombe sur son parent.
+- **Navigation** (lot web v2, étendue le 27/11, carte `t_2bfb73d1`) : une entrée d'historique par écran,
+  onglets compris, qui garde le jour et le repas affichés ; le bouton « ‹ Retour » (sur chaque écran, caché
+  seulement quand rien n'est derrière), le balayage depuis le bord gauche et le retour du système passent
+  tous par `history.back()` ; un écran qui ne peut pas être rouvert après un rechargement (quantité sans
+  aliment…) retombe sur son parent. Une entrée « garde » sous le premier écran (`{garde: 1}`) : le retour
+  du système y arrive et revient aussitôt (`history.forward()`), l'appli ne se quitte pas par le retour.
+  La feuille « Comment Merlin calcule » a son entrée (`couche`) : le retour la ferme sans quitter l'écran ;
+  « Fermer », le voile ou Échap retirent cette entrée. Après un ajout, « C'est noté » prend la place de la
+  recherche et de la quantité dans l'historique, juste au-dessus de l'écran d'où l'ajout est parti
+  (`history.go` puis `pushState`). Ce qui est en cours de saisie vit dans la page et revient au retour :
+  texte tapé dans le réglage, quantité et repas d'un aliment (même clé d'ajout), filtres de l'export ;
+  Mes infos enregistre la valeur tapée à la sortie du champ, faite avant que l'écran ne se cache.
+- **Borne de l'historique** (relecture `t_b8039a3d`, I1) : un onglet garde au plus 50 entrées dans Chromium
+  (`kMaxSessionHistoryEntries`, `third_party/blink/public/common/history/session_history_constants.h`) et
+  Firefox (`browser.sessionhistory.max_entries`, MozillaWiki « Firefox/session restore »), 100 dans WebKit
+  (`DefaultCapacity`, `Source/WebKit/UIProcess/WebBackForwardList.cpp`) ; au-delà, le navigateur élague les
+  plus vieilles (Chromium : la plus vieille entrée « sautable » d'abord, `PruneOldestSkippableEntryIfFull`
+  dans `navigation_controller_impl.cc`, donc la garde), et un `history.go` hors de l'historique ne fait rien
+  (MDN, `History.go()`). Sans borne, la position notée dépassait l'historique réel : rechargement sur une page
+  vide, passage de minuit sans effet, « ‹ » sans effet au fond de la pile. Borne retenue : **40 écrans
+  empilés au plus au-dessus du premier** (`PROFONDEUR`), soit 43 entrées vivantes au plus (la garde, 41
+  écrans, la feuille). À la borne, `refaitPile` refait la pile sur-le-champ, sans traversée : l'entrée
+  courante devient une nouvelle garde, puis viennent le premier écran et les **20 derniers** (`DERNIERS`, le
+  nouveau compris), renumérotés ; l'écran d'où part un ajout en cours suit. Chaque entrée porte l'`ancre` de
+  sa pile : une entrée d'une pile laissée derrière (sous une garde refaite, ou écrite par une version
+  d'avant sans ancre), atteinte par la liste de l'historique du navigateur, devient la garde d'une pile
+  neuve (`reancre`) ; au lancement, une entrée sans ancre ou hors de la borne vaut une page neuve. Ces
+  entrées laissées derrière sont hors de portée du retour (la garde renvoie en avant) et les premières
+  élaguées. Non mesuré sur WebKit (pas de Safari ici) : la borne tient sous son plafond de 100.
+- **Brouillon du réglage** (relecture `t_b8039a3d`, m1) : une question atteinte s'écrit au brouillon
+  pendant un réglage en cours (premier réglage, « Refaire le réglage », réglage repris au lancement) ; un
+  réglage fini qu'on ne fait que retraverser par le retour n'en écrit pas. Une valeur changée en chemin
+  (champ, curseur, autre choix) s'écrit et rouvre le réglage ; un choix refait à l'identique ne compte pas.
 - **Sauvegarde** : rien ne vit seulement dans la page. Le brouillon du réglage, le profil, les pesées
   et le journal sont écrits à chaque changement ; un ajout porte une clé tirée par le téléphone
   (`journal.id_client`, unique par utilisateur) : un réessai après une réponse perdue rend la même ligne,
   mise aux valeurs du dernier envoi (409 si la clé sert déjà à un autre aliment). Une pesée est datée du
-  jour du téléphone ; le même poids le même jour ne fait pas de doublon. Dans « Mes infos », le même
-  poids ressaisi un autre jour est noté à la sortie du champ dès qu'une frappe a eu lieu depuis le focus
-  (le pavé décimal de l'iPhone n'a pas de touche Entrée) ; un focus sans frappe n'écrit rien. Version
+  jour du téléphone ; le même poids le même jour ne fait pas de doublon. Dans « Mes infos », chaque champ
+  s'enregistre à sa sortie, jugée contre la valeur enregistrée (pas par l'événement `change`, qu'une
+  valeur posée par script ne déclenche pas) : changé, un envoi ; vidé (« × » ou retour arrière) puis
+  quitté, la valeur enregistrée revient et rien n'est envoyé ; le même poids ressaisi (une frappe depuis
+  le focus : le pavé décimal de l'iPhone n'a pas de touche Entrée) ou validé par Entrée note la pesée du
+  jour ; un focus sans frappe n'écrit rien. Pendant un appui sur « × », la sortie attend le clic ; un
+  appui sans clic (doigt qui glisse, défilement) lève l'attente. Version
   du schéma dans `PRAGMA user_version` (4) : une base plus récente que le code est refusée, jamais rétrogradée.
 - **Accès** : écoute sur la boucle locale ; hôtes autorisés (contre le rebinding DNS), Origin vérifié
   et JSON obligatoire en écriture ; CSP sans script ni style en ligne. Deux modes : sans compte
@@ -140,7 +192,30 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   nombres exacts au format `0.0`, jamais de formule).
 - **Logo** : servi tel quel depuis `design/Merlin_Logo.svg` (aucune copie) ; icônes PNG rendues du
   fichier par Chromium (`web/outils/icones.py`).
+- **Illustrations** : dessins originaux au trait, jamais tirés du logo. Ceux du réglage sont dans
+  `index.html` ; « Merlin a faim » (repas vide, 27/11) est un fichier à part,
+  `web/static/illustrations/merlin_faim.svg`, sans couleur écrite (`currentColor` et classes peintes par
+  les jetons d'`app.css`), lu par `fetch` et posé dans la page après retrait de tout script, style, lien ou
+  gestionnaire d'événement (CSP stricte inchangée).
 - **Hors ligne** : le service worker garde la coquille ; les données ne sont jamais en cache.
+- **Direction artistique v3** (Meddy, 26/11) : 80 % nuit, crème et violet, 20 % de signal (menthe pour un
+  résultat, doré pour un événement, corail pour un dépassement, bleu clair pour l'information). Chaque
+  couleur est un jeton de `:root` (`app.css`), jamais écrite ailleurs ; le texte blanc ne se pose que sur
+  le violet ; un mot ou un pictogramme accompagne toujours la couleur (WCAG 1.4.1). Les tests recalculent
+  le tableau de contrastes et mesurent chaque texte affiché contre son fond réel.
+- **Moments** : le serveur décide (`moments.py`, au passage d'un seuil, une fois ; un réessai d'ajout n'en
+  rend aucun), l'appli montre : carte qui se pose < 2 s, toucher pour passer, même phrase dans une zone
+  lue par VoiceOver ; « réduire les animations » coupe cartes et particules, l'information reste (anneau,
+  badge, bandeau). Bilan du lundi : `/api/bilan?lundi=`, vu une fois par lundi.
+- **Guidage** (test d'interface du 26/11) : aucune valeur inventée au réglage (exemples en gris aux
+  couleurs des jetons, lisibles ; le curseur d'un champ vide n'annonce pas de valeur), aide sous les
+  champs, bouton « Effacer » dans chaque champ, dates de l'export comprises, qui garde le focus et
+  n'enregistre rien, invitation quand la journée est vide, trois bulles à la première ouverture (elles
+  ne bloquent aucun toucher, passent aussi par Entrée, Échap ou Espace, et sont lues dans la zone
+  vivante polie), une seule action principale par écran.
+- **Scan** : caméra arrière (`facingMode: ideal environment`) ; `BarcodeDetector` s'il existe, sinon
+  `lecteur-code.js` + `@zxing/library` 0.23.0 servie en local (CSP `'self'`, empreinte SRI), chargés à
+  l'ouverture du scan ; repli sur la saisie si la caméra est refusée.
 
 ## Sécurité
 
@@ -158,7 +233,7 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
 | 2 | Moteur de calcul : Mifflin-St Jeor × coefficient d'activité, consigne de Meddy du 26/11 ; dépense adaptative abandonnée sauf demande | première version dans le lot web (`web/merlin_web/calcul.py`) |
 | 3 | API + PostgreSQL + authentification | à faire |
 | 4 | Serveur MCP + OAuth 2.1 | à faire |
-| web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11 ; v2 (retour, sauvegarde, compte Google, export, effets) fusionnée ; correctifs de sa relecture (N1 à N3, m1 à m12, Q4) approuvés ; suite de cette relecture (R1, R2, R5) en relecture |
+| web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11 ; v2 (retour, sauvegarde, compte Google, export, effets) fusionnée ; correctifs de sa relecture (N1 à N3, m1 à m12, Q4) approuvés ; v3 en service (b0c2286) ; correctifs de sa relecture (branche `correctifs-v3`) puis retour partout, « C'est noté » qui invite et « Merlin a faim » (branche `retour-v3`, 27/11) en relecture |
 | 5 | Appli iPhone (maquette v3) | à faire, sur le Mac (Xcode) |
 | 6 | HealthKit, Apple Watch | à faire, sur le Mac |
 | 7 | Photo et voix | à faire |
