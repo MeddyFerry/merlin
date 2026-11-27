@@ -332,10 +332,16 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   plafonné au reste après les protéines (`*_plafonne`), jamais négatif (`calcul.macros_cibles`,
   `calcul.valider_macros`, `calcul.macros_du_profil`). Préférences dans `profil.macros` (JSON ; illisibles : le
   calcul de Merlin), gardées quand le réglage est refait ; `PUT /api/macros` ; `GET /api/profil` rend `macros` et
-  `cibles`. 1 g/kg est un repère d'usage courant, pas une norme : l'infobulle le dit.
+  `cibles`. 1 g/kg est un repère d'usage courant, pas une norme : l'infobulle le dit. Dans l'appli, le mode touché
+  s'affiche avant le retour de son écriture et la saisie lit ce mode affiché (`macrosAffichees`) ; les écritures
+  partent l'une après l'autre (`fileMacros`) et seule la réponse de la dernière demandée s'affiche (relecture
+  `t_465fa83e`, I4).
 - **Jeton Apple Santé** (Q3) : « Remplacer » et « Révoquer » montrent d'abord la conséquence (« l'iPhone
   n'enverra plus rien tant que… ») dans le bas de l'écran, avec « Garder le jeton » (action principale) ; l'ancien
-  jeton affiché disparaît pendant la décision. Créer un jeton (rien n'est coupé) ne demande rien.
+  jeton affiché disparaît pendant la décision. Créer un jeton (rien n'est coupé) ne demande rien. Un geste = une
+  action (relecture `t_465fa83e`, I2) : après « Créer », « Remplacer » ou « Révoquer », le bas de l'écran est
+  `inert` pendant `GARDE_TOUCHER` (0,6 s), le temps d'un double toucher, et une création en route n'en lance pas
+  une seconde (`jetonEnRoute`).
 - **Navigation dans le temps** (appli) : changer de jour remplace l'entrée d'historique (`remplace`), jamais
   n'empile ; la date, le bandeau et les flèches sont posés avant l'arrivée des données (< 100 ms) ; seule la
   réponse de la dernière lecture partie s'affiche (`lectureJour`, `lectureSemainier`, `lectureSemaine`,
@@ -343,11 +349,20 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   bord gauche (le bord reste au retour), suit le doigt (freiné, coupé si « réduire les animations ») et change de
   jour au-delà de 50 px plus larges que hauts ; le contenu glisse en 0,26 s ; au bout de ce qu'on peut prévoir, il
   bute. Aucune `touch-action` sur les zones balayées : avec `pan-y` ou `none`, Chromium perd le toucher qui suit un
-  balayage de moins de 0,4 s (essais `preuves/lot-web-v5/essais/sonde_artefact.py`). Calendrier : un jour touché
+  balayage de moins de 0,4 s (essais `preuves/lot-web-v5/essais/sonde_artefact.py`). La suite et la fin d'un
+  balayage s'écoutent sur l'élément touché, pas sur la zone (relecture `t_465fa83e`, I1) : quand les données
+  arrivent pendant le geste, le rendu remplace cet élément, qui reçoit encore le toucher hors de la page mais ne
+  le fait plus remonter (MDN, `Touch.target`) ; le geste va au bout, le contenu revient à sa place. Lecture d'un
+  jour en panne : rien d'un autre jour ne reste sous la date (`jourEnPanne`, classe `panne`), le message est en
+  haut sous le bandeau, toucher le jour dans le bandeau le relit. Calendrier : un jour touché
   remplace le jour d'en dessous et le calendrier quitte l'historique (`choisitJour`). Semaine : l'onglet rouvre la
   semaine en cours ; un retour garde la semaine montrée ; après « Copier… », elle montre la semaine de la copie.
 - **Place** (règle de Meddy du 27/11 : rien qui s'éloigne de la maquette v3) : la tête du jour prend 92 px (date
-  et « ‹ » sur une ligne, bandeau) ; les flèches ‹ › sont de part et d'autre de l'anneau (aucune hauteur) ;
+  et « ‹ » sur une ligne, bandeau) ; la date tient sur une ligne (relecture `t_465fa83e`, I3) : son titre est une
+  grille de trois colonnes dont celles de côté gardent la place mesurée de « ‹ Retour » et d'« Aujourd'hui »
+  (`poseTete`, `--tete-g`, `--tete-d`) ; centrée tant qu'elle tient, décalée sinon, puis forme courte du jour et du
+  mois (« Mer. 30 sept. », 375 et 390 px avec les deux boutons), la date entière en nom du bouton ; les flèches ‹ ›
+  sont de part et d'autre de l'anneau (aucune hauteur) ;
   l'anneau passe à 224 px jusqu'à 960 px de haut et à 156 px jusqu'à 860 px, son nombre au même rapport ; les
   puces d'état vides ne gardent plus de marge (`:has`). Mesures : `preuves/lot-web-v5/essais/mesure_jour.py`.
 - **Cibles et principes** (même règle) : 44 px au moins, mesurés par la zone réellement touchée

@@ -428,10 +428,15 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appea
 .resume-total{display:flex;justify-content:space-between;padding:10px 0 6px;font-weight:700;font-size:16px}
 .faim{display:flex;flex-direction:column;align-items:center;text-align:center;margin-top:10px}
 /* jour : « ‹ » sur la ligne de la date, pour garder la place de l'invitation et de sa flèche vers le « + »
-   (à 375 × 812, sur sa propre ligne, il poussait la flèche sous le bas collé) ; la date reste centrée et passe sur
-   deux lignes plutôt que de toucher « ‹ » */
+   (à 375 × 812, sur sa propre ligne, il poussait la flèche sous le bas collé) */
 .screen[data-id="jour"] > .retour{position:absolute;left:26px;top:calc(9px + env(safe-area-inset-top));margin:0}
-.screen[data-id="jour"] .date{padding:0 78px;min-height:26px;display:flex;align-items:center;justify-content:center}
+/* la date sur une ligne (relecture t_465fa83e, I3) : trois colonnes, le « ‹ » et « Aujourd'hui » posés au-dessus des
+   colonnes de côté, dont app.js donne la largeur réservée (--tete-g, --tete-d) ; la date reste au centre tant
+   qu'elle tient, se décale entre les deux sinon, et app.js prend une forme plus courte si même décalée elle ne tient
+   pas (375 px avec « ‹ Retour » et « Aujourd'hui ») */
+.screen[data-id="jour"] .date{display:grid;grid-template-columns:minmax(var(--tete-g,0px),1fr) auto minmax(var(--tete-d,0px),1fr);
+  align-items:center;min-height:26px}
+.screen[data-id="jour"] .date::before,.screen[data-id="jour"] .date::after{content:""}
 /* écrans de 860 px de haut au plus (375 × 812, 390 × 844) : la journée vide tient sans défiler, la flèche n'est
    plus sous le bas collé (857 px de page pour 812 avant) ; l'anneau passe de 250 à 220 px, son nombre de 68 à
    60 px */
@@ -618,7 +623,7 @@ button.pastille-hub{cursor:pointer;width:100%}
 /* ---- tête du jour : la date ouvre le calendrier ; « Aujourd'hui » à droite ; le « ‹ » à gauche (même ligne) ---- */
 .screen[data-id="jour"] .date{margin-top:-10px;min-height:46px}
 .date-bouton{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-height:46px;padding:0 4px;
-  color:var(--brume);font-size:14px;font-weight:500;line-height:1.25;text-align:center}
+  color:var(--brume);font-size:14px;font-weight:500;line-height:1.25;text-align:center;white-space:nowrap}
 .date-picto{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .vers-aujourdhui{position:absolute;right:26px;top:calc(9px + env(safe-area-inset-top));min-height:44px;padding:0 9px;
   border:6px solid transparent;border-left:0;border-right:0;background-clip:padding-box;border-radius:22px;
@@ -681,7 +686,16 @@ button.pastille-hub{cursor:pointer;width:100%}
 .a-confirmer-liste li{display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px dashed var(--creme-2)}
 .a-confirmer-liste li:last-child{border-bottom:0}
 .a-confirmer-liste .nom{flex:1;min-width:0}
-.a-confirmer-liste .nom small{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* le repas et ses calories en tête, toujours lisibles ; le résumé dessous, deux lignes au plus (relecture
+   t_465fa83e, m3) */
+.a-confirmer-liste .nom .kcal{font-weight:500;white-space:nowrap}
+.a-confirmer-liste .nom small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;
+  font-size:13px;line-height:1.3;overflow:hidden;overflow-wrap:anywhere}
+/* message d'erreur du jour, en haut sous le bandeau (relecture t_465fa83e, m1 et m2) : sans place quand il est vide */
+.screen[data-id="jour"] .erreur{margin-top:4px}
+.screen[data-id="jour"] .erreur:empty{min-height:0;margin:0}
+/* lecture d'un jour en panne (m2) : rien d'un autre jour sous la date demandée ; la place reste, les flèches aussi */
+.jour-contenu.panne > :not(.anneau-cadre),.jour-contenu.panne #reste-libelle{visibility:hidden}
 .a-confirmer .pastille{min-height:44px;margin:0}
 #repas-confirmer{margin-bottom:12px}
 #repas-confirmer .bouton{margin:10px 0 6px}

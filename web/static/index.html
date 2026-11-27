@@ -218,6 +218,8 @@
     <div class="semainier" id="semainier">
       <div class="semainier-jours" id="semainier-jours" role="group" aria-label="Jours de la semaine"></div>
     </div>
+    <!-- message d'erreur en haut, sous le bandeau, toujours en vue (relecture t_465fa83e, m1 et m2) ; sans hauteur vide -->
+    <p class="erreur" data-erreur="jour" role="alert"></p>
     <!-- moment 8 : le lundi, la semaine écoulée en une carte (vue une fois) -->
     <article class="carte bilan" id="bilan" aria-labelledby="t-bilan" hidden>
       <p class="puce attention"><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 C 12.7 7.8, 15.6 10.8, 21.5 12 C 15.6 13.2, 12.8 16.2, 12 21.5 C 11.1 16.2, 8.3 13.2, 2.5 12 C 8.3 10.8, 11.2 7.8, 12 2.5 Z"/></svg>Lundi, le bilan</p>
@@ -263,7 +265,6 @@
       <svg class="fleche-plus" viewBox="0 0 60 70" aria-hidden="true"><path d="M30 4 C 22 18, 38 30, 29 46 C 27 51, 29 56, 30 62 M20 50 C 24 55, 27 59, 30 63 C 33 58, 36 54, 41 50"/></svg>
     </div>
     </div>
-    <p class="erreur" data-erreur="jour" role="alert"></p>
     <!-- bas collé : le « + » et les onglets restent à portée, même au format 375 × 812 avec le « ‹ » (27/11) -->
     <div class="bas collant">
       <button class="plus" data-go="ajout" aria-label="Ajouter">+</button>

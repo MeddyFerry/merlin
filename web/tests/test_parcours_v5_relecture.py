@@ -387,8 +387,9 @@ class TeteDuJour(Relecture5):
         """Par le calendrier (le jour choisi remplace celui affiché ; le « ‹ Retour » d'avant reste)."""
         page.locator("#ouvre-calendrier").tap()
         self.ecran(page, "calendrier")
-        auj = aujourdhui()
-        ecart = (auj.year - cible.year) * 12 + auj.month - cible.month
+        # le calendrier s'ouvre sur le mois du jour affiché : on part du mois montré
+        mois = date.fromisoformat(page.locator("[data-jour-calendrier]").first.get_attribute("data-jour-calendrier"))
+        ecart = (mois.year - cible.year) * 12 + mois.month - cible.month
         for _ in range(abs(ecart)):
             page.locator("#calendrier-precedent" if ecart > 0 else "#calendrier-suivant").tap()
         page.locator(f'[data-jour-calendrier="{iso(cible)}"]').tap()

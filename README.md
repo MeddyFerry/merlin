@@ -174,7 +174,8 @@ python3 -m merlin_web \
   - **Les autres jours** : sur l'écran du jour, le bandeau semaine (L M M J V S D) ; toucher un jour l'ouvre,
     le faire glisser passe à la semaine d'avant ou d'après ; ‹ › de part et d'autre de l'anneau, ou un balayage
     du jour, pour la veille ou le lendemain ; la date ouvre le calendrier du mois ; « Aujourd'hui » (en haut à
-    droite) ramène au jour. Un point sous chaque jour : plein (noté), coche menthe (cible atteinte), anneau creux
+    droite) ramène au jour. Sur un petit écran, avec « ‹ Retour » et « Aujourd'hui », la date se dit en court
+    (« Mer. 30 sept. ») pour tenir sur une ligne. Un point sous chaque jour : plein (noté), coche menthe (cible atteinte), anneau creux
     (prévu). Un jour passé se consulte et se complète ; un jour à venir se prévoit, jusqu'au dimanche de la
     semaine prochaine (13 jours devant).
   - **Repas prévus** : ce qu'on ajoute ou copie pour un jour à venir est prévu (pointillé, « prévu », « C'est
@@ -187,7 +188,7 @@ python3 -m merlin_web \
   - **Lipides et glucides** (Moi → Objectif) : par défaut lipides 1 g par kg de poids visé, glucides pour le
     reste ; réglables en grammes ou en % de la cible ; ils ne prennent jamais la place des protéines.
   - **Jeton Apple Santé** : « Remplacer » et « Révoquer » demandent une confirmation (l'iPhone n'enverra plus
-    rien tant que le nouveau jeton n'est pas posé).
+    rien tant que le nouveau jeton n'est pas posé) ; un double toucher n'agit qu'une fois.
   - **Export** : toute la période choisie, passé et futur ; colonne « Prévu », feuille Excel « Jours » (kcal,
     macros, cibles, poids, énergie active et au repos, pas), ou CSV « Jours » ; une même fonction,
     `merlin_web/service.py` (`journal(du, au)`), sert l'export, l'API (`GET /api/journal?du=&au=`,

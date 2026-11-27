@@ -300,6 +300,7 @@
   function majRetour() {
     const b = $(`.screen[data-id="${etat.ecran}"] > .retour`);
     if (b) b.hidden = !peutRevenir();
+    if (etat.ecran === "jour") poseTete(); // la date garde (ou rend) la place du « ‹ »
   }
   const couchesOuvertes = () => !!(bulle || groupe || $("#infobulle").open);
   // le retour ferme ce qui est posé sur l'écran : bulle d'aide (comptée vue, comme un toucher), moments
@@ -837,6 +838,12 @@
   const KCAL_G = { lipides: 9, glucides: 4 };
   let minuteMacros = null;
   function prefsMacros() { return (etat.profil && etat.profil.macros) || { lipides: { mode: "auto" }, glucides: { mode: "auto" } }; }
+  // Réglages affichés (relecture t_465fa83e, I4) : le mode touché s'affiche avant le retour de son écriture ; la
+  // saisie, son message et le mode suivant partent de ce qui est affiché, pas du dernier réglage enregistré (une valeur
+  // tapée aussitôt était lue dans l'ancien mode et refusée). Les écritures partent l'une après l'autre, dans l'ordre
+  // des gestes, et seule la réponse de la dernière demandée s'affiche.
+  let macrosAffichees = null, fileMacros = Promise.resolve(), ecritureMacros = 0;
+  const prefsAffichees = () => macrosAffichees || prefsMacros();
   function calculeMacros(prefs) {
     const p = etat.profil;
     const cible = p.cible_kcal, prot = p.cible_proteines_g;
@@ -853,6 +860,7 @@
     return { lipides: lip, glucides: Math.min(voulu("glucides", resteG), resteG) };
   }
   function rendMacros(prefs = prefsMacros(), garderSaisie = null) {
+    macrosAffichees = prefs;
     const bloc = $("#macros-bloc");
     bloc.hidden = !etat.profil;
     if (!etat.profil) return;
@@ -872,8 +880,12 @@
   }
   async function sauveMacros(prefs) {
     clearTimeout(minuteMacros);
-    const r = await api("PUT", "/api/macros", prefs);
+    const n = ++ecritureMacros;
+    const envoi = fileMacros.then(() => api("PUT", "/api/macros", prefs));
+    fileMacros = envoi.catch(() => {});
+    const r = await envoi;
     etat.profil = r.profil;
+    if (n !== ecritureMacros) return; // un geste plus récent a son écriture en route : c'est elle qui s'affichera
     $("#macros-etat").textContent = "Enregistré. Les protéines passent d'abord ; lipides et glucides se partagent le reste.";
     rendMacros(r.profil.macros, document.activeElement && document.activeElement.id && document.activeElement.id.startsWith("macro-")
       ? document.activeElement.id.slice(6) : null);
@@ -881,7 +893,7 @@
   for (const b of $$("[data-macro-mode]")) {
     b.addEventListener("click", action(async () => {
       const [m, mode] = b.dataset.macroMode.split(":");
-      const prefs = structuredClone(prefsMacros());
+      const prefs = structuredClone(prefsAffichees());
       if (mode === "auto") prefs[m] = { mode: "auto" };
       else {
         // la valeur de départ est celle d'aujourd'hui, dans la nouvelle unité : rien ne change tant qu'on ne la touche pas
@@ -896,7 +908,7 @@
   for (const m of MACROS) {
     const champ = $(`#macro-${m}`);
     const lu = () => {
-      const prefs = structuredClone(prefsMacros());
+      const prefs = structuredClone(prefsAffichees());
       const mode = prefs[m] && prefs[m].mode;
       const v = lire(champ);
       const [lo, hi] = mode === "pct" ? [1, 100] : [1, 1000];
@@ -913,7 +925,7 @@
     });
     const valide = action(async () => {
       const prefs = lu();
-      if (!prefs) throw new Error(`${m === "lipides" ? "Lipides" : "Glucides"} : ${prefsMacros()[m].mode === "pct" ? "de 1 à 100 %" : "de 1 à 1 000 g"}.`);
+      if (!prefs) throw new Error(`${m === "lipides" ? "Lipides" : "Glucides"} : ${prefsAffichees()[m].mode === "pct" ? "de 1 à 100 %" : "de 1 à 1 000 g"}.`);
       await sauveMacros(prefs);
     }, "calculdetail");
     champ.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); valide(); } });
@@ -941,6 +953,11 @@
       let j;
       try {
         j = await api("GET", `/api/jour?date=${etat.date}`);
+      } catch (e) {
+        if (n !== lectureJour) return; // un autre jour a été demandé depuis : sa lecture dira
+        if (e instanceof HorsLigne || e instanceof NonConnecte || e.name === "AbortError") throw e;
+        jourEnPanne();
+        throw new Error("Ce jour n'a pas pu être lu. Touche-le dans la semaine pour réessayer.");
       } finally {
         if (n === lectureJour) $("#jour-contenu").classList.remove("charge");
       }
@@ -954,10 +971,40 @@
   // tête du jour : date, « Aujourd'hui », flèches, bandeau ; posée avant l'arrivée des données
   function majTeteJour(iso) {
     $("#t-jour-texte").textContent = majuscule(dateLongue(iso));
+    $("#t-jour").dataset.date = iso;
     $("#vers-aujourdhui").hidden = iso === aujourdhui();
     $("#jour-suivant").disabled = iso >= dernierJour();
+    poseTete();
     rendSemainier(iso);
   }
+  // Tête du jour (relecture t_465fa83e, I3) : la date sur une ligne, sans rien qui la recouvre. Les colonnes de côté
+  // de son titre gardent la place de « ‹ Retour » et d'« Aujourd'hui » quand ils sont affichés (app.css) : la date
+  // reste au centre tant qu'elle tient, se décale entre les deux sinon (comme le titre d'une barre de navigation
+  // iOS), et prend la première forme qui tient sur la ligne : « Mercredi 30 septembre », « Mer. 30 septembre »,
+  // « Mer. 30 sept. » (375 px, « ‹ Retour » et « Aujourd'hui » affichés). Le nom du bouton reste la date entière
+  // (VoiceOver). Mesures sur l'écran affiché seulement ; refaites quand le « ‹ » change ou que la fenêtre tourne.
+  const FORMES_DATE = [{ weekday: "long", day: "numeric", month: "long" }, { weekday: "short", day: "numeric", month: "long" },
+    { weekday: "short", day: "numeric", month: "short" }];
+  function poseTete() {
+    const s = $('.screen[data-id="jour"]'), h = $("#t-jour"), iso = h.dataset.date;
+    if (!iso || !s.classList.contains("on")) return;
+    const t = $("#t-jour-texte"), ret = $(":scope > .retour", s), auj = $("#vers-aujourdhui");
+    const cadre = h.getBoundingClientRect();
+    const g = ret && !ret.hidden ? Math.max(0, ret.getBoundingClientRect().right - cadre.left + 4) : 0;
+    const d = !auj.hidden ? Math.max(0, cadre.right - auj.getBoundingClientRect().left + 4) : 0;
+    h.style.setProperty("--tete-g", `${Math.ceil(g)}px`);
+    h.style.setProperty("--tete-d", `${Math.ceil(d)}px`);
+    const b = $("#ouvre-calendrier");
+    b.setAttribute("aria-label", majuscule(dateLongue(iso)));
+    // place de la date : la ligne moins les deux colonnes de côté (le bouton ne passe pas à la ligne : sa largeur est
+    // celle de la date ; le débordement des colonnes vides ne se lit pas dans scrollWidth)
+    const place = h.clientWidth - Math.ceil(g) - Math.ceil(d);
+    for (const forme of FORMES_DATE) {
+      t.textContent = majuscule(dateFr(iso, forme));
+      if (b.getBoundingClientRect().width <= place + 0.5) break;
+    }
+  }
+  window.addEventListener("resize", poseTete);
   const POINTS_DITS = { vide: "rien de noté", rempli: "noté", atteinte: "cible atteinte", prevu: "repas prévu" };
   // point d'un jour : sa forme dit l'état autant que sa couleur (WCAG 1.4.1) : • noté, ✓ cible atteinte, ○ prévu
   const point = () => el("i", { class: "point", "aria-hidden": "true" }, svgHub("M5 12.5 L 10 17 L 19 7", "coche-point"));
@@ -969,7 +1016,7 @@
       z.textContent = "";
       for (let i = 0; i < 7; i++) {
         const d = plusJours(lundi, i);
-        z.append(el("button", { type: "button", "data-jour-bandeau": d, onclick: () => changeJour(d, d < etat.date ? -1 : 1) },
+        z.append(el("button", { type: "button", "data-jour-bandeau": d, onclick: () => changeJour(d, d === etat.date ? 0 : d < etat.date ? -1 : 1) },
           el("span", { class: "lettre", texte: LETTRES[i] }), el("b", { class: "num", texte: String(Number(d.slice(8))) }), point()));
       }
       z.setAttribute("aria-label", `Semaine du ${dateFr(lundi, { day: "numeric", month: "long" })} au ${dateFr(plusJours(lundi, 6), { day: "numeric", month: "long" })}`);
@@ -1003,6 +1050,9 @@
   function changeJour(iso, sens = 0) {
     if (!jourPossible(iso)) { refuseGlisse(sens); return; }
     if (iso === etat.date && etat.jour && etat.jour.date === iso) return;
+    // le bandeau « Oui … [Annuler] » d'un jour ne reste pas sous un autre jour (relecture t_465fa83e, m6)
+    const bandeau = $("#toast");
+    if (!bandeau.hidden && bandeau.dataset.jour && bandeau.dataset.jour !== iso) retireToast();
     poseDate(iso);
     etat.repasForce = null;
     remplace("jour");
@@ -1029,35 +1079,67 @@
     if (sens > 0 && d > dernierJour()) d = lundiDe(d) <= dernierJour() ? dernierJour() : null;
     changeJour(d, sens);
   }
-  // balayage horizontal d'une zone (jour, bandeau, semaine) : le doigt la fait suivre ; au-delà de 50 px, plus en
-  // largeur qu'en hauteur, « fn(+1) » vers la gauche (la suite), « fn(−1) » vers la droite. Le bord gauche reste au
-  // geste du retour.
+  // balayage horizontal d'une zone (jour, bandeau, semaine, calendrier) : le doigt la fait suivre ; au-delà de 50 px,
+  // plus en largeur qu'en hauteur, « fn(+1) » vers la gauche (la suite), « fn(−1) » vers la droite. Le bord gauche
+  // reste au geste du retour.
+  // Un geste commencé va au bout quel que soit le rendu (relecture t_465fa83e, I1) : si les données arrivent pendant
+  // le geste, le rendu remplace l'élément touché (pastilles, repas, cartes, jours du mois). La suite du toucher reste
+  // adressée à cet élément, même sorti de la page, mais ne remonte plus jusqu'à la zone (Touch Events, « target » ;
+  // MDN, Touch.target : « attach the touch listeners directly to the target ») : la suite et la fin s'écoutent donc
+  // sur l'élément touché lui-même, le temps du geste, et le contenu revient toujours à sa place.
   function balayable(zone, fn) {
     let g = null;
     const remet = () => { zone.style.transform = ""; };
-    zone.addEventListener("touchstart", (e) => {
-      const t = e.touches[0];
-      g = e.touches.length === 1 && t.clientX > BORD ? { x: t.clientX, y: t.clientY, dx: 0, dy: 0 } : null;
-    }, { passive: true });
-    zone.addEventListener("touchmove", (e) => {
+    const bouge = (e) => {
       if (!g) return;
       const t = e.touches[0];
+      if (!t) return;
       g.dx = t.clientX - g.x;
       g.dy = t.clientY - g.y;
-      if (Math.abs(g.dy) > 40 && Math.abs(g.dy) > Math.abs(g.dx)) { g = null; remet(); return; }
+      if (Math.abs(g.dy) > 40 && Math.abs(g.dy) > Math.abs(g.dx)) { lache(); return; }
       // le contenu suit le doigt (retour visible tout de suite), freiné ; rien avec « réduire les animations »
       if (!reduit() && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy)) zone.style.transform = `translateX(${Math.max(-60, Math.min(60, g.dx * 0.35))}px)`;
-    }, { passive: true });
-    zone.addEventListener("touchend", () => {
+    };
+    const finit = () => {
+      const x = lache();
+      if (x && Math.abs(x.dx) > 50 && Math.abs(x.dx) > 1.5 * Math.abs(x.dy)) setTimeout(() => fn(x.dx < 0 ? 1 : -1), 0);
+    };
+    // fin du geste (levé, annulé, abandonné) : l'écoute quitte l'élément touché, le contenu revient à sa place
+    function lache() {
       const x = g;
       g = null;
+      if (x) {
+        x.cible.removeEventListener("touchmove", bouge);
+        x.cible.removeEventListener("touchend", finit);
+        x.cible.removeEventListener("touchcancel", lache);
+      }
       remet();
-      if (x && Math.abs(x.dx) > 50 && Math.abs(x.dx) > 1.5 * Math.abs(x.dy)) setTimeout(() => fn(x.dx < 0 ? 1 : -1), 0);
+      return x;
+    }
+    zone.addEventListener("touchstart", (e) => {
+      lache(); // un geste d'avant jamais fini (ou un second doigt) : il s'arrête là
+      const t = e.touches[0];
+      if (e.touches.length !== 1 || t.clientX <= BORD || !e.target) return;
+      g = { x: t.clientX, y: t.clientY, dx: 0, dy: 0, cible: e.target };
+      e.target.addEventListener("touchmove", bouge, { passive: true });
+      e.target.addEventListener("touchend", finit, { passive: true });
+      e.target.addEventListener("touchcancel", lache, { passive: true });
     }, { passive: true });
-    zone.addEventListener("touchcancel", () => { g = null; remet(); }, { passive: true });
+  }
+  // Lecture d'un jour en panne (relecture t_465fa83e, m2) : la date dit le jour demandé et rien d'un autre jour ne
+  // reste dessous (anneau à « — », pastilles, repas et invitation cachés, place gardée) ; le message est en haut ;
+  // toucher le jour dans le bandeau le relit (aucun jour n'est rendu)
+  function jourEnPanne() {
+    etat.jour = null;
+    $("#jour-contenu").classList.add("panne");
+    $("#reste").textContent = "—";
+    $("#arc").style.strokeDashoffset = String(CIRC);
+    $("#anneau").classList.remove("atteinte", "depasse");
+    delete $('.screen[data-id="jour"]').dataset.date;
   }
   function rendJour(j, de = null) {
     etat.jour = j;
+    $("#jour-contenu").classList.remove("panne");
     majTeteJour(j.date);
     const futur = !!j.futur;
     const reste = j.reste_kcal;
@@ -1114,19 +1196,31 @@
     carte.hidden = !liste.length;
     z.textContent = "";
     for (const a of liste) {
+      // le repas et ses calories sur la première ligne, toujours lisibles ; le résumé dessous, sur deux lignes au plus
+      // (relecture t_465fa83e, m3 : « Saumon, Riz basm… », calories masquées)
       z.append(el("li", {},
-        el("span", { class: "nom" }, el("b", { texte: NOMS_REPAS[a.repas] }), el("small", { texte: `${a.resume} · ${ent(a.energie_kcal)} kcal` })),
+        el("span", { class: "nom" }, el("b", {}, NOMS_REPAS[a.repas], el("span", { class: "kcal num", texte: ` · ${ent(a.energie_kcal)} kcal` })),
+          el("small", { texte: a.resume })),
         el("button", { class: "pastille", type: "button", "data-confirmer": a.repas, "aria-label": `Oui, ${LE_REPAS[a.repas]} est bien mangé`,
           onclick: action(async (ev) => {
-            ev.currentTarget.disabled = true;
-            const r = await api("POST", "/api/journal/confirmer", { ids: a.ids, jour: j.date });
+            const bouton = ev.currentTarget;
+            bouton.disabled = true;
+            let r;
+            try {
+              r = await api("POST", "/api/journal/confirmer", { ids: a.ids, jour: j.date });
+            } catch (e) {
+              bouton.disabled = false; // en panne : « Oui » se touche de nouveau (relecture t_465fa83e, m1)
+              throw e;
+            }
             if (etat.ecran === "jour" && etat.date === j.date) rendJour(r.jour);
-            // annulation possible : « Annuler » juste après « Oui », comme après une copie ; les lignes redeviennent prévues
+            // annulation possible : « Annuler » juste après « Oui », comme après une copie ; les lignes redeviennent
+            // prévues. Le bandeau est celui de ce jour : changer de jour le retire (m6)
             montreToast(`Oui pour ${LE_REPAS[a.repas]} : c'est noté.`, null, "jour", async () => {
               const x = await api("POST", "/api/journal/confirmer", { ids: a.ids, jour: j.date, annuler: true });
               montreToast("Confirmation annulée", null, etat.ecran);
               if (etat.ecran === "jour" && etat.date === j.date) rendJour(x.jour);
             });
+            $("#toast").dataset.jour = j.date;
           }, "jour"), texte: "Oui" }),
         el("button", { class: "pastille", type: "button", "data-modifier": a.repas, "aria-label": `Modifier ${LE_REPAS[a.repas]}`,
           onclick: () => { etat.repasOuvert = a.repas; montre("repas"); }, texte: "Modifier" })));
@@ -1871,6 +1965,7 @@
     $("#toast-annuler").hidden = !ids && !defaire;
     etat.toast = defaire ? { defaire } : ids ? { ids } : null;
     t.dataset.ecran = ecran;
+    delete t.dataset.jour; // posé par qui le lie à un jour (« Oui »)
     t.style.minHeight = haut ? `${haut}px` : "";
     t.classList.remove("parti");
     t.hidden = false;
@@ -1896,6 +1991,7 @@
     t.hidden = true;
     t.classList.remove("arrive", "parti");
     t.style.minHeight = "";
+    delete t.dataset.jour;
     etat.toast = null;
   }
   $("#toast-annuler").addEventListener("click", async (ev) => {
@@ -2558,9 +2654,30 @@
     $("#sante-confirmation").hidden = true;
     for (const id of ["#sante-remplacer", "#sante-revoquer"]) $(id).hidden = false;
   }
+  // Un geste = une action (relecture t_465fa83e, I2) : après « Créer », « Remplacer » ou « Révoquer », un autre
+  // bouton prend la place de celui touché (« Révoquer » cachait le nouveau jeton, montré une seule fois ; « Créer » en
+  // recréait un juste après « Révoquer »). Le bas de l'écran ne répond donc à rien pendant GARDE_TOUCHER ms après la
+  // réponse (attribut inert : ni toucher, ni focus), au-delà d'un double toucher (de 50 à 300 ms mesurés, 500 ms
+  // pour un double clic par défaut) ; une création déjà en route n'en lance pas une seconde.
+  const GARDE_TOUCHER = 600;
+  let minuteGardeSante = null, jetonEnRoute = false;
+  function gardeSante() {
+    const bas = $('.screen[data-id="sante"] .bas.collant');
+    bas.inert = true;
+    clearTimeout(minuteGardeSante);
+    minuteGardeSante = setTimeout(() => { bas.inert = false; }, GARDE_TOUCHER);
+  }
   const nouveauJeton = action(async () => {
-    const r = await api("POST", "/api/sante/jeton", {});
+    if (jetonEnRoute) return;
+    jetonEnRoute = true;
+    let r;
+    try {
+      r = await api("POST", "/api/sante/jeton", {});
+    } finally {
+      jetonEnRoute = false;
+    }
     rendSante(r.etat);
+    gardeSante();
     $("#sante-jeton").textContent = r.jeton; // montré cette fois-ci seulement : ni stocké, ni gardé dans la page après
     $("#sante-url").textContent = `${location.origin}/api/sante`;
     $("#sante-copier").textContent = "Copier le jeton";
@@ -2577,7 +2694,10 @@
     $("#sante-confirmer").disabled = true;
     try {
       if (quoi === "remplacer") await nouveauJeton();
-      else rendSante((await api("DELETE", "/api/sante/jeton")).etat);
+      else {
+        rendSante((await api("DELETE", "/api/sante/jeton")).etat);
+        gardeSante();
+      }
     } finally {
       $("#sante-confirmer").disabled = false;
     }

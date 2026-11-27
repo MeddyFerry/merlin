@@ -45,9 +45,12 @@
     ça ? » est posée). Cibles de 44 px au moins sur les écrans touchés : onglets, pastilles, « i » et « Retirer »
     gardent leur dessin et gagnent une zone de toucher ; champs des quantités et des dates, case de l'export à
     44 px ; jours du bandeau et du calendrier à 45 px en 375 de large.
-  - Place : la tête du jour (date et bandeau, 92 px) tient avec l'invitation et sa flèche vers le « + » :
-    l'anneau du jour passe de 250 à 224 px jusqu'à 960 px de haut et de 180 à 156 px jusqu'à 860 px ; les puces
-    d'état vides ne gardent plus leur marge.
+  - Place : la tête du jour (date et bandeau, 92 px) tient avec l'invitation et sa flèche vers le « + » sur
+    aujourd'hui et un jour passé vides : l'anneau du jour passe de 250 à 224 px jusqu'à 960 px de haut et de 180
+    à 156 px jusqu'à 860 px ; les puces d'état vides ne gardent plus leur marge. La date tient sur une ligne à 375
+    px (relecture `t_465fa83e`, I3, voir « Corrigé »). Reste ouvert (m4 de la relecture) : sur un jour à venir
+    vide, la puce « Jour à venir : tu prévois » ajoute une ligne et la pointe de la flèche passe sous le bas collé,
+    de 13 px à 430 × 932 et de 27 px à 375 × 812 (mesuré, `preuves/lot-web-v5/correctifs_t_62705c22/`).
 - 2026-11-27 — **Lot web v4** (demandes de Meddy du 27/11, carte `t_e2bdf0a5`, branche `lot-web-v4` partie de
   `retour-v3`), tests rouges d'abord (`web/tests/test_v4_repas.py`, `test_v4_sante.py`, `test_v4_hub.py`,
   `test_v4_couleurs.py`, et le parcours navigateur `test_parcours_v4.py` aux formats 430 × 932 et 375 × 812) :
@@ -123,6 +126,39 @@
     rouge d'abord).
 
 ### Corrigé
+- 2026-11-27 — **Relecture en aveugle du lot web v5** (`t_465fa83e`, carte de correction `t_62705c22`, branche
+  `lot-web-v5`), un test rouge d'abord pour chaque point (`web/tests/test_parcours_v5_relecture.py`, aux formats
+  430 × 932 et 375 × 812 ; 390 × 844 en plus pour la tête du jour) :
+  - **I1, balayage perdu** : un balayage commencé pendant que les données du jour (de la semaine, du mois)
+    arrivaient était perdu et laissait le contenu décalé de quelques pixels : le rendu remplaçait l'élément sous le
+    doigt (pastilles, repas, cartes, jours du mois), qui, sorti de la page, ne faisait plus remonter la suite du
+    toucher jusqu'à la zone balayée. La suite et la fin du geste s'écoutent maintenant sur l'élément touché lui-même
+    (MDN, `Touch.target`) : le geste va au bout et le contenu revient à sa place, sur le jour, le bandeau, la
+    Semaine et le calendrier.
+  - **I2, double toucher du jeton Apple Santé** : après « Créer », « Remplacer » ou « Révoquer », le bas de l'écran
+    ne répond à rien pendant 0,6 s (`inert`) : le second toucher ne tombe plus sur « Révoquer » (qui cachait le
+    nouveau jeton, montré une seule fois) ni sur « Créer » (qui en recréait un après « Révoquer ») ; une création
+    déjà en route n'en lance pas une seconde.
+  - **I3, tête du jour à 375 px** : « Aujourd'hui » recouvrait le chevron de la date (le toucher ramenait à
+    aujourd'hui) et la date passait sur deux lignes ; à 430 px, le chevron d'une date longue (« Dimanche 13
+    septembre ») était aussi couvert de 3 px. La date tient sur une ligne : elle reste au centre tant qu'elle tient,
+    se décale entre « ‹ Retour » et « Aujourd'hui » sinon, et prend la première forme qui tient (« Mercredi 30
+    septembre », « Mer. 30 septembre », « Mer. 30 sept. » : 375 et 390 px avec les deux boutons) ; le nom du bouton
+    reste la date entière (VoiceOver). Vérifié pour la plus longue date de l'année, avec et sans « ‹ Retour ».
+  - **I4, cible tapée trop tôt** : « En % », 30, Entrée avant le retour de l'écriture du mode : la valeur était lue
+    dans l'ancien mode et refusée (« Lipides : de 1 à 1 000 g. »). La saisie lit le mode affiché ; les écritures
+    des macros partent l'une après l'autre, dans l'ordre des gestes, et seule la réponse de la dernière s'affiche.
+  - **m1** : « Oui » de « Tu as bien mangé ça ? » en panne : le bouton se touche de nouveau. **m2** : lecture d'un
+    jour en panne : la date dit le jour demandé, rien d'un autre jour ne reste dessous (anneau à « — », pastilles et
+    repas cachés), toucher le jour dans le bandeau le relit. Le message d'erreur du jour est en haut, sous le
+    bandeau, toujours en vue (il était sous le bas collé), sans place quand il est vide. **m3** : la carte « Tu as
+    bien mangé ça ? » met le repas et ses calories en tête, le résumé dessous sur deux lignes au plus (il était
+    coupé, les calories masquées). **m6** : changer de jour retire le bandeau « Oui … [Annuler] » d'un autre jour.
+  - Restent ouverts : m4 (flèche de l'invitation d'un jour à venir vide sous le bas collé, voir « Place » du lot
+    web v5) et m5 (« C'est bien ça » écrit les quantités une à une : une panne au milieu laisse le repas à moitié
+    confirmé, un second toucher répare). La question Q1 de la relecture (un repas prévu jamais confirmé compte une
+    fois son jour passé) attend Meddy : rien n'a changé là-dessus.
+  - Coquille hors ligne `merlin-coquille-v9`.
 - 2026-11-27 — Report de `retour-v3` (`main` à `52ca668` : borne de l'historique, brouillon d'un réglage fini)
   dans le lot web v4 (carte `t_d4dd7ad8`, branche `lot-web-v4-report` partie de `lot-web-v4` à `f85ad6a`) :
   les deux branches réunies ; l'écran « Copier vers… » s'empile par la borne comme les autres (`pousse`,
