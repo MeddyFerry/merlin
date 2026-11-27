@@ -355,7 +355,7 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   (onglets, pastilles, « i », « Retirer ») reçoit un pseudo-élément transparent qui agrandit sa zone de toucher sans
   bouger la mise en page (posé sur la boîte de remplissage : le trait de bordure est compté) ; pastilles à 10 px
   d'une rangée à l'autre pour que deux zones ne se chevauchent pas. Une seule action principale visible par écran
-  (le « + » du jour s'efface devant « C'est bien ça » dans le repas). États de chaque vue (vide, chargement,
+  (dans le repas, « + Ajouter à ce repas » passe en second tant que « C'est bien ça » est posé). États de chaque vue (vide, chargement,
   erreur) : `preuves/lot-web-v5/essais/etats_vues.py`.
 - Écran ajouté : `calendrier`. Coquille hors ligne `merlin-coquille-v8`.
 
