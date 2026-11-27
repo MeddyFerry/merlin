@@ -879,7 +879,7 @@
       const nom = el("span", { class: "pastille-nom" }, svgHub(PICTOS_HUB[m.k], "picto-hub"), m.nom);
       if (m.etat === "atteinte") nom.append(svgHub("M5 12.5 L 10 17 L 19 7", "coche-hub"));
       if (m.etat === "vide") {
-        p.append(el("span", { class: "pastille-nom" }, svgHub(PICTOS_HUB[m.k], "picto-hub"), valeur, `\u00a0${m.nom}`),
+        p.append(el("span", { class: "pastille-nom" }, svgHub(PICTOS_HUB[m.k], "picto-hub"), valeur, el("span", { texte: m.nom })),
           el("span", { class: "pastille-invite", texte: m.invite }));
         p.setAttribute("aria-label", `${majuscule(m.nom)} : rien pour l'instant, ${m.invite}`);
       } else {
@@ -1375,8 +1375,9 @@
     } else if (n > 1) texte = `Copier sur ${n} jours`;
     b.textContent = texte;
     b.disabled = !n || t == null;
+    const quels = n > 3 ? `du ${dateCourte(jours[0])} au ${dateCourte(jours[n - 1])}` : jours.map(dateCourte).join(", ");
     $("#copie-resume").textContent = n
-      ? `${n} jour${n > 1 ? "s" : ""} : ${jours.map(dateCourte).join(", ")} · ${t == null ? "—" : ent(t)} kcal ${n > 1 ? "chaque jour" : ""}`.trim()
+      ? `${n} jour${n > 1 ? "s" : ""} : ${quels} · ${t == null ? "—" : ent(t)} kcal ${n > 1 ? "chaque jour" : ""}`.trim()
       : "Choisis au moins un jour.";
   }
   for (const b of $$("[data-copie-repas]")) b.addEventListener("click", () => { etat.copie.repas = b.dataset.copieRepas; rendCopie(); });

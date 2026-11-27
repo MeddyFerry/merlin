@@ -482,6 +482,11 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appea
 /* pastille vide : discrète (« — »), sur la nuit, et elle invite à la remplir */
 .pastille-hub[data-etat="vide"]{background-color:transparent;color:var(--brume);border:1.5px dashed var(--brume)}
 .pastille-hub[data-etat="vide"] .pastille-valeur,.pastille-hub[data-etat="vide"] .pastille-nom{color:var(--brume)}
+/* vide : « — dépense » tient sur une ligne dans le tiers d'un écran de 375 px */
+.pastille-hub[data-etat="vide"]{padding:6px 7px}
+.pastille-hub[data-etat="vide"] .pastille-nom{gap:3px;font-size:11px}
+.pastille-hub[data-etat="vide"] .pastille-valeur{font-size:13px}
+.pastille-hub[data-etat="vide"] .picto-hub{width:13px;height:13px}
 button.pastille-hub{cursor:pointer;width:100%}
 /* scintillement à l'atteinte d'une cible : une fois, 0,8 s */
 .pastille-hub::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:radial-gradient(circle at 30% 40%,var(--lueur),transparent 60%);opacity:0;pointer-events:none}
@@ -544,10 +549,12 @@ button.pastille-hub{cursor:pointer;width:100%}
 .poids-date{text-align:center;color:var(--brume);font-size:13px;margin-top:4px}
 .poids-infos{margin-top:14px;padding:6px 18px}
 .poids-infos > div{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:10px 0;border-bottom:1px solid var(--creme-2)}
-.poids-infos > div:last-child{border-bottom:0}
+.poids-infos > div > span{flex:1;min-width:0}
+.poids-infos > div > b{white-space:nowrap;text-align:right}
 .poids-infos small{display:block;color:var(--encre-douce);font-size:13px}
-.progression-barre{height:10px;border-radius:5px;background:var(--creme-2);margin:2px 0 10px;overflow:hidden}
-.progression-barre i{display:block;height:100%;border-radius:5px;background:var(--violet-txt);transform-origin:left;transform:scaleX(var(--part,0));transition:transform .8s ease-out}
+/* barre de progression : pas une ligne du tableau au-dessus (ni flex, ni marge intérieure) */
+.poids-infos > .progression-barre{display:block;height:10px;padding:0;border:0;border-radius:5px;background:var(--creme-2);margin:2px 0 12px;overflow:hidden}
+.progression-barre i{display:block;width:100%;height:100%;border-radius:5px;background:var(--violet-txt);transform-origin:left;transform:scaleX(var(--part,0));transition:transform .8s ease-out}
 .periodes{justify-content:center;margin-top:14px}
 .courbe{display:block;width:100%;height:auto;margin-top:4px;overflow:visible}
 .courbe .courbe-poids{fill:none;stroke:var(--violet-nuit);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
