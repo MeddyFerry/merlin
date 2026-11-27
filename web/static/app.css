@@ -624,10 +624,10 @@ button.pastille-hub{cursor:pointer;width:100%}
   border:6px solid transparent;border-left:0;border-right:0;background-clip:padding-box;border-radius:22px;
   box-shadow:inset 0 0 0 1.5px var(--violet-nuit);color:var(--violet-nuit);font-size:12.5px;font-weight:700;line-height:1}
 /* ---- bandeau semaine : les jours de « Copier vers… », un point dessous ---- */
-.semainier{margin:2px -6px 0}
+.semainier{margin:0 -6px}
 .semainier-jours{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .semainier-jours button,.calendrier button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
-  min-height:48px;border-radius:16px;border:1.5px solid transparent;color:var(--creme)}
+  min-height:46px;border-radius:16px;border:1.5px solid transparent;color:var(--creme)}
 .semainier-jours .lettre{font-size:11px;font-weight:600;letter-spacing:.5px;color:var(--brume)}
 .semainier-jours b,.calendrier b{font-size:16px;line-height:1.1}
 .semainier-jours button[aria-current="date"],.calendrier button[aria-current="date"]{border-color:var(--violet-nuit)}
@@ -729,3 +729,23 @@ button.pastille-hub{cursor:pointer;width:100%}
 .macro-saisie input{width:84px;height:44px;border-radius:12px;border:1.5px solid var(--encre-douce);background:transparent;text-align:right;
   padding:0 10px;font-weight:700;font-size:17px;color:var(--nuit)}
 .macro-unite{font-size:14px;color:var(--encre-douce)}
+/* ---- place de la tête du jour (date et bandeau, 92 px) : la journée vide tient encore sans que la flèche vers le
+   « + » passe sous le bas collé (test_parcours_retour, test_3) ; mesures : preuves lot-web-v5/essais/mesure_jour.py.
+   Les puces d'état vides ne gardent pas leur marge ; l'anneau passe de 250 à 224 px (≤ 960 px de haut) et de 180 à
+   156 px (≤ 860 px), son nombre suit (même rapport) ---- */
+.etats:not(:has(> :not([hidden]))){display:none}
+@media (max-height:960px){
+  .screen[data-id="jour"] .anneau{width:224px;height:224px;margin:8px auto 2px}
+  .screen[data-id="jour"] .anneau svg{width:100%;height:100%}
+  .screen[data-id="jour"] .anneau .centre b{font-size:61px}
+}
+@media (max-height:860px){
+  .screen[data-id="jour"] .anneau{width:156px;height:156px;margin:2px auto 0}
+  .screen[data-id="jour"] .anneau .centre b{font-size:43px}
+  .screen[data-id="jour"] .hub{margin-top:6px}
+  .screen[data-id="jour"] .repas{margin-top:8px}
+  .screen[data-id="jour"] .invitation{margin-top:2px}
+  .screen[data-id="jour"] .invitation p{line-height:1.3}
+  .screen[data-id="jour"] .repas .ligne{padding:9px 0}
+  .screen[data-id="jour"] .fleche-plus{height:44px;margin-top:4px}
+}
