@@ -497,7 +497,9 @@ class CiblesDesMacros(V5):
                 page.fill("#macro-lipides", "30")
                 page.locator("#macro-lipides").press("Enter")
                 expect(page.locator("#macro-lipides-g")).to_have_text(re.compile(r"60\s*g"))
-                attendre(page, "true")
+                # 60 g s'affichent avant l'écriture ; la base se lit quand l'écran dit « Enregistré » (la dernière
+                # écriture est revenue), pas avant (relecture t_465fa83e, I4 : seconde passe entière de t_62705c22)
+                expect(page.locator("#macros-etat")).to_contain_text("Enregistré")
                 p = self.db.lire_profil(1)
                 self.assertEqual(p["macros"]["lipides"], {"mode": "pct", "valeur": 30})
                 s.locator("[data-info]").tap()

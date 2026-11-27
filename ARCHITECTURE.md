@@ -335,7 +335,8 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   `cibles`. 1 g/kg est un repère d'usage courant, pas une norme : l'infobulle le dit. Dans l'appli, le mode touché
   s'affiche avant le retour de son écriture et la saisie lit ce mode affiché (`macrosAffichees`) ; les écritures
   partent l'une après l'autre (`fileMacros`) et seule la réponse de la dernière demandée s'affiche (relecture
-  `t_465fa83e`, I4).
+  `t_465fa83e`, I4) ; `#macros-etat` dit « Enregistrement… » tant qu'une écriture est en route, « Enregistré » au
+  retour de la dernière.
 - **Jeton Apple Santé** (Q3) : « Remplacer » et « Révoquer » montrent d'abord la conséquence (« l'iPhone
   n'enverra plus rien tant que… ») dans le bas de l'écran, avec « Garder le jeton » (action principale) ; l'ancien
   jeton affiché disparaît pendant la décision. Créer un jeton (rien n'est coupé) ne demande rien. Un geste = une

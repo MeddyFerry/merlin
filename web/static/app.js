@@ -878,15 +878,25 @@
         : m === "lipides" ? `1 g par kg de poids visé (${dec(vise)} kg).` : "Le reste, après protéines et lipides.";
     }
   }
+  // l'écran montre la valeur tapée tout de suite ; il dit « Enregistrement… » tant qu'une écriture est en route et
+  // « Enregistré » quand la dernière est revenue (la base a alors ce qui est affiché)
+  const MACROS_REPOS = "Les protéines passent d'abord ; lipides et glucides se partagent le reste.";
   async function sauveMacros(prefs) {
     clearTimeout(minuteMacros);
     const n = ++ecritureMacros;
+    $("#macros-etat").textContent = "Enregistrement…";
     const envoi = fileMacros.then(() => api("PUT", "/api/macros", prefs));
     fileMacros = envoi.catch(() => {});
-    const r = await envoi;
+    let r;
+    try {
+      r = await envoi;
+    } catch (e) {
+      if (n === ecritureMacros) $("#macros-etat").textContent = MACROS_REPOS; // le message d'erreur dit le reste
+      throw e;
+    }
     etat.profil = r.profil;
     if (n !== ecritureMacros) return; // un geste plus récent a son écriture en route : c'est elle qui s'affichera
-    $("#macros-etat").textContent = "Enregistré. Les protéines passent d'abord ; lipides et glucides se partagent le reste.";
+    $("#macros-etat").textContent = `Enregistré. ${MACROS_REPOS}`;
     rendMacros(r.profil.macros, document.activeElement && document.activeElement.id && document.activeElement.id.startsWith("macro-")
       ? document.activeElement.id.slice(6) : null);
   }

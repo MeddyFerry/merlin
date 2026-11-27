@@ -148,6 +148,10 @@
   - **I4, cible tapée trop tôt** : « En % », 30, Entrée avant le retour de l'écriture du mode : la valeur était lue
     dans l'ancien mode et refusée (« Lipides : de 1 à 1 000 g. »). La saisie lit le mode affiché ; les écritures
     des macros partent l'une après l'autre, dans l'ordre des gestes, et seule la réponse de la dernière s'affiche.
+    La valeur tapée s'affiche tout de suite ; sous les réglages, « Enregistrement… » tant qu'une écriture est en
+    route, « Enregistré » quand la dernière est revenue (comme Mes infos). Le parcours
+    `test_parcours_v5.CiblesDesMacros` lisait la base dès l'affichage de 60 g, avant le retour de l'écriture (rouge
+    dans la seconde passe entière de cette carte) : il attend maintenant « Enregistré ».
   - **m1** : « Oui » de « Tu as bien mangé ça ? » en panne : le bouton se touche de nouveau. **m2** : lecture d'un
     jour en panne : la date dit le jour demandé, rien d'un autre jour ne reste dessous (anneau à « — », pastilles et
     repas cachés), toucher le jour dans le bandeau le relit. Le message d'erreur du jour est en haut, sous le
