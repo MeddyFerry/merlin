@@ -2,7 +2,9 @@
    Les textes venus du catalogue (noms de produits) passent toujours par textContent.
    Navigation : une entrée d'historique par écran (pushState/popstate), onglets compris, donc le retour du
    système, le bouton « ‹ Retour » et le balayage depuis le bord gauche suivent le même chemin ; une entrée
-   « garde » sous le premier écran : le retour n'y fait pas sortir de l'appli (demande de Meddy du 27/11). */
+   « garde » sous le premier écran : le retour n'y fait pas sortir de l'appli (demande de Meddy du 27/11) ;
+   40 écrans empilés au plus au-dessus du premier, sous le plafond d'historique des navigateurs (relecture
+   t_b8039a3d, I1). */
 "use strict";
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
@@ -95,6 +97,9 @@
     avantAjout: null, // position, dans l'historique, de l'écran d'où l'ajout est parti (jour ou repas)
     saisiePortion: null, // quantité et repas choisis pour un aliment, repris si on y revient pendant l'ajout
     saisies: {}, // texte tapé dans un champ du réglage, même pas encore valable (« 250 » cm), repris au retour
+    // réglage en cours (refait depuis Moi, repris, ou une valeur changée) : ses questions s'écrivent au brouillon ;
+    // un réglage fini qu'on ne fait que retraverser par le retour n'en écrit pas (relecture t_b8039a3d, m1)
+    reglageOuvert: false,
   };
 
   // ---------- outils
@@ -181,12 +186,77 @@
   // chaque écran s'ouvre en haut ; sans cela, le navigateur remet après coup la position de défilement de
   // l'entrée et le « ‹ » de l'écran retrouvé peut être hors de l'écran
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
-  // pile : écran de chaque position (miroir de l'historique de cette page) ; interne : traversée lancée par Merlin ;
-  // couche : la feuille est ouverte, avec son entrée ; attendu : traversée en route (versRacine, « C'est noté »)
-  const nav = { pos: 0, attendu: null, pile: [], couche: false, retireCouche: false, depuisGarde: false, interne: false };
-  const GARDE = { merlin: 1, garde: 1, pos: -1 };
-  const entree = (id, plus = {}) => ({ merlin: 1, pos: nav.pos, ecran: id, date: etat.suitAujourdhui ? null : etat.date,
-    repas: etat.repasOuvert, ...plus });
+  // Borne (relecture t_b8039a3d, I1) : un onglet garde au plus 50 entrées d'historique dans Chromium et Firefox, 100
+  // dans WebKit, et le navigateur élague les plus vieilles, la garde d'abord ; au-delà, la position notée dépasse
+  // l'historique réel et rechargement, minuit et « ‹ » ne mènent plus nulle part. Merlin n'empile donc jamais plus
+  // de PROFONDEUR écrans au-dessus du premier (au plus 43 entrées à lui : la garde, 41 écrans, la feuille). À la
+  // borne, la pile est refaite sur-le-champ, sans traversée, au-dessus d'une nouvelle garde : le premier écran, puis
+  // les DERNIERS derniers écrans, le nouveau compris. Les entrées d'avant restent sous cette garde, hors de portée du
+  // retour, et sont les premières élaguées par le navigateur.
+  const PROFONDEUR = 40, DERNIERS = 20;
+  // pile : entrée de chaque position (miroir de l'historique de cette page) ; ancre : marque de la pile vivante,
+  // portée par chacune de ses entrées ; interne : traversée lancée par Merlin ; couche : la feuille est ouverte,
+  // avec son entrée ; attendu : traversée en route (versRacine, « C'est noté »)
+  const nav = { pos: 0, attendu: null, pile: [], ancre: nouvelId(), couche: false, retireCouche: false,
+    depuisGarde: false, interne: false };
+  const garde = () => ({ merlin: 1, garde: 1, pos: -1, ancre: nav.ancre });
+  const entree = (id, plus = {}) => ({ merlin: 1, ancre: nav.ancre, pos: nav.pos, ecran: id,
+    date: etat.suitAujourdhui ? null : etat.date, repas: etat.repasOuvert, ...plus });
+  // une entrée de plus au-dessus de l'écran affiché ; l'entrée courante remplacée ; le miroir suit l'historique
+  function pousse(id, plus) {
+    nav.pos += 1;
+    const e = entree(id, plus);
+    history.pushState(e, "");
+    nav.pile.length = nav.pos;
+    nav.pile[nav.pos] = e;
+  }
+  function remplace(id, url) {
+    const e = entree(id);
+    history.replaceState(e, "", url);
+    nav.pile[nav.pos] = e;
+  }
+  // À la borne : nouvelle garde sur l'entrée courante, puis le premier écran et les écrans les plus récents,
+  // renumérotés (la feuille, posée sur un écran gardé, ne l'est pas) ; l'écran d'où l'ajout en cours est parti suit.
+  function refaitPile() {
+    const gardees = [[0, nav.pile[0] || { merlin: 1, ecran: racine(), date: null, repas: null }]];
+    for (let i = Math.max(1, nav.pos - (DERNIERS - 2)); i <= nav.pos; i++) {
+      if (nav.pile[i] && !nav.pile[i].couche) gardees.push([i, nav.pile[i]]);
+    }
+    const depart = etat.avantAjout;
+    etat.avantAjout = null;
+    nav.ancre = nouvelId();
+    history.replaceState(garde(), "", "/");
+    nav.pile = [];
+    gardees.forEach(([i, e], n) => {
+      const c = { ...e, ancre: nav.ancre, pos: n };
+      history.pushState(c, "", "/");
+      nav.pile[n] = c;
+      if (i === depart) etat.avantAjout = n;
+    });
+    nav.pos = gardees.length - 1;
+  }
+  // Entrée d'une pile laissée derrière (sous la garde d'une pile refaite, ou écrite par une version d'avant),
+  // atteinte par la liste de l'historique du navigateur : elle devient la garde d'une pile neuve, dont le premier
+  // écran est celui qu'elle montrait, s'il peut l'être (sinon le premier écran de la session).
+  function reancre(s, interne) {
+    nav.attendu = null;
+    nav.couche = false;
+    nav.retireCouche = false;
+    nav.depuisGarde = false;
+    if (!interne) fermeCouches();
+    if ($("#infobulle").open) cacheFeuille();
+    nav.ancre = nouvelId();
+    history.replaceState(garde(), "", "/");
+    if (s && s.ecran) {
+      poseDate(s.date || aujourdhui());
+      if (s.repas) etat.repasOuvert = s.repas;
+    }
+    const id = ecranValide(s && s.ecran ? s.ecran : racine());
+    nav.pos = -1;
+    nav.pile = [];
+    pousse(id);
+    afficher(id);
+  }
   const racine = () => {
     if (etat.session.mode === "google" && !etat.session.connecte) return "connexion";
     return etat.profil ? "jour" : "ouverture";
@@ -243,7 +313,8 @@
     if (id !== "jour") retireBulle();
     for (const i of $$(`.screen[data-id="${id}"] input`)) majEffacer(i);
     if (id !== "scan") arreteCamera();
-    if (ETAPES.includes(id)) noteBrouillon();
+    // l'étape atteinte s'écrit au brouillon pendant un réglage en cours, pas pendant la traversée d'un réglage fini
+    if (ETAPES.includes(id) && (!etat.profil || etat.reglageOuvert)) noteBrouillon();
     window.scrollTo(0, 0);
     const t = $(`.screen[data-id="${id}"] [tabindex="-1"]`);
     if (t) t.focus({ preventScroll: true });
@@ -253,17 +324,15 @@
   // mode : « pousser » (nouvelle entrée), « remplacer » (même entrée)
   function montre(id, { mode = "pousser" } = {}) {
     if (mode === "pousser" && etat.ecran === id) {
-      history.replaceState(entree(id), ""); // même écran, autre date (onglet Jour) : l'entrée suit
+      remplace(id); // même écran, autre date (onglet Jour) : l'entrée suit
       return afficher(id);
     }
     if (mode === "pousser" && etat.ecran) {
-      nav.pos += 1;
-      history.pushState(entree(id), "");
-      nav.pile.length = nav.pos;
+      if (nav.pos >= PROFONDEUR) refaitPile(); // borne : jamais plus de PROFONDEUR écrans au-dessus du premier
+      pousse(id);
     } else {
-      history.replaceState(entree(id), "", location.pathname === "/" ? undefined : "/");
+      remplace(id, location.pathname === "/" ? undefined : "/");
     }
-    nav.pile[nav.pos] = id;
     afficher(id);
   }
   const va = (delta) => { nav.interne = true; history.go(delta); };
@@ -293,7 +362,8 @@
     const s = e.state && e.state.merlin ? e.state : null;
     const interne = nav.interne;
     nav.interne = false;
-    if (s && s.garde) {
+    if (!s || s.ancre !== nav.ancre) return reancre(s, interne); // pile laissée derrière (borne, version d'avant)
+    if (s.garde) {
       // sous le premier écran : le retour ferme ce qui est posé dessus, et l'appli reste ouverte
       if (!interne) { fermeCouches(); if ($("#infobulle").open) { nav.couche = false; cacheFeuille(); } }
       nav.depuisGarde = true;
@@ -302,23 +372,20 @@
       return;
     }
     const avant = nav.pos;
-    nav.pos = s ? s.pos : 0;
+    nav.pos = s.pos;
     if (nav.depuisGarde) {
       nav.depuisGarde = false;
-      if (s && s.ecran === etat.ecran && !s.couche) { nav.pile[nav.pos] = etat.ecran; return majRetour(); }
+      if (s.ecran === etat.ecran && !s.couche) { nav.pile[nav.pos] = s; return majRetour(); }
     }
     if (nav.retireCouche) { // feuille fermée (« Fermer », voile, Échap) : son entrée est partie, l'écran reste
       nav.retireCouche = false;
-      if (s && s.ecran === etat.ecran) return majRetour();
+      if (s.ecran === etat.ecran) return majRetour();
     }
     if (nav.attendu) {
       const a = nav.attendu;
       nav.attendu = null;
       if (a.pousser) { // l'écran est déjà affiché : son entrée remplace celles qu'on vient de quitter
-        nav.pos += 1;
-        history.pushState(entree(a.pousser), "");
-        nav.pile.length = nav.pos;
-        nav.pile[nav.pos] = a.pousser;
+        pousse(a.pousser);
         return majRetour();
       }
       return montre(ecranValide(a.id), { mode: "remplacer" });
@@ -327,21 +394,19 @@
       // retour du système, feuille ouverte : elle se ferme ; l'écran dessous ne se recharge pas (saisie gardée)
       nav.couche = false;
       cacheFeuille();
-      if (s && s.ecran === etat.ecran && s.pos === avant - 1) return majRetour();
+      if (s.ecran === etat.ecran && s.pos === avant - 1) return majRetour();
     }
-    if (s && s.couche && s.ecran === etat.ecran) { // en avant, vers la feuille : elle se rouvre
+    if (s.couche && s.ecran === etat.ecran) { // en avant, vers la feuille : elle se rouvre
       nav.couche = true;
       montreFeuille();
       return majRetour();
     }
     if (!interne) fermeCouches();
-    if (s) {
-      poseDate(s.date || aujourdhui());
-      if (s.repas) etat.repasOuvert = s.repas;
-    }
-    const id = ecranValide(s ? s.ecran : racine());
-    if (s && (id !== s.ecran || s.couche)) history.replaceState(entree(id), "");
-    nav.pile[nav.pos] = id;
+    poseDate(s.date || aujourdhui());
+    if (s.repas) etat.repasOuvert = s.repas;
+    const id = ecranValide(s.ecran);
+    if (id !== s.ecran || s.couche) remplace(id);
+    else nav.pile[nav.pos] = s;
     afficher(id);
   });
 
@@ -566,8 +631,10 @@
   }
 
   // ---------- réglage (5 questions) ; le brouillon est écrit côté serveur à chaque changement
+  // (une valeur changée rouvre le réglage : la suite de ses questions s'écrit aussi)
   let minuteBrouillon = null;
   function noteBrouillon() {
+    etat.reglageOuvert = true;
     clearTimeout(minuteBrouillon);
     minuteBrouillon = setTimeout(async () => {
       const reglage = {};
@@ -690,6 +757,7 @@
     if (etat.reglage.objectif !== "garder") etat.reglage.poids_vise_kg = valideNombre(lire($("#vise")), 30, 300, "Poids visé");
     const r = await api("PUT", "/api/profil", etat.reglage);
     etat.profil = r.profil;
+    etat.reglageOuvert = false; // réglage fini : le retraverser n'écrit plus de brouillon (m1)
     $("#calcul-kcal").textContent = ent(r.profil.calcul.cible_kcal);
     phraseCible(r.profil.calcul);
     poseDate(aujourdhui());
@@ -1574,11 +1642,8 @@
   function ouvreInfo(ev) {
     ouvreur = ev.currentTarget;
     montreFeuille();
-    nav.pos += 1;
     nav.couche = true;
-    history.pushState(entree(etat.ecran, { couche: "infobulle" }), "");
-    nav.pile.length = nav.pos;
-    nav.pile[nav.pos] = etat.ecran;
+    pousse(etat.ecran, { couche: "infobulle" }); // au plus une au-dessus de la borne : la feuille ne s'empile pas
   }
   dlg.addEventListener("close", () => {
     if (nav.couche) { nav.couche = false; nav.retireCouche = true; va(-1); } // l'entrée de la feuille part
@@ -1602,17 +1667,18 @@
     montre(b.dataset.go); // « C'est parti » aussi : le jour garde son retour vers la cible du réglage
   });
   for (const [cle, fn] of Object.entries(suivants)) $(`[data-suivant="${cle}"]`).addEventListener("click", action(fn, cle));
+  // un choix refait à l'identique ne change rien : pas de brouillon pour lui (réglage fini retraversé, m1)
+  const choisit = (cle, v) => { const change = etat.reglage[cle] !== v; etat.reglage[cle] = v; if (change) noteBrouillon(); };
   for (const b of $$("[data-sexe]")) b.addEventListener("click", () => {
-    etat.reglage.sexe = b.dataset.sexe;
+    choisit("sexe", b.dataset.sexe);
     for (const x of $$("[data-sexe]")) x.setAttribute("aria-pressed", String(x === b));
-    noteBrouillon();
   });
   for (const [sel, cle] of [["#taille", "taille_cm"], ["#age", "age"]]) {
     $(sel).addEventListener("input", () => { const v = lire($(sel)); if (dansBornes(cle, v)) { etat.reglage[cle] = v; noteBrouillon(); } });
   }
-  for (const b of $$("[data-activite]")) b.addEventListener("click", () => { etat.reglage.activite = b.dataset.activite; montre("objectif"); });
+  for (const b of $$("[data-activite]")) b.addEventListener("click", () => { choisit("activite", b.dataset.activite); montre("objectif"); });
   for (const b of $$("[data-objectif]")) b.addEventListener("click", action(async () => {
-    etat.reglage.objectif = b.dataset.objectif;
+    choisit("objectif", b.dataset.objectif);
     if (b.dataset.objectif === "garder") { etat.reglage.poids_vise_kg = null; await enregistre(); } else montre("cible");
   }, "objectif"));
   lieGrand("#poids", "#poids-curseur", "poids_kg");
@@ -1650,7 +1716,7 @@
   $("#ajouter").addEventListener("click", action(ajoute, "portion"));
   // « Terminer le midi » : le jour de l'ajout, plus bas dans la pile (sinon le jour d'aujourd'hui)
   $("#apres-ajout").addEventListener("click", () => {
-    const p = nav.pos > 0 ? nav.pile.lastIndexOf("jour", nav.pos - 1) : -1;
+    const p = nav.pile.slice(0, nav.pos).map((e) => e && e.ecran).lastIndexOf("jour");
     if (p >= 0) va(p - nav.pos); else versRacine("jour");
   });
   // « Annuler » : la ligne part, retour à l'écran d'avant l'ajout
@@ -1690,7 +1756,7 @@
   $("#encore").addEventListener("animationcancel", () => $("#encore").classList.remove("invite"));
   $("#vers-aujourdhui").addEventListener("click", action(async () => {
     poseDate(aujourdhui());
-    history.replaceState(entree("jour"), "");
+    remplace("jour");
     await ENTREES.jour();
   }, "jour"));
   // moment 1 : toucher l'écran (hors boutons) passe la révélation de la cible
@@ -1708,6 +1774,7 @@
     if (etat.profil) Object.assign(etat.reglage, etat.profil.reglage);
     const b = (await api("GET", "/api/brouillon")).brouillon; // réglage refait puis interrompu : on le reprend
     if (b && etat.profil && b.maj > etat.profil.maj) Object.assign(etat.reglage, b.reglage);
+    etat.reglageOuvert = true; // réglage refait : chaque question atteinte s'écrit au brouillon
     montre("poids");
   }, "moi"));
   $("#reessayer").addEventListener("click", () => demarre());
@@ -1845,18 +1912,22 @@
   // session, stricte ; hors session (mode Google), elle laisse passer les styles du bouton de Google. L'écran
   // de connexion le vérifie lui-même à son entrée (ENTREES.connexion) et recharge la page s'il le faut.
   async function demarre() {
-    const etatPage = history.state && history.state.merlin ? history.state : null;
+    // entrée relue : la pile reprend avec son ancre ; une entrée sans ancre (version d'avant) ou hors de la borne
+    // est traitée comme une page neuve (relecture t_b8039a3d, I1)
+    const lu = history.state && history.state.merlin ? history.state : null;
+    const etatPage = lu && lu.ancre && (lu.garde || (lu.pos >= 0 && lu.pos <= PROFONDEUR + 1)) ? lu : null;
     const avant = etatPage && !etatPage.garde ? etatPage : null;
     const q = new URLSearchParams(location.search);
     const refus = q.get("connexion") === "refusee" ? (RAISONS[q.get("raison")] || RAISONS.jeton) : "";
     if (q.get("sortie") === "1") etat.sortieGoogle = true;
     if (q.get("recharge") === "1") etat.rechargee = true;
-    if (location.search) history.replaceState(avant, "", "/"); // adresse nettoyée
+    if (location.search) history.replaceState(history.state, "", "/"); // adresse nettoyée
+    if (etatPage) nav.ancre = etatPage.ancre;
     if (!avant) {
       // page neuve : une entrée « garde » sous le premier écran ; le retour du système y arrive et revient
       // aussitôt (popstate) : on ne sort pas de l'appli par le retour (demande de Meddy du 27/11)
-      if (!etatPage) history.replaceState(GARDE, "", "/");
-      history.pushState({ merlin: 1, pos: 0, ecran: null }, "", "/");
+      if (!etatPage) history.replaceState(garde(), "", "/");
+      history.pushState({ merlin: 1, ancre: nav.ancre, pos: 0, ecran: null }, "", "/");
       nav.pile = [];
     }
     try {
@@ -1877,7 +1948,8 @@
       poseDate(aujourdhui());
       etat.ecran = null;
       if (avant && ETAPES.includes(avant.ecran) && (brouillon || !p.profil)) {
-        // rechargement au milieu du réglage : même écran, même pile
+        // rechargement au milieu du réglage : même écran, même pile ; un brouillon en base : réglage en cours
+        etat.reglageOuvert = !!brouillon;
         nav.pos = avant.pos;
         montre(avant.ecran, { mode: "remplacer" });
       } else if (avant && avant.pos > 0) {

@@ -100,6 +100,9 @@ python3 -m merlin_web \
   balayage depuis le bord gauche, ou retour du système (historique) ; il ferme aussi une bulle, un moment
   ou la feuille, ne fait jamais sortir de l'appli et ne perd aucune saisie. Après « C'est noté », il mène
   à l'écran d'où l'ajout est parti ; « + Ajouter un autre aliment au … » continue le même repas.
+  L'historique est borné : 40 écrans empilés au plus au-dessus du premier (les navigateurs en gardent 50,
+  ou 100 dans Safari) ; au-delà, le retour garde le premier écran et les 20 derniers. Un réglage fini
+  qu'on retraverse par le retour n'écrit pas de brouillon ; une valeur changée en chemin, si.
 - Repas vide : « Merlin a faim… », dessin original `web/static/illustrations/merlin_faim.svg` (le logo
   n'est jamais retouché ni repris).
 - Direction artistique v3 (Meddy, 26/11) : jetons de couleur uniques dans `:root` de `app.css` (nuit, crème,

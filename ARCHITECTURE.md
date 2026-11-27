@@ -134,6 +134,27 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   (`history.go` puis `pushState`). Ce qui est en cours de saisie vit dans la page et revient au retour :
   texte tapé dans le réglage, quantité et repas d'un aliment (même clé d'ajout), filtres de l'export ;
   Mes infos enregistre la valeur tapée à la sortie du champ, faite avant que l'écran ne se cache.
+- **Borne de l'historique** (relecture `t_b8039a3d`, I1) : un onglet garde au plus 50 entrées dans Chromium
+  (`kMaxSessionHistoryEntries`, `third_party/blink/public/common/history/session_history_constants.h`) et
+  Firefox (`browser.sessionhistory.max_entries`, MozillaWiki « Firefox/session restore »), 100 dans WebKit
+  (`DefaultCapacity`, `Source/WebKit/UIProcess/WebBackForwardList.cpp`) ; au-delà, le navigateur élague les
+  plus vieilles (Chromium : la plus vieille entrée « sautable » d'abord, `PruneOldestSkippableEntryIfFull`
+  dans `navigation_controller_impl.cc`, donc la garde), et un `history.go` hors de l'historique ne fait rien
+  (MDN, `History.go()`). Sans borne, la position notée dépassait l'historique réel : rechargement sur une page
+  vide, passage de minuit sans effet, « ‹ » sans effet au fond de la pile. Borne retenue : **40 écrans
+  empilés au plus au-dessus du premier** (`PROFONDEUR`), soit 43 entrées vivantes au plus (la garde, 41
+  écrans, la feuille). À la borne, `refaitPile` refait la pile sur-le-champ, sans traversée : l'entrée
+  courante devient une nouvelle garde, puis viennent le premier écran et les **20 derniers** (`DERNIERS`, le
+  nouveau compris), renumérotés ; l'écran d'où part un ajout en cours suit. Chaque entrée porte l'`ancre` de
+  sa pile : une entrée d'une pile laissée derrière (sous une garde refaite, ou écrite par une version
+  d'avant sans ancre), atteinte par la liste de l'historique du navigateur, devient la garde d'une pile
+  neuve (`reancre`) ; au lancement, une entrée sans ancre ou hors de la borne vaut une page neuve. Ces
+  entrées laissées derrière sont hors de portée du retour (la garde renvoie en avant) et les premières
+  élaguées. Non mesuré sur WebKit (pas de Safari ici) : la borne tient sous son plafond de 100.
+- **Brouillon du réglage** (relecture `t_b8039a3d`, m1) : une question atteinte s'écrit au brouillon
+  pendant un réglage en cours (premier réglage, « Refaire le réglage », réglage repris au lancement) ; un
+  réglage fini qu'on ne fait que retraverser par le retour n'en écrit pas. Une valeur changée en chemin
+  (champ, curseur, autre choix) s'écrit et rouvre le réglage ; un choix refait à l'identique ne compte pas.
 - **Sauvegarde** : rien ne vit seulement dans la page. Le brouillon du réglage, le profil, les pesées
   et le journal sont écrits à chaque changement ; un ajout porte une clé tirée par le téléphone
   (`journal.id_client`, unique par utilisateur) : un réessai après une réponse perdue rend la même ligne,

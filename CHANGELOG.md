@@ -44,6 +44,24 @@
     rouge d'abord).
 
 ### Corrigé
+- 2026-11-27 — Relecture en aveugle `t_b8039a3d` du retour partout ci-dessus (1 important, 1 mineur ; carte
+  `t_5c9986a8`), un test rouge d'abord pour chacun (`web/tests/test_parcours_retour_borne.py`) :
+  - **I1, historique sans borne** : chaque onglet empilait une entrée, sans limite ; Chromium en garde 50
+    par onglet (Firefox aussi, WebKit 100) et élague les plus vieilles, la garde d'abord. Au 50e écran
+    empilé, un rechargement laissait l'appli vide, le passage de minuit depuis un repas ne faisait rien
+    puis « ‹ » ne répondait plus, et au fond de la pile « ‹ » restait affiché sans effet. Borne retenue :
+    40 écrans empilés au plus au-dessus du premier (43 entrées à Merlin au plus, garde et feuille
+    comprises). À la borne, la pile est refaite tout de suite, sans traversée, au-dessus d'une nouvelle
+    garde : le premier écran puis les 20 derniers, le nouveau compris ; « ‹ » sur Semaine et Moi mène
+    toujours à l'écran d'avant, et un ajout commencé sous la borne revient toujours à son écran de départ.
+    Chaque entrée porte la marque de sa pile : une entrée laissée derrière (ou écrite par une version
+    d'avant), atteinte par la liste de l'historique du navigateur, repart comme une page neuve. Après 60
+    changements d'onglet : rechargement et minuit ramènent au jour, chaque « ‹ » affiché mène quelque
+    part, le retour ne sort pas de l'appli. Coquille hors ligne `merlin-coquille-v5`.
+  - **m1, brouillon réécrit** : après le premier réglage, revenir en arrière depuis le jour à travers les
+    questions réécrivait un brouillon en base. Un réglage fini qu'on ne fait que retraverser n'en écrit
+    plus ; une valeur changée en chemin s'écrit (et rouvre le réglage) ; « Refaire le réglage » et un
+    réglage repris au lancement s'écrivent comme avant.
 - 2026-11-27 — Relecture en aveugle `t_51495c29` des correctifs ci-dessous (1 important, 2 mineurs), un
   test rouge d'abord pour chacun (`web/tests/test_parcours_relecture_v3_suite.py`, `test_recherche.py`) :
   - **N1, cercle hors de l'écran** : le cercle de m7 (1,56 fois la largeur du nombre) sortait de l'écran
