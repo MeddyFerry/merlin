@@ -3,6 +3,44 @@
 ## [Non publié]
 
 ### Ajouté
+- 2026-11-27 — **Lot web v5** (demandes de Meddy du 27/11, carte `t_61c27ccd`, branche `lot-web-v5` partie de
+  `bf10ce5`) : « retourner sur les jours précédents pour voir ce que j'ai mangé » et « ajouter des repas pour le
+  lundi, le mardi… anticiper sur la semaine ». Tests rouges d'abord (`web/tests/test_v5_service.py`, parcours
+  navigateur `test_parcours_v5.py` aux formats 430 × 932 et 375 × 812 : remonter deux semaines, planifier un repas
+  jeudi prochain et le voir dans Semaine, exporter une période qui mêle passé et futur) :
+  - **Naviguer dans le temps** depuis l'écran du jour : bandeau semaine (L M M J V S D, les jours de « Copier
+    vers… ») qu'on fait glisser d'une semaine à l'autre ; flèches ‹ › de part et d'autre de l'anneau ; balayage
+    horizontal du jour ; la date ouvre le **calendrier du mois** (nouvel écran) ; « Aujourd'hui » à un toucher.
+    Un point par jour : rien, noté (point plein), cible atteinte (coche menthe), prévu (anneau creux), et le mot
+    pour les lecteurs d'écran. Changer de jour n'empile rien dans l'historique ; la date et le bandeau suivent le
+    doigt tout de suite, les données ensuite (seule la dernière lecture partie s'affiche). Jours passés :
+    consultation et modification ; jours à venir (13 jours devant, comme les copies) : planification.
+  - **Repas prévus** : un aliment ou une copie pour un jour à venir est prévu (`journal.prevu`) : trait pointillé
+    et « prévu », « C'est prévu. » au lieu de « C'est noté. », aucun moment fêté, rien dans la série, les récents
+    ni les habituels. Le jour venu, il compte (c'est le journal du jour) et une carte demande doucement « Tu as
+    bien mangé ça ? » : « Oui », ou « Modifier » (quantités corrigées dans le repas, « C'est bien ça »).
+  - **Vue Semaine refaite** : du lundi au dimanche, ‹ › ou balayage pour la semaine d'avant et d'après (jusqu'à
+    la fin de la semaine prochaine) ; barres (pointillées pour un jour prévu), moyenne des jours passés notés,
+    puis sept cartes avec les repas de chaque jour et « Copier… » pour en reprendre un un autre jour (le bandeau
+    « Annuler » se pose sur la Semaine, qui montre la semaine de la copie).
+  - **Q2 de la relecture v4** (décision Jarvis, « la meilleure expérience utilisateur ») : lipides 1 g par kg de
+    poids visé, glucides pour le reste (avant : lipides à 35 % de la cible) ; réglables dans Moi → Objectif, en
+    automatique, en grammes ou en % de la cible ; la protéine passe d'abord (lipides et glucides plafonnés au
+    reste) ; l'infobulle « Comment Merlin calcule » l'explique. `PUT /api/macros`.
+  - **Q3** : « Remplacer » et « Révoquer » le jeton Apple Santé demandent une confirmation qui dit la conséquence
+    (« l'iPhone n'enverra plus rien tant que… ») ; « Garder le jeton » est l'action principale.
+  - **Données complètes** : une fonction de service unique, `service.journal(donnees, uid, du, au)`, rend chaque
+    jour d'une période (repas et lignes, macros mangées et visées, poids et pesées, énergie active et au repos,
+    pas, point du bandeau) ; `GET /api/journal?du=&au=`, `GET /api/semaine?lundi=` et l'export passent par elle (le
+    serveur MCP du lot 4 l'appellera aussi). Export : passé et futur, colonne « Prévu », troisième feuille Excel
+    « Jours », CSV des jours (`quoi=jours`), aperçu qui compte les lignes prévues et les jours.
+  - API : `POST /api/journal/confirmer`, `PATCH /api/journal/<id>` (quantité ; corriger confirme la ligne),
+    `POST /api/journal` accepte un jour jusqu'à 13 jours devant (avant : demain au plus). Schéma de la base :
+    version 6 (`journal.prevu`, `profil.macros` ; les lignes déjà notées pour un jour à venir deviennent prévues).
+    Service worker : coquille `merlin-coquille-v8`.
+  - Place : la tête du jour (date et bandeau, 92 px) tient avec l'invitation et sa flèche vers le « + » :
+    l'anneau du jour passe de 250 à 224 px jusqu'à 960 px de haut et de 180 à 156 px jusqu'à 860 px ; les puces
+    d'état vides ne gardent plus leur marge.
 - 2026-11-27 — **Lot web v4** (demandes de Meddy du 27/11, carte `t_e2bdf0a5`, branche `lot-web-v4` partie de
   `retour-v3`), tests rouges d'abord (`web/tests/test_v4_repas.py`, `test_v4_sante.py`, `test_v4_hub.py`,
   `test_v4_couleurs.py`, et le parcours navigateur `test_parcours_v4.py` aux formats 430 × 932 et 375 × 812) :

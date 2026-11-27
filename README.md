@@ -164,13 +164,33 @@ python3 -m merlin_web \
     vers… » nomme les jours cochés (« du … au … » seulement pour des jours qui se suivent) ; « Demain »,
     coché par défaut, laisse la place au premier jour coché à la main.
   - **Hub du jour** : sous l'anneau, six pastilles (protéines, lipides, glucides consommés / visés, dépense
-    active, pas, poids du jour). Cibles des lipides (35 % de la cible du jour) et des glucides (le reste) :
-    hypothèse à confirmer par Meddy, comme les protéines (voir ARCHITECTURE.md).
+    active, pas, poids du jour). Cibles des lipides et des glucides : voir le lot v5 ci-dessous.
   - **Écran Poids** (pastille du poids, ou Moi → Poids) : poids actuel, moyenne 7 jours, courbe 30 ou
     90 jours, progression vers l'objectif, pesée d'aujourd'hui en un geste (− et + de 100 g, « Noter ma
     pesée ») ; une valeur tapée pendant le chargement reste. Sur un jour passé, la pastille vide du poids dit
     « voir mon poids » : la pesée se note toujours pour aujourd'hui.
   - **Apple Santé** (Moi → Apple Santé) : voir la procédure ci-dessous.
+- Lot web v5 (Meddy, 27/11) :
+  - **Les autres jours** : sur l'écran du jour, le bandeau semaine (L M M J V S D) ; toucher un jour l'ouvre,
+    le faire glisser passe à la semaine d'avant ou d'après ; ‹ › de part et d'autre de l'anneau, ou un balayage
+    du jour, pour la veille ou le lendemain ; la date ouvre le calendrier du mois ; « Aujourd'hui » (en haut à
+    droite) ramène au jour. Un point sous chaque jour : plein (noté), coche menthe (cible atteinte), anneau creux
+    (prévu). Un jour passé se consulte et se complète ; un jour à venir se prévoit, jusqu'au dimanche de la
+    semaine prochaine (13 jours devant).
+  - **Repas prévus** : ce qu'on ajoute ou copie pour un jour à venir est prévu (pointillé, « prévu », « C'est
+    prévu. ») et ne compte nulle part dans le passé (série, récents, habituels, moments). Le jour venu, il compte
+    dans la journée, et la carte « Tu as bien mangé ça ? » demande « Oui » ou « Modifier » (quantités).
+  - **Semaine** : du lundi au dimanche, ‹ › ou balayage pour la semaine d'avant et d'après ; la moyenne des
+    jours passés notés ; sept cartes avec les repas de chaque jour, « Copier… » pour en reprendre un un autre
+    jour ; toucher le nom d'un jour l'ouvre.
+  - **Lipides et glucides** (Moi → Objectif) : par défaut lipides 1 g par kg de poids visé, glucides pour le
+    reste ; réglables en grammes ou en % de la cible ; ils ne prennent jamais la place des protéines.
+  - **Jeton Apple Santé** : « Remplacer » et « Révoquer » demandent une confirmation (l'iPhone n'enverra plus
+    rien tant que le nouveau jeton n'est pas posé).
+  - **Export** : toute la période choisie, passé et futur ; colonne « Prévu », feuille Excel « Jours » (kcal,
+    macros, cibles, poids, énergie active et au repos, pas), ou CSV « Jours » ; une même fonction,
+    `merlin_web/service.py` (`journal(du, au)`), sert l'export, l'API (`GET /api/journal?du=&au=`,
+    `GET /api/semaine?lundi=`) et servira le serveur MCP.
 
 ## Apple Santé : dépense, pas et poids
 

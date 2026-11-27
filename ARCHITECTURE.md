@@ -89,6 +89,8 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
                          │  donnees.py     merlin.db : profil, brouillon, pesées, journal, comptes,
                          │                 sessions (WAL, user_id)
                          │  comptes.py     vérification des jetons Google (PyJWT + cryptography)
+                         │  service.py     journal(du, au) : chaque jour d'une période (lot web v5), pour
+                         │                 l'API, l'export et le serveur MCP (lot 4)
                          │  export.py      CSV (Excel français) et .xlsx (zip + SpreadsheetML)
                          └  static/        écrans, police, jetons de couleur, traits, papier, manifest,
                                            service worker, lecteur-code.js + vendor/zxing (scan sans BarcodeDetector)
@@ -166,7 +168,8 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   le focus : le pavé décimal de l'iPhone n'a pas de touche Entrée) ou validé par Entrée note la pesée du
   jour ; un focus sans frappe n'écrit rien. Pendant un appui sur « × », la sortie attend le clic ; un
   appui sans clic (doigt qui glisse, défilement) lève l'attente. Version
-  du schéma dans `PRAGMA user_version` (4) : une base plus récente que le code est refusée, jamais rétrogradée.
+  du schéma dans `PRAGMA user_version` (6 depuis le lot web v5) : une base plus récente que le code est refusée,
+  jamais rétrogradée.
 - **Accès** : écoute sur la boucle locale ; hôtes autorisés (contre le rebinding DNS), Origin vérifié
   et JSON obligatoire en écriture ; CSP sans script ni style en ligne. Deux modes : sans compte
   (utilisateur 1, protégé par le réseau privé Tailscale) ou compte Google si `MERLIN_GOOGLE_CLIENT_ID`
@@ -188,8 +191,8 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
 - **Export** : CSV pour Excel français (BOM, `;`, virgule décimale, CRLF ; un texte tiers commençant par
   `= + - @`, une tabulation, un retour ou un saut de ligne, ou leur forme pleine chasse, est neutralisé,
   OWASP « CSV Injection » ; identifiant de source en `="…"`, lu en texte par Excel) et `.xlsx` écrit à la
-  main (ECMA-376 : feuilles Journal et Pesées, volet figé, filtre auto, dates et heures en vraies valeurs,
-  nombres exacts au format `0.0`, jamais de formule).
+  main (ECMA-376 : feuilles Journal, Pesées et Jours (lot web v5), volet figé, filtre auto, dates et heures en
+  vraies valeurs, nombres exacts au format `0.0`, jamais de formule).
 - **Logo** : servi tel quel depuis `design/Merlin_Logo.svg` (aucune copie) ; icônes PNG rendues du
   fichier par Chromium (`web/outils/icones.py`).
 - **Illustrations** : dessins originaux au trait, jamais tirés du logo. Ceux du réglage sont dans
@@ -247,10 +250,10 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   laisse la place au premier jour coché à la main (m7).
 - **Hub du jour** : `/api/jour` rend aussi `lipides_g`, `glucides_g`, leurs cibles, `macros` (état de chaque
   pastille), `sante` (jour reçu d'Apple Santé), `sante_reliee`, `poids` (pesée du jour, dernière pesée).
-  Cibles, **hypothèse à confirmer par Meddy** (comme les 1,8 g/kg de protéines) : lipides à 35 % de la
-  cible du jour, bas de l'intervalle de 35 à 40 % de l'apport énergétique de l'Anses (« Actualisation des
-  repères du PNNS : élaboration des références nutritionnelles », décembre 2016) ; glucides : le reste,
-  après protéines (4 kcal/g) et lipides (9 kcal/g) (`calcul.macros_cibles`). États (`moments.etat_macro`) :
+  Cibles : depuis le lot web v5, voir plus bas (lipides 1 g/kg de poids visé, réglables) ; en v4, lipides à 35 %
+  de la cible du jour, bas de l'intervalle de 35 à 40 % de l'apport énergétique de l'Anses (« Actualisation des
+  repères du PNNS : élaboration des références nutritionnelles », décembre 2016), gardé en repli sans poids
+  visé ; glucides : le reste, après protéines (4 kcal/g) et lipides (9 kcal/g). États (`moments.etat_macro`) :
   protéines « atteinte » dès 100 % (règle v3) ; lipides et glucides « atteinte » de 90 à 110 %, « au_dela »
   au-dessus, sans reproche. Pastilles dessinées (pictogrammes SVG faits main, pas d'emoji) ; fond crème,
   remplissage teinté (lavande pour les macros, doré pour la dépense, orangé `--orange` pour les pas, bleu
@@ -292,6 +295,60 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   `t_1a4091cb`, n3). Coquille hors ligne `merlin-coquille-v7` (lot web v4 réuni à la borne de l'historique de `retour-v3`).
   Jusqu'à 960 px de haut, les repas du jour passent à 44 px ; jusqu'à 860 px (375 × 812), l'anneau à
   180 px : le hub, les repas et la flèche vers le « + » tiennent sans défiler (test du lot `retour-v3`).
+
+### Lot web v5 (Meddy, 27/11) : naviguer dans les jours passés et à venir, planifier la semaine
+
+- **Repas prévus** (`journal.prevu`, schéma 6) : une ligne pour un jour à venir est toujours prévue (ajout,
+  réessai d'un ajout déplacé, copie) ; une base d'avant (schéma 5) voit ses lignes déjà notées pour un jour à venir
+  devenir prévues à l'ouverture. Le passé ne les voit pas : série, récents (`recents(jusqu_a=)`), habituels et
+  repas à reprendre s'arrêtent à aujourd'hui, et un ajout pour un jour à venir ne rend aucun moment. Un repas prévu
+  compte dans son jour (anneau, hub : c'est ce qui est prévu ce jour-là ; le jour venu, c'est le journal du jour).
+  `GET /api/jour` rend `futur`, `point` et `a_confirmer` ([{repas, ids, resume, energie_kcal}], vide pour un jour à
+  venir) ; chaque ligne et chaque repas portent `prevu`. Confirmer : `POST /api/journal/confirmer {ids, jour}`
+  (seules les lignes prévues d'aujourd'hui ou d'avant, de cet utilisateur ; 600 au plus) ; corriger la quantité :
+  `PATCH /api/journal/<id> {quantite}` (corriger, c'est répondre : la ligne d'un jour venu est confirmée, celle d'un
+  jour à venir reste prévue). `POST /api/journal` accepte un jour jusqu'à 13 jours devant (`JOURS_DEVANT`, le même
+  horizon que les copies) ; au-delà : 400.
+- **Point d'un jour** (`moments.point_jour`) : `vide`, `prevu` (jour à venir, ou seulement des lignes pas encore
+  confirmées), `atteinte` (cible à ± 5 %, règle de l'anneau), `rempli`. L'appli le dessine par la forme autant
+  que par la couleur (point plein, coche menthe, anneau creux) et le dit aux lecteurs d'écran (`aria-label`).
+- **Fonction de service unique** (`merlin_web/service.py`, lecture seule) : `journal(donnees, uid, du, au, *,
+  aujourdhui, jours_vides=True)` rend `{du, au, aujourdhui, jours}` ; chaque jour : `date`, `futur`, `prevu`,
+  `point`, `etat`, `nb_lignes`, kcal et macros mangés, cibles (profil et préférences du jour de la lecture),
+  `repas` (lignes, résumé, totaux, `prevu`), `poids_kg` (dernière pesée du jour) et `pesees` (avec leur origine),
+  `sante` (énergie active et au repos, pas). Trois lectures par période (journal, pesées, Santé), pas une par jour.
+  `jours_vides` : chaque jour (bandeau, Semaine, calendrier ; 366 jours au plus, `JOURS_MAX`) ; sinon les jours où
+  quelque chose est noté, bornes tirées des données si `du` ou `au` manque (export). Appelée par `GET
+  /api/journal?du=&au=` (les deux bornes obligatoires), `GET /api/semaine?lundi=` (un lundi ; `?fin=` garde les 7
+  derniers jours d'avant) et l'export (une lecture par export : CSV des lignes, des pesées ou des jours
+  (`quoi=jours`), classeur à trois feuilles, aperçu `{lignes, pesees, prevues, jours}`, JSON complet avec `jours`).
+  Le serveur MCP du lot 4 l'appellera telle quelle. Les filtres de repas, de source et d'aliment ne s'appliquent
+  qu'au journal ; la feuille « Jours » donne la journée entière.
+- **Cibles de lipides et de glucides** (Q2 de la relecture v4, décision Jarvis : Meddy laisse « la meilleure
+  expérience utilisateur ») : protéines d'abord (1,8 g/kg) ; lipides 1 g par kg de poids visé (le poids pour
+  « garder ») ; glucides le reste ; chacun réglable en `auto`, `g` (1 à 1 000) ou `pct` (1 à 100 % de la cible),
+  plafonné au reste après les protéines (`*_plafonne`), jamais négatif (`calcul.macros_cibles`,
+  `calcul.valider_macros`, `calcul.macros_du_profil`). Préférences dans `profil.macros` (JSON ; illisibles : le
+  calcul de Merlin), gardées quand le réglage est refait ; `PUT /api/macros` ; `GET /api/profil` rend `macros` et
+  `cibles`. 1 g/kg est un repère d'usage courant, pas une norme : l'infobulle le dit.
+- **Jeton Apple Santé** (Q3) : « Remplacer » et « Révoquer » montrent d'abord la conséquence (« l'iPhone
+  n'enverra plus rien tant que… ») dans le bas de l'écran, avec « Garder le jeton » (action principale) ; l'ancien
+  jeton affiché disparaît pendant la décision. Créer un jeton (rien n'est coupé) ne demande rien.
+- **Navigation dans le temps** (appli) : changer de jour remplace l'entrée d'historique (`remplace`), jamais
+  n'empile ; la date, le bandeau et les flèches sont posés avant l'arrivée des données (< 100 ms) ; seule la
+  réponse de la dernière lecture partie s'affiche (`lectureJour`, `lectureSemainier`, `lectureSemaine`,
+  `lectureCalendrier`) ; pendant la lecture, le contenu pâlit (`charge`). Le balayage (`balayable`) part loin du
+  bord gauche (le bord reste au retour), suit le doigt (freiné, coupé si « réduire les animations ») et change de
+  jour au-delà de 50 px plus larges que hauts ; le contenu glisse en 0,26 s ; au bout de ce qu'on peut prévoir, il
+  bute. Aucune `touch-action` sur les zones balayées : avec `pan-y` ou `none`, Chromium perd le toucher qui suit un
+  balayage de moins de 0,4 s (essais `preuves/lot-web-v5/essais/sonde_artefact.py`). Calendrier : un jour touché
+  remplace le jour d'en dessous et le calendrier quitte l'historique (`choisitJour`). Semaine : l'onglet rouvre la
+  semaine en cours ; un retour garde la semaine montrée ; après « Copier… », elle montre la semaine de la copie.
+- **Place** (règle de Meddy du 27/11 : rien qui s'éloigne de la maquette v3) : la tête du jour prend 92 px (date
+  et « ‹ » sur une ligne, bandeau) ; les flèches ‹ › sont de part et d'autre de l'anneau (aucune hauteur) ;
+  l'anneau passe à 224 px jusqu'à 960 px de haut et à 156 px jusqu'à 860 px, son nombre au même rapport ; les
+  puces d'état vides ne gardent plus de marge (`:has`). Mesures : `preuves/lot-web-v5/essais/mesure_jour.py`.
+- Écran ajouté : `calendrier`. Coquille hors ligne `merlin-coquille-v8`.
 
 ## Sécurité
 
