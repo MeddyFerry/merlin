@@ -1,5 +1,10 @@
 """Export du journal et des pesées, filtré : CSV pour Excel français et classeur .xlsx.
 
+- Lot web v5 : toute la période choisie, passé et futur ; colonne « Prévu » (« oui » pour un repas prévu, pas
+  encore confirmé) ; une feuille « Jours » (CSV : `quoi=jours`), une ligne par jour noté : kcal et macros mangées,
+  cibles, poids, énergie active et au repos, pas. Les jours viennent de `service.journal`, comme l'API ; la feuille
+  « Jours » donne la journée entière (les filtres de repas, de source et d'aliment ne s'appliquent qu'au journal).
+
 - CSV : UTF-8 avec BOM (Excel reconnaît l'encodage), séparateur point-virgule, virgule décimale,
   dates JJ/MM/AAAA, fins de ligne CRLF. Un texte venu d'un tiers (nom de produit Open Food Facts…)
   qui commence par = + - @, tabulation, retour chariot, saut de ligne ou l'un de ＝ ＋ － ＠ (pleine
@@ -33,8 +38,14 @@ from xml.sax.saxutils import escape
 REPAS = {"matin": "Matin", "midi": "Midi", "soir": "Soir", "collation": "Collation"}
 SOURCES = {"ciqual": "Ciqual", "usda": "USDA", "off": "OFF"}
 COLONNES = ("Date", "Heure", "Repas", "Aliment", "Marque", "Grammes", "kcal", "Protéines (g)", "Glucides (g)",
-            "Lipides (g)", "Source", "Identifiant source", "Unité")
+            "Lipides (g)", "Source", "Identifiant source", "Unité", "Prévu")
 COLONNES_PESEES = ("Date", "Heure", "Poids (kg)")
+COLONNES_JOURS = ("Date", "Prévu", "kcal", "Protéines (g)", "Glucides (g)", "Lipides (g)", "Cible kcal",
+                  "Cible protéines (g)", "Cible glucides (g)", "Cible lipides (g)", "Poids (kg)", "Énergie active (kcal)",
+                  "Énergie au repos (kcal)", "Pas")
+CIBLES = ("cible_kcal", "cible_proteines_g", "cible_glucides_g", "cible_lipides_g")
+SANTE = ("energie_active_kcal", "energie_repos_kcal", "pas")
+OUI = "oui"
 NUTRIMENTS = ("energie_kcal", "proteines_g", "glucides_g", "lipides_g")
 TOTAL = "Total du jour"
 TEXTE_MAX = 80
@@ -172,12 +183,12 @@ def lignes_tableau(lignes: list[dict], f: Filtres, fuseau) -> list[dict]:
                         "marque": x.get("marque") or "", "quantite": x["quantite"],
                         **{n: x.get(n) for n in NUTRIMENTS},
                         "source": SOURCES.get(x["source"], x["source"]), "identifiant": _identifiant(x["cle"]),
-                        "unite": x.get("unite") or "g"})
+                        "unite": x.get("unite") or "g", "prevu": OUI if x.get("prevu") else ""})
         if f.totaux:
             out.append({"total": True, "jour": date.fromisoformat(jour), "heure": None, "repas": TOTAL,
                         "aliment": "", "marque": "", "quantite": _somme(x["quantite"] for x in groupe),
                         **{n: _somme(x.get(n) for x in groupe) for n in NUTRIMENTS},
-                        "source": "", "identifiant": "", "unite": ""})
+                        "source": "", "identifiant": "", "unite": "", "prevu": ""})
     return out
 
 
@@ -197,8 +208,26 @@ def vers_csv(lignes: list[dict], f: Filtres, fuseau) -> bytes:
         rangs.append([x["jour"].strftime("%d/%m/%Y"), "" if x["total"] else x["heure"].strftime("%H:%M"),
                       x["repas"], _texte_sur(x["aliment"]), _texte_sur(x["marque"]), _fr(arrondi(x["quantite"])),
                       *(_fr(arrondi(x[n])) for n in NUTRIMENTS), x["source"], _identifiant_csv(x["identifiant"]),
-                      x["unite"]])
+                      x["unite"], x["prevu"]])
     return _csv(COLONNES, rangs)
+
+
+def _valeurs_jour(j: dict) -> list:
+    """Une ligne de la feuille « Jours » (valeurs brutes, None = cellule vide, jamais 0)."""
+    note = j.get("nb_lignes", 0) > 0
+    sante = j.get("sante") or {}
+    return [date.fromisoformat(j["date"]), OUI if j.get("prevu") else "",
+            *((j[n] if note else None) for n in NUTRIMENTS), *(j.get(c) for c in CIBLES), j.get("poids_kg"),
+            *(sante.get(c) for c in SANTE)]
+
+
+def jours_csv(jours: list[dict]) -> bytes:
+    """CSV des jours (lot web v5) : une ligne par jour, toutes les métriques."""
+    rangs = []
+    for j in jours:
+        d, prevu, *nombres = _valeurs_jour(j)
+        rangs.append([d.strftime("%d/%m/%Y"), prevu, *(_fr(arrondi(v)) for v in nombres)])
+    return _csv(COLONNES_JOURS, rangs)
 
 
 def pesees_csv(pesees: list[dict], fuseau) -> bytes:
@@ -306,7 +335,15 @@ def _rangs_journal(lignes: list[dict], f: Filtres, fuseau) -> list[list]:
                       (None, 0) if t else (_fraction(x["heure"]), S_HEURE),
                       (x["repas"], S_TOTAL if t else 0), (x["aliment"], 0), (x["marque"], 0),
                       (_nombre(x["quantite"]), nombre), *((_nombre(x[n]), nombre) for n in NUTRIMENTS),
-                      (x["source"], 0), (x["identifiant"], 0), (x["unite"], 0)])
+                      (x["source"], 0), (x["identifiant"], 0), (x["unite"], 0), (x["prevu"], 0)])
+    return rangs
+
+
+def _rangs_jours(jours: list[dict]) -> list[list]:
+    rangs = []
+    for j in jours:
+        d, prevu, *nombres = _valeurs_jour(j)
+        rangs.append([(_serie(d), S_DATE), (prevu, 0), *((_nombre(v), S_NOMBRE) for v in nombres)])
     return rangs
 
 
@@ -315,11 +352,14 @@ def _rangs_pesees(pesees: list[dict], fuseau) -> list[list]:
              (_nombre(p["poids_kg"]), S_NOMBRE)] for p in pesees]
 
 
-def vers_xlsx(lignes: list[dict], pesees: list[dict], f: Filtres, fuseau) -> bytes:
+def vers_xlsx(lignes: list[dict], pesees: list[dict], f: Filtres, fuseau, jours: Optional[list[dict]] = None) -> bytes:
     journal = _feuille(COLONNES, _rangs_journal(lignes, f, fuseau),
-                       (11, 7, 13, 38, 18, 9, 8, 13, 13, 12, 9, 17, 6))
+                       (11, 7, 13, 38, 18, 9, 8, 13, 13, 12, 9, 17, 6, 7))
     feuille_pesees = _feuille(COLONNES_PESEES, _rangs_pesees(pesees, fuseau), (11, 7, 11))
-    nb_j, nb_p = journal.count("<row "), feuille_pesees.count("<row ")
+    feuille_jours = _feuille(COLONNES_JOURS, _rangs_jours(jours or []), (11, 7, 8, 13, 13, 12, 10, 18, 17, 16, 10, 20,
+                                                                         22, 8))
+    nb_j, nb_p, nb_d = journal.count("<row "), feuille_pesees.count("<row "), feuille_jours.count("<row ")
+    der_j, der_d = _col(len(COLONNES) - 1), _col(len(COLONNES_JOURS) - 1)
     parties = {
         "[Content_Types].xml": (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -331,6 +371,8 @@ def vers_xlsx(lignes: list[dict], pesees: list[dict], f: Filtres, fuseau) -> byt
             '<Override PartName="/xl/worksheets/sheet1.xml" '
             'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
             '<Override PartName="/xl/worksheets/sheet2.xml" '
+            'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            '<Override PartName="/xl/worksheets/sheet3.xml" '
             'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
             '<Override PartName="/xl/styles.xml" '
             'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
@@ -352,7 +394,7 @@ def vers_xlsx(lignes: list[dict], pesees: list[dict], f: Filtres, fuseau) -> byt
         "docProps/core.xml": (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
             '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
-            'xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Merlin : journal et pesées</dc:title>'
+            'xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Merlin : journal, pesées et jours</dc:title>'
             '<dc:creator>Merlin</dc:creator></cp:coreProperties>'),
         "docProps/app.xml": (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -361,10 +403,12 @@ def vers_xlsx(lignes: list[dict], pesees: list[dict], f: Filtres, fuseau) -> byt
         "xl/workbook.xml": (
             f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="{NS_MAIN}" xmlns:r="{NS_R}">'
             '<bookViews><workbookView/></bookViews><sheets>'
-            '<sheet name="Journal" sheetId="1" r:id="rId1"/><sheet name="Pesées" sheetId="2" r:id="rId2"/></sheets>'
+            '<sheet name="Journal" sheetId="1" r:id="rId1"/><sheet name="Pesées" sheetId="2" r:id="rId2"/>'
+            '<sheet name="Jours" sheetId="3" r:id="rId4"/></sheets>'
             '<definedNames>'
-            f'<definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Journal!$A$1:$M${nb_j}</definedName>'
+            f'<definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Journal!$A$1:${der_j}${nb_j}</definedName>'
             f'<definedName name="_xlnm._FilterDatabase" localSheetId="1" hidden="1">\'Pesées\'!$A$1:$C${nb_p}</definedName>'
+            f'<definedName name="_xlnm._FilterDatabase" localSheetId="2" hidden="1">Jours!$A$1:${der_d}${nb_d}</definedName>'
             '</definedNames></workbook>'),
         "xl/_rels/workbook.xml.rels": (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -375,10 +419,13 @@ def vers_xlsx(lignes: list[dict], pesees: list[dict], f: Filtres, fuseau) -> byt
             'worksheet" Target="worksheets/sheet2.xml"/>'
             '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
             'styles" Target="styles.xml"/>'
+            '<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+            'worksheet" Target="worksheets/sheet3.xml"/>'
             '</Relationships>'),
         "xl/styles.xml": STYLES,
         "xl/worksheets/sheet1.xml": journal,
         "xl/worksheets/sheet2.xml": feuille_pesees,
+        "xl/worksheets/sheet3.xml": feuille_jours,
     }
     tampon = io.BytesIO()
     with zipfile.ZipFile(tampon, "w", zipfile.ZIP_DEFLATED) as z:

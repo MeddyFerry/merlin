@@ -11,7 +11,9 @@ Versions du schéma (PRAGMA user_version) : 3 = lot web v2 (pesées, brouillon, 
 4 = la pesée du poids déjà au profil est créée pour une base d'avant les pesées (relecture v2, m6) ;
 5 = lot web v4 : origine d'une pesée (« manuel » ou « sante »), ligne copiée (`copie_de`), données reçues
 d'Apple Santé par jour (`sante_jour`), jeton du pont Santé (`sante_jeton`, empreinte seulement) et dernière
-réception (`sante_reception`).
+réception (`sante_reception`) ; 6 = lot web v5 : repas prévu (`journal.prevu`, 1 tant qu'il n'est pas confirmé ;
+les lignes déjà notées pour un jour à venir le deviennent), préférences des cibles de lipides et de glucides
+(`profil.macros`).
 Une base d'une version plus récente que ce code est refusée, jamais « remise » à la sienne (m12).
 """
 from __future__ import annotations
@@ -32,7 +34,7 @@ from merlin_catalogue.modele import NUTRIMENTS_PRINCIPAUX
 from . import moments
 from . import repas as repas_mod
 
-from .calcul import Reglage, macros_cibles
+from .calcul import Reglage, macros_du_profil, valider_macros
 from .reserve import Reserve
 
 REPAS = ("matin", "midi", "soir", "collation")
@@ -42,7 +44,7 @@ UTILISATEUR_DEFAUT = 1
 DUREE_SESSION = timedelta(days=90)
 COPIE_LIGNES_MAX = 40        # aliments d'un repas copié
 COPIE_DESTINATIONS_MAX = 14  # deux semaines d'un même repas (meal prep)
-RETRAIT_MAX = 600
+RETRAIT_MAX = 600            # lignes retirées ou confirmées d'un coup
 ID_MIN, ID_MAX = -(2 ** 63), 2 ** 63 - 1  # entiers de SQLite : un identifiant au-delà est refusé (400), jamais 500
 _LOT = re.compile(r"^[A-Za-z0-9-]{8,40}$")
 CHAMPS_SANTE = ("energie_active_kcal", "energie_repos_kcal", "pas")
@@ -129,14 +131,18 @@ CREATE TABLE IF NOT EXISTS sante_reception (
 """
 # colonnes ajoutées après le lot web : la base de Meddy existe déjà, on la complète
 _COLONNES_AJOUTEES = {"utilisateur": (("google_sub", "TEXT"), ("email", "TEXT")),
-                      "journal": (("id_client", "TEXT"), ("copie_de", "INTEGER")),
-                      "pesee": (("origine", "TEXT NOT NULL DEFAULT 'manuel'"),)}
+                      "journal": (("id_client", "TEXT"), ("copie_de", "INTEGER"),
+                                  # lot web v5 : repas prévu (jour à venir, ou jour venu et pas encore confirmé)
+                                  ("prevu", "INTEGER NOT NULL DEFAULT 0")),
+                      "pesee": (("origine", "TEXT NOT NULL DEFAULT 'manuel'"),),
+                      # lot web v5 : cibles de lipides et de glucides réglées (JSON ; absent = calcul de Merlin)
+                      "profil": (("macros", "TEXT"),)}
 _INDEX_AJOUTES = ("CREATE UNIQUE INDEX IF NOT EXISTS utilisateur_google ON utilisateur(google_sub) "
                   "WHERE google_sub IS NOT NULL",
                   # clé d'idempotence d'un ajout : un réessai après une réponse perdue ne double pas la ligne
                   "CREATE UNIQUE INDEX IF NOT EXISTS journal_id_client ON journal(user_id, id_client) "
                   "WHERE id_client IS NOT NULL")
-VERSION_SCHEMA = 5
+VERSION_SCHEMA = 6
 
 
 class EntreeInvalide(ValueError):
@@ -203,6 +209,9 @@ class Donnees:
                     jour = (quand if quand.tzinfo else quand.replace(tzinfo=timezone.utc)).astimezone(self.fuseau)
                     cx.execute("INSERT INTO pesee(user_id, jour, poids_kg, cree_le) VALUES (?, ?, ?, ?)",
                                (r["user_id"], jour.date().isoformat(), float(poids), r["maj"]))
+        if version < 6:
+            # lot web v5 : ce qui est déjà noté pour un jour à venir (copies du lot v4) est un repas prévu
+            cx.execute("UPDATE journal SET prevu = 1 WHERE jour > ?", (self.aujourdhui().isoformat(),))
         cx.execute(f"PRAGMA user_version = {VERSION_SCHEMA}")
 
     # --- connexions : prêtées par la réserve le temps d'une opération
@@ -216,6 +225,10 @@ class Donnees:
 
     def fermer(self) -> None:
         self.reserve.fermer()
+
+    def aujourdhui(self) -> date:
+        """Aujourd'hui dans le fuseau de l'utilisateur (le serveur passe le sien quand il l'a)."""
+        return datetime.now(self.fuseau).date()
 
     @staticmethod
     def _utilisateur(cx: sqlite3.Connection, user_id: int) -> None:
@@ -257,8 +270,22 @@ class Donnees:
             r = cx.execute("SELECT * FROM profil WHERE user_id = ?", (user_id,)).fetchone()
         if r is None:
             return None
-        return {"reglage": json.loads(r["reglage"]), "calcul": json.loads(r["calcul"]),
-                "cible_kcal": r["cible_kcal"], "cible_proteines_g": r["cible_proteines_g"], "maj": r["maj"]}
+        try:
+            prefs = valider_macros(json.loads(r["macros"])) if r["macros"] else valider_macros({})
+        except (ValueError, TypeError):
+            prefs = valider_macros({})  # préférence illisible : le calcul de Merlin, jamais une erreur
+        p = {"reglage": json.loads(r["reglage"]), "calcul": json.loads(r["calcul"]),
+             "cible_kcal": r["cible_kcal"], "cible_proteines_g": r["cible_proteines_g"], "maj": r["maj"], "macros": prefs}
+        p["cibles"] = macros_du_profil(p)  # lot web v5 : lipides et glucides visés, préférences comprises
+        return p
+
+    def ecrire_macros(self, user_id: int, preferences: dict) -> Optional[dict]:
+        """Cibles de lipides et de glucides réglées (lot web v5, déjà validées) ; un réglage refait les garde.
+        None sans profil."""
+        with self.reserve.connexion() as cx, cx:
+            n = cx.execute("UPDATE profil SET macros = ? WHERE user_id = ?",
+                           (json.dumps(valider_macros(preferences)), user_id)).rowcount
+        return self.lire_profil(user_id) if n else None
 
     # --- brouillon du réglage (questions en cours)
     def ecrire_brouillon(self, user_id: int, reglage: dict, etape: Optional[str]) -> dict:
@@ -319,11 +346,13 @@ class Donnees:
     # --- journal
     def ajouter(self, user_id: int, aliment: dict, quantite, repas: str, jour: date,
                 origine: str = "web", *, cree_le: Optional[str] = None, id_client: Optional[str] = None,
-                avec_statut: bool = False):
+                avec_statut: bool = False, prevu: Optional[bool] = None, aujourdhui: Optional[date] = None):
         """Ajoute une ligne. ``id_client`` (clé tirée par le téléphone pour cet ajout) : un second envoi de
         la même clé rend la ligne déjà notée, mise à jour si la quantité, le repas ou le jour ont changé
         entre-temps (réponse perdue puis correction : relecture v2, m3) ; la même clé pour un autre aliment
-        lève CleDejaPrise. ``avec_statut`` : rend (ligne, nouvelle)."""
+        lève CleDejaPrise. ``avec_statut`` : rend (ligne, nouvelle). Une ligne pour un jour à venir est toujours
+        prévue (lot web v5) ; ``prevu`` la marque prévue pour un autre jour (essais, import)."""
+        aujourdhui = aujourdhui or self.aujourdhui()
         if not aliment or not aliment.get("cle"):
             raise EntreeInvalide("aliment inconnu")
         if isinstance(quantite, bool) or not isinstance(quantite, (int, float)):
@@ -336,15 +365,16 @@ class Donnees:
         if aliment.get("energie_kcal") is None:
             raise EntreeInvalide("aliment sans valeur énergétique")
         if id_client is not None:
-            r = self._reprendre(user_id, id_client, aliment["cle"], float(quantite), repas, jour)
+            r = self._reprendre(user_id, id_client, aliment["cle"], float(quantite), repas, jour, aujourdhui)
             if r is not None:
                 return (self._ligne(r), False) if avec_statut else self._ligne(r)
         cols = ["user_id", "jour", "repas", "cle", "nom", "marque", "source", "lot", "licence", "version_source",
-                "unite", "quantite", *_COLS_100, "origine", "cree_le", "id_client"]
+                "unite", "quantite", *_COLS_100, "origine", "cree_le", "id_client", "prevu"]
         vals = [user_id, jour.isoformat(), repas, aliment["cle"], aliment["nom"], aliment.get("marque"),
                 aliment["source"], aliment.get("lot"), aliment.get("licence"), aliment.get("version_source"),
                 aliment.get("unite") or "g", float(quantite),
-                *(aliment.get(n) for n in NUTRIMENTS_PRINCIPAUX), origine, cree_le or _maintenant(), id_client]
+                *(aliment.get(n) for n in NUTRIMENTS_PRINCIPAUX), origine, cree_le or _maintenant(), id_client,
+                int(bool(prevu) or jour > aujourdhui)]
         with self.reserve.connexion() as cx:
             try:
                 with cx:
@@ -357,14 +387,16 @@ class Donnees:
                     raise
                 r, nouvelle = None, False
         if r is None:  # deux envois simultanés de la même clé : le second reprend la ligne du premier
-            r = self._reprendre(user_id, id_client, aliment["cle"], float(quantite), repas, jour)  # type: ignore[arg-type]
+            r = self._reprendre(user_id, id_client, aliment["cle"], float(quantite), repas, jour,  # type: ignore[arg-type]
+                                aujourdhui)
             if r is None:  # ligne retirée entre-temps
                 raise EntreeInvalide("ajout concurrent : réessaie")
         return (self._ligne(r), nouvelle) if avec_statut else self._ligne(r)
 
     def _reprendre(self, user_id: int, id_client: str, cle: str, quantite: float, repas: str,
-                   jour: date) -> Optional[sqlite3.Row]:
-        """Ligne déjà notée sous cette clé (ou None), mise aux valeurs de ce dernier envoi."""
+                   jour: date, aujourdhui: date) -> Optional[sqlite3.Row]:
+        """Ligne déjà notée sous cette clé (ou None), mise aux valeurs de ce dernier envoi ; déplacée vers un jour
+        à venir, elle devient prévue, vers aujourd'hui ou avant, notée (lot web v5)."""
         with self.reserve.connexion() as cx, cx:
             r = cx.execute("SELECT * FROM journal WHERE user_id = ? AND id_client = ?", (user_id, id_client)).fetchone()
             if r is None:
@@ -372,8 +404,8 @@ class Donnees:
             if r["cle"] != cle:
                 raise CleDejaPrise("id_client : déjà utilisé pour un autre aliment")
             if (r["quantite"], r["repas"], r["jour"]) != (quantite, repas, jour.isoformat()):
-                cx.execute("UPDATE journal SET quantite = ?, repas = ?, jour = ? WHERE id = ? AND user_id = ?",
-                           (quantite, repas, jour.isoformat(), r["id"], user_id))
+                cx.execute("UPDATE journal SET quantite = ?, repas = ?, jour = ?, prevu = ? WHERE id = ? AND user_id = ?",
+                           (quantite, repas, jour.isoformat(), int(jour > aujourdhui), r["id"], user_id))
                 r = cx.execute("SELECT * FROM journal WHERE id = ?", (r["id"],)).fetchone()
             return r
 
@@ -392,13 +424,18 @@ class Donnees:
         f = r["quantite"] / 100.0
         d = {k: r[k] for k in ("id", "jour", "repas", "cle", "nom", "marque", "source", "licence",
                                "version_source", "unite", "quantite", "origine", "cree_le", "copie_de")}
+        d["prevu"] = bool(r["prevu"])
         for n in NUTRIMENTS_PRINCIPAUX:
             v = r[f"{n}_100g"]
             d[f"{n}_100g"] = v
             d[n] = None if v is None else v * f
         return d
 
-    def jour(self, user_id: int, jour: date) -> dict:
+    def jour(self, user_id: int, jour: date, aujourdhui: Optional[date] = None) -> dict:
+        """Le jour affiché. Lot web v5 : ``futur`` (jour à venir : on le planifie), ``point`` du bandeau semaine,
+        repas prévus (``prevu``) et, le jour venu, ceux à confirmer (« Tu as bien mangé ça ? ») ; un repas prévu
+        compte dans son jour (c'est le journal du jour quand il arrive), jamais dans le passé."""
+        aujourdhui = aujourdhui or self.aujourdhui()
         with self.reserve.connexion() as cx:
             lignes = [self._ligne(r) for r in cx.execute(
                 "SELECT * FROM journal WHERE user_id = ? AND jour = ? ORDER BY id", (user_id, jour.isoformat()))]
@@ -409,7 +446,8 @@ class Donnees:
         for nom in REPAS:
             ls = [x for x in lignes if x["repas"] == nom]
             repas[nom] = {"energie_kcal": _somme(x["energie_kcal"] for x in ls),
-                          "proteines_g": _somme(x["proteines_g"] for x in ls), "lignes": ls}
+                          "proteines_g": _somme(x["proteines_g"] for x in ls), "lignes": ls,
+                          "prevu": bool(ls) and all(x["prevu"] for x in ls), "resume": repas_mod.resume(ls)}
         mange = _somme(x["energie_kcal"] for x in lignes)
         j = {
             "date": jour.isoformat(),
@@ -423,7 +461,7 @@ class Donnees:
         # état du jour (lot web v3) : anneau, badge des protéines et bandeau de l'appli en dépendent
         j.update(moments.resume_jour(j))
         # hub du jour (lot web v4) : lipides et glucides consommés et visés, données d'Apple Santé, poids du jour
-        cibles = macros_cibles(cible, cible_p) if cible and cible_p is not None else {"lipides_g": None, "glucides_g": None}
+        cibles = macros_du_profil(profil)  # lot web v5 : préférences de Moi → Objectif comprises
         j.update({"lipides_g": _somme(x["lipides_g"] for x in lignes), "glucides_g": _somme(x["glucides_g"] for x in lignes),
                   "cible_lipides_g": cibles["lipides_g"], "cible_glucides_g": cibles["glucides_g"]})
         j["macros"] = {"proteines": moments.etat_macro(cible_p, j["proteines_g"], minimum=True),
@@ -439,7 +477,43 @@ class Donnees:
         j["poids"] = {"jour_kg": du_jour["poids_kg"] if du_jour else None,
                       "dernier_kg": dernier["poids_kg"] if dernier else None,
                       "dernier_jour": dernier["jour"] if dernier else None}
+        # lot web v5 : jour à venir, point du bandeau, repas à confirmer le jour venu
+        j["futur"] = jour > aujourdhui
+        j["aujourdhui"] = aujourdhui.isoformat()
+        j["point"] = moments.point_jour(j, lignes, futur=j["futur"])
+        j["a_confirmer"] = [] if j["futur"] else [
+            {"repas": nom, "ids": [x["id"] for x in r["lignes"] if x["prevu"]],
+             "resume": repas_mod.resume([x for x in r["lignes"] if x["prevu"]]),
+             "energie_kcal": _somme(x["energie_kcal"] for x in r["lignes"] if x["prevu"])}
+            for nom, r in repas.items() if any(x["prevu"] for x in r["lignes"])]
         return j
+
+    def confirmer(self, user_id: int, ids, aujourdhui: date) -> int:
+        """« Tu as bien mangé ça ? » — oui (lot web v5) : les lignes prévues d'aujourd'hui ou d'avant deviennent
+        notées ; un jour à venir ne se confirme pas. Rend le nombre de lignes confirmées."""
+        if not isinstance(ids, list) or len(ids) > RETRAIT_MAX or not all(
+                isinstance(i, int) and not isinstance(i, bool) and ID_MIN <= i <= ID_MAX for i in ids):
+            raise EntreeInvalide(f"ids : liste d'entiers ({RETRAIT_MAX} au plus, de −2^63 à 2^63 − 1)")
+        with self.reserve.connexion() as cx, cx:
+            return sum(cx.execute("UPDATE journal SET prevu = 0 WHERE id = ? AND user_id = ? AND prevu = 1 AND jour <= ?",
+                                  (i, user_id, aujourdhui.isoformat())).rowcount for i in ids)
+
+    def modifier_quantite(self, user_id: int, ligne_id: int, quantite, aujourdhui: date) -> Optional[dict]:
+        """Corrige la quantité d'une ligne (lot web v5 : « Modifier » d'un repas prévu, le jour venu) ; corriger,
+        c'est répondre : une ligne d'aujourd'hui ou d'avant est confirmée, une ligne à venir reste prévue. None si la
+        ligne n'est pas à cet utilisateur."""
+        if isinstance(quantite, bool) or not isinstance(quantite, (int, float)):
+            raise EntreeInvalide("quantité : nombre attendu")
+        if not 0 < quantite <= QUANTITE_MAX or not math.isfinite(quantite):
+            raise EntreeInvalide(f"quantité : entre 0 et {QUANTITE_MAX:g}")
+        if not ID_MIN <= ligne_id <= ID_MAX:
+            return None
+        with self.reserve.connexion() as cx, cx:
+            n = cx.execute("UPDATE journal SET quantite = ?, prevu = CASE WHEN jour > ? THEN prevu ELSE 0 END "
+                           "WHERE id = ? AND user_id = ?", (float(quantite), aujourdhui.isoformat(), ligne_id,
+                                                            user_id)).rowcount
+            r = cx.execute("SELECT * FROM journal WHERE id = ?", (ligne_id,)).fetchone() if n else None
+        return self._ligne(r) if r else None
 
     def jours_notes(self, user_id: int, jusqu_a: date, n: int = 40) -> list[str]:
         """Jours (AAAA-MM-JJ) avec au moins une ligne, sur les ``n`` jours finissant par ``jusqu_a``."""
@@ -493,13 +567,15 @@ class Donnees:
                         "lignes": r["n"] if r else 0, "cible_kcal": cible})
         return out
 
-    def recents(self, user_id: int, n: int = 8) -> list[dict]:
+    def recents(self, user_id: int, n: int = 8, *, jusqu_a: Optional[date] = None) -> list[dict]:
+        """Aliments notés en dernier ; un repas prévu pour un jour à venir n'en est pas (lot web v5)."""
+        jusqu_a = jusqu_a or self.aujourdhui()
         with self.reserve.connexion() as cx:
             rows = cx.execute(
                 """SELECT j.cle, j.nom, j.marque, j.source, j.unite, j.quantite, j.energie_kcal_100g
-                   FROM journal j JOIN (SELECT cle, MAX(id) AS dernier FROM journal WHERE user_id = ?
+                   FROM journal j JOIN (SELECT cle, MAX(id) AS dernier FROM journal WHERE user_id = ? AND jour <= ?
                                         GROUP BY cle ORDER BY dernier DESC LIMIT ?) d ON j.id = d.dernier
-                   ORDER BY j.id DESC""", (user_id, n)).fetchall()
+                   ORDER BY j.id DESC""", (user_id, jusqu_a.isoformat(), n)).fetchall()
         return [dict(r) for r in rows]
 
     def derniere_quantite(self, user_id: int, cle: str) -> Optional[float]:
@@ -525,11 +601,13 @@ class Donnees:
         return repas_mod.comme_habitude(groupes, lignes, aujourdhui, repas)
 
     def copier(self, user_id: int, lignes: list, vers: list, *, lot: Optional[str] = None,
-               origine: str = "copie") -> tuple[list[dict], bool]:
+               origine: str = "copie", aujourdhui: Optional[date] = None) -> tuple[list[dict], bool]:
         """Copie des lignes du journal vers d'autres repas (``vers`` : [(jour, repas)]). Chaque copie recopie les
         valeurs enregistrées de sa ligne source (nom, source, licence, version, valeurs pour 100 g), jamais celles du
         catalogue du jour, avec la quantité donnée pour cette ligne. ``lot`` : clé tirée par le téléphone ; un
-        réessai du même lot rend les lignes déjà copiées, sans doublon. Rend (lignes, nouvelles)."""
+        réessai du même lot rend les lignes déjà copiées, sans doublon. Une copie vers un jour à venir est un repas
+        prévu (lot web v5). Rend (lignes, nouvelles)."""
+        aujourdhui = aujourdhui or self.aujourdhui()
         if not isinstance(lignes, list) or not 1 <= len(lignes) <= COPIE_LIGNES_MAX:
             raise EntreeInvalide(f"lignes : de 1 à {COPIE_LIGNES_MAX}")
         if not isinstance(vers, list) or not 1 <= len(vers) <= COPIE_DESTINATIONS_MAX:
@@ -575,14 +653,14 @@ class Donnees:
                         raise EntreeInvalide("un repas ne se copie pas sur lui-même")
                 self._utilisateur(cx, user_id)
                 cols = ["user_id", "jour", "repas", "cle", "nom", "marque", "source", "lot", "licence", "version_source",
-                        "unite", "quantite", *_COLS_100, "origine", "cree_le", "id_client", "copie_de"]
+                        "unite", "quantite", *_COLS_100, "origine", "cree_le", "id_client", "copie_de", "prevu"]
                 ids, k, quand = [], 0, _maintenant()
                 for jour, repas in destinations:
                     for lid, q in demandes:
                         s = sources[lid]
                         vals = [user_id, jour.isoformat(), repas, s["cle"], s["nom"], s["marque"], s["source"], s["lot"],
                                 s["licence"], s["version_source"], s["unite"], q, *(s[c] for c in _COLS_100), origine,
-                                quand, f"{lot}.{k}" if lot else None, lid]
+                                quand, f"{lot}.{k}" if lot else None, lid, int(jour > aujourdhui)]
                         ids.append(cx.execute(f"INSERT INTO journal({', '.join(cols)}) "
                                               f"VALUES ({', '.join('?' * len(cols))})", vals).lastrowid)
                         k += 1

@@ -19,7 +19,7 @@ import json
 import re
 import sys
 import traceback
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -27,7 +27,7 @@ from typing import Iterable, Optional
 from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
-from . import RACINE_DEPOT, calcul, export, moments, poids, sante
+from . import RACINE_DEPOT, calcul, export, moments, poids, sante, service
 from .comptes import ConnexionRefusee, Nonces
 from .donnees import DUREE_SESSION, UTILISATEUR_DEFAUT, CleDejaPrise, Donnees, EntreeInvalide
 from .portions import Portions
@@ -54,6 +54,7 @@ DATE_MIN, DATE_MAX = date(2000, 1, 1), date(2100, 12, 31)
 _ID_CLIENT = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 _LIGNE = re.compile(r"^/api/journal/(\d{1,12})$")
 COPIE_JOURS_DEVANT = 13  # meal prep (lot web v4) : jusqu'au dimanche de la semaine prochaine, vu d'un lundi
+JOURS_DEVANT = COPIE_JOURS_DEVANT  # planifier (lot web v5) : le même horizon pour un ajout que pour une copie
 
 
 def construire_csp(google: bool, *, styles_en_ligne: bool = False) -> str:
@@ -324,7 +325,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
             self.close_connection = True
             self._json(500, {"erreur": "erreur interne"})
 
-    do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = _traiter
+    do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = _traiter  # PATCH : lot web v5 (quantité)
 
     def _statique(self, chemin: str):
         p = self.server.fichiers.get(chemin)
@@ -403,6 +404,16 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 return self._json(200, {"calcul": res})
             if chemin == "/api/profil" and m == "PUT":
                 return self._json(200, {"profil": srv.donnees.ecrire_profil(uid, r, res, jour=srv.aujourdhui())})
+        if chemin == "/api/macros" and m == "PUT":
+            # lot web v5 (Q2) : cibles de lipides et de glucides réglées dans Moi → Objectif (g ou %)
+            try:
+                prefs = calcul.valider_macros(self._corps())
+            except calcul.ReglageInvalide as e:
+                raise ErreurHttp(400, str(e)) from None
+            profil = srv.donnees.ecrire_macros(uid, prefs)
+            if profil is None:
+                raise ErreurHttp(409, "réglage à faire d'abord")
+            return self._json(200, {"profil": profil})
         if chemin == "/api/brouillon" and m == "GET":
             return self._json(200, {"brouillon": srv.donnees.lire_brouillon(uid)})
         if chemin == "/api/brouillon" and m == "PUT":
@@ -435,18 +446,19 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if chemin == "/api/journal" and m == "POST":
             corps = self._corps()
             jour = _jour(corps.get("jour"), srv.fuseau)
-            if jour > srv.aujourdhui() + timedelta(days=1):  # téléphone en avance d'un fuseau : permis
-                raise ErreurHttp(400, "date : pas dans le futur")
+            auj = srv.aujourdhui()
+            if jour > auj + timedelta(days=JOURS_DEVANT):  # planifier (lot web v5) : un repas prévu
+                raise ErreurHttp(400, f"date : {JOURS_DEVANT} jours devant au plus (fin de la semaine prochaine)")
             id_client = corps.get("id_client")
             if id_client is not None and not (isinstance(id_client, str) and _ID_CLIENT.match(id_client)):
                 raise ErreurHttp(400, "id_client : 8 à 64 lettres, chiffres ou tirets")
             a = srv.catalogue.aliment(str(corps.get("cle") or ""))
             if a is None:
                 raise ErreurHttp(404, "aliment inconnu")
-            avant = srv.donnees.jour(uid, jour)  # pour les moments : un seuil se fête au passage seulement
+            avant = srv.donnees.jour(uid, jour, auj)  # pour les moments : un seuil se fête au passage seulement
             try:
                 ligne, nouvelle = srv.donnees.ajouter(uid, a, corps.get("quantite"), str(corps.get("repas") or ""),
-                                                      jour, id_client=id_client, avec_statut=True)
+                                                      jour, id_client=id_client, avec_statut=True, aujourdhui=auj)
             except EntreeInvalide as e:
                 raise ErreurHttp(400, str(e)) from None
             except CleDejaPrise as e:
@@ -455,11 +467,12 @@ class Gestionnaire(BaseHTTPRequestHandler):
             # mise à jour si la quantité, le repas ou le jour ont changé entre-temps (relecture v2, m3) ;
             # pas de moment pour un réessai (il a déjà été rendu au premier envoi)
             j = date.fromisoformat(ligne["jour"])
-            apres = srv.donnees.jour(uid, j)
+            apres = srv.donnees.jour(uid, j, auj)
             faits, habitude = [], None
             if nouvelle:
-                serie = srv.donnees.serie(uid, j) if j == srv.aujourdhui() else 0
-                faits = moments.apres_ajout(avant, apres, serie_jours=serie)
+                serie = srv.donnees.serie(uid, j) if j == auj else 0
+                # un jour à venir n'a rien à fêter : le repas est prévu, pas mangé (lot web v5)
+                faits = [] if j > auj else moments.apres_ajout(avant, apres, serie_jours=serie)
                 # premier aliment d'un repas qui ressemble à un habituel : « Comme d'habitude ? » (lot web v4, A3)
                 habitude = srv.donnees.comme_habitude(uid, j, ligne["repas"], srv.aujourdhui())
             return self._json(201 if nouvelle else 200, {"ligne": ligne, "jour": apres, "moments": faits,
@@ -475,6 +488,21 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._json(200, s)
         if chemin == "/api/repas/copier" and m == "POST":
             return self._copie(uid)
+        if chemin == "/api/journal/confirmer" and m == "POST":
+            # « Tu as bien mangé ça ? » — oui (lot web v5) : les repas prévus du jour venu deviennent notés
+            corps, auj = self._corps(), srv.aujourdhui()
+            j = _jour(corps.get("jour"), srv.fuseau) if corps.get("jour") not in (None, "") else auj
+            try:
+                n = srv.donnees.confirmer(uid, corps.get("ids"), auj)
+            except EntreeInvalide as e:
+                raise ErreurHttp(400, str(e)) from None
+            return self._json(200, {"confirmees": n, "jour": srv.donnees.jour(uid, j, auj)})
+        if chemin == "/api/journal" and m == "GET":
+            # lot web v5 : toutes les données d'une période, jour par jour (calendrier, export, MCP au lot 4)
+            if q.get("du") in (None, "") or q.get("au") in (None, ""):
+                raise ErreurHttp(400, "du et au : AAAA-MM-JJ, tous les deux")
+            du, au = _jour(q.get("du"), srv.fuseau), _jour(q.get("au"), srv.fuseau)
+            return self._json(200, self._periode(uid, du, au))
         if chemin == "/api/journal/retirer" and m == "POST":
             try:
                 n = srv.donnees.retirer_lignes(uid, self._corps().get("ids"))
@@ -500,15 +528,31 @@ class Gestionnaire(BaseHTTPRequestHandler):
             srv.donnees.revoquer_jeton_sante(uid)
             return self._json(200, {"etat": srv.donnees.etat_sante(uid)})
         mt = _LIGNE.match(chemin)
+        if mt and m == "PATCH":
+            # lot web v5 : « Modifier » un repas prévu (quantité) ; corriger, c'est répondre
+            auj = srv.aujourdhui()
+            try:
+                ligne = srv.donnees.modifier_quantite(uid, int(mt.group(1)), self._corps().get("quantite"), auj)
+            except EntreeInvalide as e:
+                raise ErreurHttp(400, str(e)) from None
+            if ligne is None:
+                raise ErreurHttp(404, "ligne inconnue")
+            return self._json(200, {"ligne": ligne, "jour": srv.donnees.jour(uid, date.fromisoformat(ligne["jour"]), auj)})
         if mt and m == "DELETE":
             lid = int(mt.group(1))
             j = srv.donnees.jour_de_ligne(uid, lid)
             if j is None or not srv.donnees.retirer(uid, lid):
                 raise ErreurHttp(404, "ligne inconnue")
-            return self._json(200, {"jour": srv.donnees.jour(uid, date.fromisoformat(j))})
+            return self._json(200, {"jour": srv.donnees.jour(uid, date.fromisoformat(j), srv.aujourdhui())})
         if chemin == "/api/jour" and m == "GET":
-            return self._json(200, srv.donnees.jour(uid, _jour(q.get("date"), srv.fuseau)))
+            return self._json(200, srv.donnees.jour(uid, _jour(q.get("date"), srv.fuseau), srv.aujourdhui()))
         if chemin == "/api/semaine" and m == "GET":
+            if "lundi" in q:
+                # lot web v5 : la semaine du lundi au dimanche (bandeau, vue Semaine), passé et futur
+                lundi = _jour(q.get("lundi"), srv.fuseau)
+                if lundi.weekday() != 0:
+                    raise ErreurHttp(400, "lundi : la date doit être un lundi")
+                return self._json(200, self._periode(uid, lundi, lundi + timedelta(days=6)))
             return self._json(200, {"jours": srv.donnees.semaine(uid, _jour(q.get("fin"), srv.fuseau))})
         if chemin == "/api/bilan" and m == "GET":
             lundi = _jour(q.get("lundi"), srv.fuseau)
@@ -516,10 +560,16 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 raise ErreurHttp(400, "lundi : la date doit être un lundi")
             return self._json(200, {"bilan": srv.donnees.bilan(uid, lundi)})
         if chemin == "/api/recents" and m == "GET":
-            return self._json(200, {"recents": srv.donnees.recents(uid)})
+            return self._json(200, {"recents": srv.donnees.recents(uid, jusqu_a=srv.aujourdhui())})
         if chemin == "/api/export" and m == "GET":
             return self._export(uid, q)
         raise ErreurHttp(404 if m in ("GET", "HEAD") else 405, "route inconnue")
+
+    def _periode(self, uid: int, du: date, au: date) -> dict:
+        try:
+            return service.journal(self.server.donnees, uid, du, au, aujourdhui=self.server.aujourdhui())
+        except ValueError as e:
+            raise ErreurHttp(400, str(e)) from None
 
     def _fiche(self, uid: int, a: dict) -> dict:
         """Aliment, ses portions usuelles données par la source (pot, tranche, c. à soupe, dans son unité) et
@@ -576,16 +626,16 @@ class Gestionnaire(BaseHTTPRequestHandler):
             if j > auj + timedelta(days=COPIE_JOURS_DEVANT):
                 raise ErreurHttp(400, f"date : {COPIE_JOURS_DEVANT} jours devant au plus (fin de la semaine prochaine)")
             vers.append((j, str(d.get("repas") or "")))
-        avant = srv.donnees.jour(uid, auj) if any(j == auj for j, _ in vers) else None
+        avant = srv.donnees.jour(uid, auj, auj) if any(j == auj for j, _ in vers) else None
         try:
-            lignes, nouvelles = srv.donnees.copier(uid, corps.get("lignes"), vers, lot=corps.get("lot"))
+            lignes, nouvelles = srv.donnees.copier(uid, corps.get("lignes"), vers, lot=corps.get("lot"), aujourdhui=auj)
         except EntreeInvalide as e:
             raise ErreurHttp(400, str(e)) from None
         faits = []
         if nouvelles and avant is not None:
-            faits = moments.apres_ajout(avant, srv.donnees.jour(uid, auj), serie_jours=srv.donnees.serie(uid, auj))
+            faits = moments.apres_ajout(avant, srv.donnees.jour(uid, auj, auj), serie_jours=srv.donnees.serie(uid, auj))
         premier = vers[0][0]
-        return self._json(201 if nouvelles else 200, {"lignes": lignes, "jour": srv.donnees.jour(uid, premier),
+        return self._json(201 if nouvelles else 200, {"lignes": lignes, "jour": srv.donnees.jour(uid, premier, auj),
                                                       "jours": sorted({j.isoformat() for j, _ in vers}), "moments": faits})
 
     def _recoit_sante(self):
@@ -626,33 +676,52 @@ class Gestionnaire(BaseHTTPRequestHandler):
                                   garder_brouillon=True)
 
     def _export(self, uid: int, q: dict):
+        """Export (lot web v5) : toutes les données de la période, passé et futur, lues une seule fois par
+        `service.journal` (la même fonction que l'API) : lignes (colonne « Prévu »), pesées, jours (macros, cibles,
+        poids, énergie, pas)."""
         srv = self.server
         fmt = q.get("format", "json")
         try:
             f = export.lire_filtres(q)
         except ValueError as e:
             raise ErreurHttp(400, str(e)) from None
-        if fmt == "json" and len(q) == 0:
-            nom = f"merlin_export_{srv.aujourdhui().isoformat()}.json"
-            return self._json(200, srv.donnees.exporter(uid),
-                              extra=[("Content-Disposition", f'attachment; filename="{nom}"')])
-        lignes = srv.donnees.journal_periode(uid, f.du, f.au)
-        pesees = srv.donnees.pesees(uid, f.du, f.au)
-        if fmt == "apercu":
-            return self._json(200, {"lignes": len(export.filtrer(lignes, f)), "pesees": len(pesees)})
-        if fmt == "json":
-            return self._json(200, {"journal": export.filtrer(lignes, f), "pesees": pesees})
         quoi = q.get("quoi", "journal")
-        if quoi not in ("journal", "pesees"):
-            raise ErreurHttp(400, "quoi : journal ou pesees")
-        if fmt == "csv":
-            corps = export.vers_csv(lignes, f, srv.fuseau) if quoi == "journal" else export.pesees_csv(pesees, srv.fuseau)
-            nom, type_ = f.nom_fichier(quoi, "csv"), "text/csv; charset=utf-8"
-        elif fmt == "xlsx":
-            corps, nom, type_ = export.vers_xlsx(lignes, pesees, f, srv.fuseau), f.nom_fichier("journal", "xlsx"), \
-                export.TYPE_XLSX
-        else:
+        if quoi not in ("journal", "pesees", "jours"):
+            raise ErreurHttp(400, "quoi : journal, pesees ou jours")
+        if fmt not in ("json", "apercu", "csv", "xlsx"):
             raise ErreurHttp(400, "format : csv, xlsx, json ou apercu")
+        auj = srv.aujourdhui()
+        try:
+            p = service.journal(srv.donnees, uid, f.du, f.au, aujourdhui=auj, jours_vides=False)
+        except ValueError as e:
+            raise ErreurHttp(400, str(e)) from None
+        jours = p["jours"]
+        lignes = [x for j in jours for r in j["repas"].values() for x in r["lignes"]]
+        lignes.sort(key=lambda x: (x["jour"], x["cree_le"], x["id"]))
+        pesees = [x for j in jours for x in j["pesees"]]
+        if fmt == "json" and len(q) == 0:
+            nom = f"merlin_export_{auj.isoformat()}.json"
+            return self._json(200, {"exporte_le": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                    "profil": srv.donnees.lire_profil(uid), "journal": lignes, "pesees": pesees,
+                                    "jours": jours},
+                              extra=[("Content-Disposition", f'attachment; filename="{nom}"')])
+        filtrees = export.filtrer(lignes, f)
+        if fmt == "apercu":
+            return self._json(200, {"lignes": len(filtrees), "pesees": len(pesees),
+                                    "prevues": sum(1 for x in filtrees if x["prevu"]), "jours": len(jours)})
+        if fmt == "json":
+            return self._json(200, {"journal": filtrees, "pesees": pesees, "jours": jours})
+        if fmt == "csv":
+            if quoi == "journal":
+                corps = export.vers_csv(lignes, f, srv.fuseau)
+            elif quoi == "pesees":
+                corps = export.pesees_csv(pesees, srv.fuseau)
+            else:
+                corps = export.jours_csv(jours)
+            nom, type_ = f.nom_fichier(quoi, "csv"), "text/csv; charset=utf-8"
+        else:
+            corps, nom, type_ = export.vers_xlsx(lignes, pesees, f, srv.fuseau, jours), f.nom_fichier("journal", "xlsx"), \
+                export.TYPE_XLSX
         self._envoyer(200, corps, type_, api=True, extra=[("Content-Disposition", f'attachment; filename="{nom}"')])
 
 

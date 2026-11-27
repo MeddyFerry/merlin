@@ -85,6 +85,20 @@ def resume_jour(j: dict) -> dict:
             "nb_lignes": _nb_lignes(j)}
 
 
+POINTS = ("vide", "rempli", "atteinte", "prevu")  # point d'un jour du bandeau semaine (lot web v5)
+
+
+def point_jour(j: dict, lignes: list[dict], *, futur: bool) -> str:
+    """Point d'un jour du bandeau semaine et du calendrier (lot web v5) : « vide » (rien de noté), « prevu » (jour à
+    venir, ou seulement des repas prévus pas encore confirmés), « atteinte » (cible du jour atteinte à ± 5 %) ou
+    « rempli »."""
+    if not lignes:
+        return "vide"
+    if futur or all(x.get("prevu") for x in lignes):
+        return "prevu"
+    return "atteinte" if etat_jour(j.get("cible_kcal"), j["mange_kcal"]) == "atteinte" else "rempli"
+
+
 def apres_ajout(avant: dict, apres: dict, *, serie_jours: int = 0) -> list[dict]:
     """Moments d'un ajout. ``avant`` et ``apres`` : le jour (cible_kcal, mange_kcal, proteines_g,
     cible_proteines_g, nb_lignes ou repas) ; ``serie_jours`` : jours d'affilée finissant ce jour-là si c'est
