@@ -161,6 +161,8 @@ class UnRetourPartout(Retour):
                 self.sans_retour(page, "jour")
                 # un jour ouvert depuis la semaine : retour vers la semaine, puis le jour d'aujourd'hui intact
                 self.onglet(page, "Semaine")
+                if hier.weekday() == 6:  # lundi : hier est dans la semaine d'avant (Semaine du lundi au dimanche, lot v5)
+                    page.locator("#semaine-avant").tap()
                 self.ecran(page, "semaine").locator(f'[data-jour="{hier.isoformat()}"]').tap()
                 self.ecran(page, "jour")
                 expect(page.locator("#t-jour")).not_to_have_text(date_du_jour)

@@ -33,10 +33,17 @@ RYTHME_PERTE_DEFAUT_PCT = 0.75  # « sans forcer » (maquette) ; à confirmer pa
 RYTHME_PRISE_PCT = 0.25        # prise de muscle, surplus modéré ; à confirmer par Meddy
 PLANCHER_KCAL = {"homme": 1500.0, "femme": 1200.0}  # jamais en dessous ; à confirmer par Meddy
 PROTEINES_G_PAR_KG = 1.8       # à confirmer par Meddy
-# Lipides : 35 % de la cible, bas de l'intervalle de référence de l'Anses pour l'adulte (35 à 40 % de l'apport
-# énergétique ; Anses, « Actualisation des repères du PNNS : élaboration des références nutritionnelles », rapport
-# d'expertise collective, décembre 2016) ; glucides : le reste. À confirmer par Meddy (lot web v4, 27/11).
-LIPIDES_PART = 0.35
+# Lipides et glucides (lot web v5, Q2 de la relecture v4 : Meddy laisse « la meilleure expérience utilisateur ») :
+# la protéine d'abord (1,8 g/kg), puis les lipides à 1 g par kg de poids visé, puis les glucides pour le reste ; les
+# deux se règlent dans Moi → Objectif, en grammes ou en % de la cible du jour, et ne prennent jamais la place des
+# protéines (plafonnés au reste). Avant (lot v4) : lipides à 35 % de la cible (bas de l'intervalle de l'Anses, 35 à
+# 40 % de l'apport énergétique, « Actualisation des repères du PNNS », décembre 2016), gardé quand le poids visé
+# manque.
+LIPIDES_G_PAR_KG = 1.0
+LIPIDES_PART = 0.35  # repli sans poids visé
+MACROS_REGLABLES = ("lipides", "glucides")
+MACROS_MODES = ("auto", "g", "pct")
+MACROS_BORNES = {"g": (1.0, 1000.0), "pct": (1.0, 100.0)}
 KCAL_PAR_G = {"proteines": 4.0, "lipides": 9.0, "glucides": 4.0}  # coefficients d'Atwater
 SEMAINES_MAX = 520               # au-delà de 10 ans, pas de date visée (relecture M3)
 IMC_MIN = 18.5                 # poids visé refusé en dessous (maigreur, seuil OMS)
@@ -166,12 +173,73 @@ def depense_journaliere(mb: float, activite: str) -> float:
     return mb * COEFFICIENTS[activite]
 
 
-def macros_cibles(cible_kcal: float, proteines_g: float) -> dict:
-    """Cibles de lipides et de glucides du jour (hub du lot web v4) : lipides à 35 % de la cible, glucides pour le
-    reste après protéines et lipides, jamais négatif."""
-    lipides = cible_kcal * LIPIDES_PART / KCAL_PAR_G["lipides"]
-    reste = cible_kcal - proteines_g * KCAL_PAR_G["proteines"] - lipides * KCAL_PAR_G["lipides"]
-    return {"lipides_g": lipides, "glucides_g": max(0.0, reste / KCAL_PAR_G["glucides"])}
+def valider_macros(d) -> dict:
+    """Préférences des cibles de lipides et de glucides (lot web v5) : {lipides|glucides: {mode, valeur}} ; mode
+    « auto » (le calcul de Merlin), « g » (grammes par jour, 1 à 1 000) ou « pct » (% de la cible du jour, 1 à 100).
+    Une macro absente revient à « auto ». Rend la forme normalisée."""
+    if not isinstance(d, dict) or set(d) - set(MACROS_REGLABLES):
+        raise ReglageInvalide("cibles : {lipides, glucides} attendus")
+    out = {}
+    for m in MACROS_REGLABLES:
+        v = d.get(m) or {"mode": "auto"}
+        if not isinstance(v, dict) or v.get("mode") not in MACROS_MODES:
+            raise ReglageInvalide(f"{m} : mode auto, g ou pct")
+        if v["mode"] == "auto":
+            out[m] = {"mode": "auto"}
+            continue
+        x = v.get("valeur")
+        lo, hi = MACROS_BORNES[v["mode"]]
+        # la borne avant math.isfinite : un entier géant le ferait lever (relecture v4, m3)
+        if isinstance(x, bool) or not isinstance(x, (int, float)) or not lo <= x <= hi or not math.isfinite(x):
+            unite = "g" if v["mode"] == "g" else "%"
+            raise ReglageInvalide(f"{m} : de {lo:g} à {hi:g} {unite}")
+        out[m] = {"mode": v["mode"], "valeur": float(x) if isinstance(x, float) and not x.is_integer() else int(x)}
+    return out
+
+
+def macros_cibles(cible_kcal: float, proteines_g: float, *, poids_vise_kg: Optional[float] = None,
+                  preferences: Optional[dict] = None) -> dict:
+    """Cibles de lipides et de glucides du jour (lot web v5) : la protéine d'abord ; lipides 1 g/kg de poids visé
+    (35 % de la cible sans poids visé), ou la valeur réglée (g, ou % de la cible) ; glucides pour le reste, ou la
+    valeur réglée. Ni l'un ni l'autre ne dépasse ce qui reste après les protéines (``*_plafonne``) ; jamais négatif."""
+    prefs = preferences or {}
+    reste = max(0.0, cible_kcal - proteines_g * KCAL_PAR_G["proteines"])
+
+    def voulu(m: str, auto: Optional[float]) -> tuple[Optional[float], str]:
+        p = prefs.get(m) or {"mode": "auto"}
+        if p["mode"] == "g":
+            return float(p["valeur"]), "g"
+        if p["mode"] == "pct":
+            return cible_kcal * p["valeur"] / 100 / KCAL_PAR_G[m], "pct"
+        return auto, "auto"
+
+    auto_lip = poids_vise_kg * LIPIDES_G_PAR_KG if poids_vise_kg else cible_kcal * LIPIDES_PART / KCAL_PAR_G["lipides"]
+    lipides, mode_l = voulu("lipides", auto_lip)
+    lip_max = reste / KCAL_PAR_G["lipides"]
+    lip_plafonne = lipides > lip_max + 1e-9
+    lipides = min(lipides, lip_max)
+    reste_g = max(0.0, (reste - lipides * KCAL_PAR_G["lipides"]) / KCAL_PAR_G["glucides"])
+    glucides, mode_g = voulu("glucides", reste_g)
+    glu_plafonne = glucides > reste_g + 1e-9
+    glucides = min(glucides, reste_g)
+    return {"lipides_g": lipides, "glucides_g": glucides, "lipides_mode": mode_l, "glucides_mode": mode_g,
+            "lipides_plafonne": lip_plafonne, "glucides_plafonne": glu_plafonne}
+
+
+def poids_vise_de(reglage: Optional[dict]) -> Optional[float]:
+    """Poids visé d'un réglage enregistré (le poids lui-même pour « garder »), ou None."""
+    if not reglage:
+        return None
+    return reglage.get("poids_vise_kg") or reglage.get("poids_kg")
+
+
+def macros_du_profil(profil: Optional[dict]) -> dict:
+    """Cibles de lipides et de glucides d'un profil enregistré, préférences comprises ; None sans cible."""
+    if not profil or not profil.get("cible_kcal") or profil.get("cible_proteines_g") is None:
+        return {"lipides_g": None, "glucides_g": None, "lipides_mode": "auto", "glucides_mode": "auto",
+                "lipides_plafonne": False, "glucides_plafonne": False}
+    return macros_cibles(profil["cible_kcal"], profil["cible_proteines_g"], poids_vise_kg=poids_vise_de(profil["reglage"]),
+                         preferences=profil.get("macros"))
 
 
 def calculer(r: Reglage, aujourd_hui: date) -> dict:
@@ -204,7 +272,7 @@ def calculer(r: Reglage, aujourd_hui: date) -> dict:
         if semaines <= SEMAINES_MAX:  # rythme minuscule : date hors calendrier, pas de date (relecture M3)
             date_visee = (aujourd_hui + timedelta(days=math.ceil(semaines * 7))).isoformat()
     poids_ref = min(r.poids_kg, r.poids_vise_kg) if r.objectif == "perdre" else r.poids_kg
-    macros = macros_cibles(cible, PROTEINES_G_PAR_KG * poids_ref)
+    macros = macros_cibles(cible, PROTEINES_G_PAR_KG * poids_ref, poids_vise_kg=r.poids_vise_kg)
     return {
         "mb": mb,
         "activite": r.activite,
@@ -222,7 +290,7 @@ def calculer(r: Reglage, aujourd_hui: date) -> dict:
         "proteines_g": PROTEINES_G_PAR_KG * poids_ref,
         "lipides_g": macros["lipides_g"],
         "glucides_g": macros["glucides_g"],
-        "lipides_part": LIPIDES_PART,
+        "lipides_g_par_kg": LIPIDES_G_PAR_KG,
         "poids_kg": r.poids_kg,
         "poids_vise_kg": r.poids_vise_kg,
         "semaines": semaines,

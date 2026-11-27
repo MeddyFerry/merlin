@@ -137,6 +137,11 @@ class RelectureV2(Navigateur):
         page.locator('[data-ouvre-repas="soir"]').tap()
         s = self.ecran(page, "repas")
         expect(s.locator("#repas-lignes .ligne")).to_have_count(1)
+        # le serveur passe minuit avec le téléphone : depuis le lot web v5, c'est lui qui dit si un jour est à venir
+        # (« + prévoir ») ; sans cela, l'horloge avancée du seul navigateur montrerait le lendemain comme à venir
+        horloge = mock.patch.object(self.srv, "aujourdhui", lambda: aujourdhui() + timedelta(days=1))
+        horloge.start()
+        self.addCleanup(horloge.stop)
         page.clock.fast_forward("08:40:00")
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         self.ecran(page, "jour")
@@ -165,6 +170,11 @@ class RelectureV2(Navigateur):
         self.ecran(page, "jour")
         page.locator('[data-ouvre-repas="soir"]').tap()
         s = self.ecran(page, "repas")
+        # le serveur passe minuit avec le téléphone : depuis le lot web v5, c'est lui qui dit si un jour est à venir
+        # (« + prévoir ») ; sans cela, l'horloge avancée du seul navigateur montrerait le lendemain comme à venir
+        horloge = mock.patch.object(self.srv, "aujourdhui", lambda: aujourdhui() + timedelta(days=1))
+        horloge.start()
+        self.addCleanup(horloge.stop)
         page.clock.fast_forward("02:00")
         s.get_by_role("button", name="Ajouter à ce repas").tap()
         self.ecran(page, "jour")

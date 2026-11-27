@@ -428,10 +428,15 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appea
 .resume-total{display:flex;justify-content:space-between;padding:10px 0 6px;font-weight:700;font-size:16px}
 .faim{display:flex;flex-direction:column;align-items:center;text-align:center;margin-top:10px}
 /* jour : « ‹ » sur la ligne de la date, pour garder la place de l'invitation et de sa flèche vers le « + »
-   (à 375 × 812, sur sa propre ligne, il poussait la flèche sous le bas collé) ; la date reste centrée et passe sur
-   deux lignes plutôt que de toucher « ‹ » */
+   (à 375 × 812, sur sa propre ligne, il poussait la flèche sous le bas collé) */
 .screen[data-id="jour"] > .retour{position:absolute;left:26px;top:calc(9px + env(safe-area-inset-top));margin:0}
-.screen[data-id="jour"] .date{padding:0 78px;min-height:26px;display:flex;align-items:center;justify-content:center}
+/* la date sur une ligne (relecture t_465fa83e, I3) : trois colonnes, le « ‹ » et « Aujourd'hui » posés au-dessus des
+   colonnes de côté, dont app.js donne la largeur réservée (--tete-g, --tete-d) ; la date reste au centre tant
+   qu'elle tient, se décale entre les deux sinon, et app.js prend une forme plus courte si même décalée elle ne tient
+   pas (375 px avec « ‹ Retour » et « Aujourd'hui ») */
+.screen[data-id="jour"] .date{display:grid;grid-template-columns:minmax(var(--tete-g,0px),1fr) auto minmax(var(--tete-d,0px),1fr);
+  align-items:center;min-height:26px}
+.screen[data-id="jour"] .date::before,.screen[data-id="jour"] .date::after{content:""}
 /* écrans de 860 px de haut au plus (375 × 812, 390 × 844) : la journée vide tient sans défiler, la flèche n'est
    plus sous le bas collé (857 px de page pour 812 avant) ; l'anneau passe de 250 à 220 px, son nombre de 68 à
    60 px */
@@ -607,3 +612,173 @@ button.pastille-hub{cursor:pointer;width:100%}
   .screen[data-id="jour"] .repas{margin-top:10px}
   .screen[data-id="jour"] .invitation{margin-top:6px}
 }
+
+/* ===================== lot web v5 (Meddy, 27/11) =====================
+   Naviguer dans les jours passés et à venir, planifier la semaine. Règle de Meddy (27/11) : rien qui s'éloigne de la
+   maquette v3 ; chaque nouvel élément reprend un composant existant : les jours du bandeau et du calendrier sont
+   ceux de « Copier vers… » (lot v4), les flèches ‹ › celles de sa semaine, les cartes de la vue Semaine les cartes
+   crème, « prévu » le trait pointillé de « Comme d'habitude ? ». Cibles de 44 px au moins ; une couleur a toujours
+   son mot ou sa forme (point plein : noté ; menthe : cible atteinte ; anneau creux : prévu). */
+
+/* ---- tête du jour : la date ouvre le calendrier ; « Aujourd'hui » à droite ; le « ‹ » à gauche (même ligne) ---- */
+.screen[data-id="jour"] .date{margin-top:-10px;min-height:46px}
+.date-bouton{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-height:46px;padding:0 4px;
+  color:var(--brume);font-size:14px;font-weight:500;line-height:1.25;text-align:center;white-space:nowrap}
+.date-picto{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.vers-aujourdhui{position:absolute;right:26px;top:calc(9px + env(safe-area-inset-top));min-height:44px;padding:0 9px;
+  border:6px solid transparent;border-left:0;border-right:0;background-clip:padding-box;border-radius:22px;
+  box-shadow:inset 0 0 0 1.5px var(--violet-nuit);color:var(--violet-nuit);font-size:12.5px;font-weight:700;line-height:1}
+/* ---- bandeau semaine : les jours de « Copier vers… », un point dessous ---- */
+.semainier{margin:0 -6px}
+.semainier-jours{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
+.semainier-jours button,.calendrier button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  min-height:46px;border-radius:16px;border:1.5px solid transparent;color:var(--creme)}
+.semainier-jours .lettre{font-size:11px;font-weight:600;letter-spacing:.5px;color:var(--brume)}
+.semainier-jours b,.calendrier b{font-size:16px;line-height:1.1}
+.semainier-jours button[aria-current="date"],.calendrier button[aria-current="date"]{border-color:var(--violet-nuit)}
+.semainier-jours button[aria-pressed="true"],.calendrier button[aria-pressed="true"]{background:var(--creme);border-color:var(--creme);color:var(--nuit)}
+.semainier-jours button[aria-pressed="true"] .lettre{color:var(--encre-douce)}
+.semainier-jours button[aria-pressed="true"][aria-current="date"],.calendrier button[aria-pressed="true"][aria-current="date"]{box-shadow:inset 0 0 0 2px var(--violet-txt)}
+.semainier-jours button:disabled,.calendrier button:disabled{opacity:.35;border-color:var(--brume);border-style:dashed}
+/* point d'un jour : rien ; noté (plein) ; cible atteinte (menthe) ; prévu (anneau creux) */
+.point{display:block;width:7px;height:7px;border-radius:50%;margin-top:2px;border:1.5px solid transparent}
+[data-point="rempli"] > .point,.point[data-point="rempli"]{background:var(--brume);border-color:var(--brume)}
+.point .coche-point{display:none;width:12px;height:12px;fill:none;stroke:var(--menthe);stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
+[data-point="atteinte"] > .point,.point[data-point="atteinte"]{width:12px;height:12px;border:0;margin-top:0}
+[data-point="atteinte"] > .point .coche-point,.point[data-point="atteinte"] .coche-point{display:block}
+[data-point="prevu"] > .point,.point[data-point="prevu"]{border-color:var(--violet-nuit)}
+[aria-pressed="true"][data-point="rempli"] > .point{background:var(--encre-douce);border-color:var(--encre-douce)}
+[aria-pressed="true"][data-point="atteinte"] > .point .coche-point{stroke:var(--menthe-txt)}
+[aria-pressed="true"][data-point="prevu"] > .point{border-color:var(--violet-txt)}
+/* ---- flèches du jour, de part et d'autre de l'anneau (aucune place prise en hauteur) ---- */
+.anneau-cadre{position:relative;display:flex;align-items:center;justify-content:center}
+.fleche-jour{position:absolute;top:50%;margin-top:-23px;width:46px;height:46px;border-radius:23px;font-size:28px;line-height:1;color:var(--brume)}
+#jour-precedent{left:-10px}
+#jour-suivant{right:-10px}
+.fleche-jour:disabled{opacity:.35}
+/* ---- le contenu du jour glisse d'un jour à l'autre (0,26 s ; rien avec « réduire les animations ») ---- */
+/* pas de touch-action (pan-y, none) sur les zones qu'on balaie : Chromium perd alors le toucher qui suit un
+   balayage de moins de 0,4 s (vu aux essais, preuves lot-web-v5/essais/sonde_artefact.py) ; rien ne défile en largeur */
+.charge{opacity:.55;transition:opacity .2s}
+.glisse-avant{animation:glisse-avant .26s ease-out}
+.glisse-arriere{animation:glisse-arriere .26s ease-out}
+.bute{animation:bute .3s ease-out}
+@keyframes glisse-avant{from{opacity:.25;transform:translateX(32px)}to{opacity:1;transform:none}}
+@keyframes glisse-arriere{from{opacity:.25;transform:translateX(-32px)}to{opacity:1;transform:none}}
+@keyframes bute{30%{transform:translateX(-10px)}65%{transform:translateX(5px)}100%{transform:none}}
+/* ---- jour à venir : la piste de l'anneau en pointillé, « à prévoir » au centre ---- */
+.anneau.futur .fond{stroke-dasharray:6 9}
+/* puce bleu clair (information) : « Jour à venir », « Prévu » ; pas « .info », pris par le bouton « i » */
+.puce.avenir{background:var(--info)}
+/* ---- repas prévu : le trait pointillé de « Comme d'habitude ? » et le mot « prévu » ---- */
+.etiquette-prevu{flex:none;font-size:12px;font-weight:700;line-height:1.3;color:var(--violet-txt);border:1.5px dashed var(--violet-txt);border-radius:10px;padding:1px 7px}
+.repas .ligne.prevu{border:1.5px dashed var(--violet-txt);border-radius:14px;margin:6px -10px;width:calc(100% + 20px)}
+/* le texte reste aligné sur les autres lignes : 8,5 px + 1,5 px de trait = les 10 px de la marge ; plus précis que
+   les paddings des repas du jour par hauteur d'écran (.screen[data-id="jour"] .repas .ligne) */
+.screen .repas .ligne.prevu{padding-left:8.5px;padding-right:8.5px}
+/* le contenu de la Semaine (barres, moyenne entourée, cartes) garde la colonne de l'écran : moyenne centrée (#moyenne) */
+.semaine-contenu{display:flex;flex-direction:column}
+.liste-repas .ligne.prevu{border-bottom-style:dashed}
+/* ---- « Tu as bien mangé ça ? » : la carte du lundi (moment 8), deux réponses de 44 px ---- */
+.a-confirmer{margin:10px 0 4px;padding:14px 16px 8px}
+.a-confirmer .titre-carte{font-family:var(--titre);font-size:22px;line-height:1.1;margin-top:8px}
+.a-confirmer-liste{list-style:none;margin-top:6px}
+.a-confirmer-liste li{display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px dashed var(--creme-2)}
+.a-confirmer-liste li:last-child{border-bottom:0}
+.a-confirmer-liste .nom{flex:1;min-width:0}
+/* le repas et ses calories en tête, toujours lisibles ; le résumé dessous, deux lignes au plus (relecture
+   t_465fa83e, m3) */
+.a-confirmer-liste .nom .kcal{font-weight:500;white-space:nowrap}
+.a-confirmer-liste .nom small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;
+  font-size:13px;line-height:1.3;overflow:hidden;overflow-wrap:anywhere}
+/* message d'erreur du jour, en haut sous le bandeau (relecture t_465fa83e, m1 et m2) : sans place quand il est vide */
+.screen[data-id="jour"] .erreur{margin-top:4px}
+.screen[data-id="jour"] .erreur:empty{min-height:0;margin:0}
+/* lecture d'un jour en panne (m2) : rien d'un autre jour sous la date demandée ; la place reste, les flèches aussi */
+.jour-contenu.panne > :not(.anneau-cadre),.jour-contenu.panne #reste-libelle{visibility:hidden}
+.a-confirmer .pastille{min-height:44px;margin:0}
+#repas-confirmer{margin-bottom:12px}
+#repas-confirmer .bouton{margin:10px 0 6px}
+/* ---- Semaine : titre entre ‹ et › ; sept cartes crème ---- */
+.periode-tete{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.periode-tete .titre{flex:1;min-width:0}
+.fleche-periode{flex:none;min-width:44px;min-height:44px;font-size:26px;line-height:1;color:var(--brume)}
+.fleche-periode:disabled{opacity:.35}
+.periode-dates{text-align:center;color:var(--brume);font-size:13px;margin-top:2px}
+.barres .b.prevu{fill:none;stroke:var(--violet-nuit);stroke-width:2;stroke-dasharray:5 4}
+.semaine-liste{display:flex;flex-direction:column;gap:10px;margin-top:16px}
+.jour-carte{display:block;padding:2px 16px 6px;border-bottom:0}
+.jour-carte:last-child{border-bottom:0}
+.jour-carte[aria-current="date"]{box-shadow:0 0 0 2px var(--violet-nuit),0 14px 30px -18px var(--ombre)}
+.jour-carte.futur{border:1.5px dashed var(--violet-txt)}
+.jour-carte-tete{display:flex;align-items:center;gap:8px;width:100%;min-height:48px;text-align:left;font-size:15px}
+.jour-carte-nom{flex:1;min-width:0;font-weight:700}
+.jour-carte-tete .ok{color:var(--menthe-txt);font-weight:700;font-size:13px}
+.jour-carte-tete .chevron{font-size:20px;color:var(--encre-douce)}
+.jour-carte-repas{list-style:none;border-top:1px solid var(--creme-2)}
+.jour-carte-repas li{display:flex;align-items:center;gap:8px;padding:2px 0;border-bottom:1px solid var(--creme-2)}
+.jour-carte-repas li:last-child{border-bottom:0}
+.jour-carte-repas li.prevu{border-bottom-style:dashed}
+.jour-carte-repas .nom{flex:1;min-width:0;font-size:14px}
+.jour-carte-repas .nom small{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.copier-vers{flex:none;min-height:44px;padding:0 2px 0 6px;color:var(--violet-txt);font-weight:700;font-size:14px}
+.jour-carte-vide{font-size:14px;padding:2px 0 10px}
+.carte .jour-carte-vide{color:var(--encre-douce)}
+/* ---- calendrier du mois ---- */
+.calendrier-lettres,.calendrier{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px 2px;margin-left:-6px;margin-right:-6px}
+.calendrier-lettres{margin-top:14px;text-align:center;font-size:11px;font-weight:600;letter-spacing:.5px;color:var(--brume)}
+.calendrier{margin-top:6px}
+.legende{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 16px;margin-top:16px;font-size:13px;color:var(--brume)}
+.legende span{display:inline-flex;align-items:center;gap:6px}
+.legende .point{margin:0}
+/* ---- Apple Santé : la confirmation dit la conséquence ; « Garder le jeton » est l'action principale ---- */
+.confirmation{display:flex;flex-direction:column;gap:6px}
+.confirmation-texte{font-size:15px;line-height:1.4;color:var(--creme);padding:2px 0 6px}
+.bouton.second.danger{border-color:var(--corail)}
+/* ---- Objectif : lipides et glucides ---- */
+.macros-reglage{padding:4px 16px 8px}
+.macro{padding:10px 0 6px;border-bottom:1px solid var(--creme-2)}
+.macro:last-child{border-bottom:0}
+.macro-tete{display:flex;justify-content:space-between;align-items:baseline;font-weight:700}
+.macro-tete b{font-size:18px}
+.macro .pastilles{margin-top:8px}
+.macros-reglage .pastille{min-height:44px}
+.macros-reglage .pastille[aria-pressed="true"]{background:var(--nuit);border-color:var(--nuit);color:var(--creme)}
+.macro-saisie{display:flex;align-items:center;gap:8px;margin:2px 0 4px}
+.macro-saisie input{width:84px;height:44px;border-radius:12px;border:1.5px solid var(--encre-douce);background:transparent;text-align:right;
+  padding:0 10px;font-weight:700;font-size:17px;color:var(--nuit)}
+.macro-unite{font-size:14px;color:var(--encre-douce)}
+/* ---- place de la tête du jour (date et bandeau, 92 px) : la journée vide tient encore sans que la flèche vers le
+   « + » passe sous le bas collé (test_parcours_retour, test_3) ; mesures : preuves lot-web-v5/essais/mesure_jour.py.
+   Les puces d'état vides ne gardent pas leur marge ; l'anneau passe de 250 à 224 px (≤ 960 px de haut) et de 180 à
+   156 px (≤ 860 px), son nombre suit (même rapport) ---- */
+.etats:not(:has(> :not([hidden]))){display:none}
+@media (max-height:960px){
+  .screen[data-id="jour"] .anneau{width:224px;height:224px;margin:8px auto 2px}
+  .screen[data-id="jour"] .anneau svg{width:100%;height:100%}
+  .screen[data-id="jour"] .anneau .centre b{font-size:61px}
+}
+@media (max-height:860px){
+  .screen[data-id="jour"] .anneau{width:156px;height:156px;margin:2px auto 0}
+  .screen[data-id="jour"] .anneau .centre b{font-size:43px}
+  .screen[data-id="jour"] .hub{margin-top:6px}
+  .screen[data-id="jour"] .repas{margin-top:8px}
+  .screen[data-id="jour"] .invitation{margin-top:2px}
+  .screen[data-id="jour"] .invitation p{line-height:1.3}
+  .screen[data-id="jour"] .repas .ligne{padding:9px 0}
+  .screen[data-id="jour"] .fleche-plus{height:44px;margin-top:4px}
+}
+
+/* ---- cibles de 44 px au moins (règle de Meddy du 27/11 ; relevé preuves lot-web-v5/essais/audit_ux.py) : la zone
+   qu'on touche s'agrandit sans que le dessin bouge (pseudo-élément transparent, posé sur la boîte de remplissage :
+   le trait de bordure est compté) ; un champ ou une case grandit pour de bon ---- */
+.onglets button::before{content:"";position:absolute;inset:-7px 0}
+.pastille{position:relative;margin-bottom:10px}
+.pastille::after{content:"";position:absolute;inset:-5.5px -1.5px}  /* 36 + 2 × 4 = 44 px ; 10 px entre deux rangées */
+.info{position:relative}
+.info::after{content:"";position:absolute;inset:-9px}
+.retirer{position:relative}
+.retirer::after{content:"";position:absolute;inset:-10px -1.5px}
+.quantite-ligne{height:44px}
+.case{min-height:44px}
+.dates input{min-height:44px}

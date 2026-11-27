@@ -107,6 +107,10 @@
     habitude: null, // « Comme d'habitude ? » proposé après le premier aliment d'un repas
     copie: null, // « Copier ce repas vers… » en cours : source, repas visé, jours cochés, semaine affichée
     poidsPeriode: 30, // courbe du poids : 30 ou 90 jours
+    // lot web v5
+    points: new Map(), // lundi → { jour: point } du bandeau semaine (vide, rempli, atteinte, prevu), relu à chaque passage
+    semaineLundi: null, // semaine affichée par l'onglet Semaine (null : celle d'aujourd'hui)
+    calendrierMois: null, // mois affiché par le calendrier (AAAA-MM-01)
     toast: null, // copie qu'on peut encore annuler : { ids }
     lotCopie: null, // clé de lot de la copie en cours, gardée jusqu'à sa réussite : { cle, lot } (relecture v4, I2)
   };
@@ -118,6 +122,13 @@
   const ilYa = (jours) => { const d = new Date(); d.setDate(d.getDate() - jours); return local(d); };
   const dateFr = (iso, opts) => new Date(`${iso}T12:00:00`).toLocaleDateString("fr-FR", opts);
   const majuscule = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const plusJours = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + n); return local(d); };
+  const lundiDe = (iso) => plusJours(iso, -((new Date(`${iso}T12:00:00`).getDay() + 6) % 7));
+  // comme le serveur : on planifie jusqu'au dimanche de la semaine prochaine, vu d'un lundi (13 jours devant)
+  const JOURS_DEVANT = 13;
+  const dernierJour = () => plusJours(aujourdhui(), JOURS_DEVANT);
+  const LETTRES = ["L", "M", "M", "J", "V", "S", "D"];
+  const dateLongue = (iso) => dateFr(iso, { weekday: "long", day: "numeric", month: "long" });
   // Jour affiché. « Aujourd'hui » posé reste aujourd'hui même si l'appli dort par-dessus minuit (relecture I1).
   const poseDate = (d) => { etat.date = d; etat.suitAujourdhui = d === aujourdhui(); };
   function suitLeJour() {
@@ -289,6 +300,7 @@
   function majRetour() {
     const b = $(`.screen[data-id="${etat.ecran}"] > .retour`);
     if (b) b.hidden = !peutRevenir();
+    if (etat.ecran === "jour") poseTete(); // la date garde (ou rend) la place du « ‹ »
   }
   const couchesOuvertes = () => !!(bulle || groupe || $("#infobulle").open);
   // le retour ferme ce qui est posé sur l'écran : bulle d'aide (comptée vue, comme un toucher), moments
@@ -816,36 +828,343 @@
     ligne("Chaque jour", `${ent(c.cible_kcal)} kcal`, true);
     ligne("Protéines", `${ent(c.proteines_g)} g`);
     if (c.date_visee) ligne(`${dec(c.poids_vise_kg)} kg`, `vers le ${dateFr(c.date_visee, { day: "numeric", month: "long", year: "numeric" })}`);
+    rendMacros();
   };
+  // lot web v5 (Q2, décision Jarvis : la meilleure expérience) : lipides et glucides visés, en automatique (lipides
+  // 1 g par kg de poids visé, glucides le reste), en grammes ou en % de la cible ; les protéines passent d'abord.
+  // Le chiffre suit la frappe tout de suite (calcul local, même règle que calcul.macros_cibles) ; l'écriture part
+  // à « OK », à la sortie du champ ou 0,7 s après la dernière frappe.
+  const MACROS = ["lipides", "glucides"];
+  const KCAL_G = { lipides: 9, glucides: 4 };
+  let minuteMacros = null;
+  function prefsMacros() { return (etat.profil && etat.profil.macros) || { lipides: { mode: "auto" }, glucides: { mode: "auto" } }; }
+  // Réglages affichés (relecture t_465fa83e, I4) : le mode touché s'affiche avant le retour de son écriture ; la
+  // saisie, son message et le mode suivant partent de ce qui est affiché, pas du dernier réglage enregistré (une valeur
+  // tapée aussitôt était lue dans l'ancien mode et refusée). Les écritures partent l'une après l'autre, dans l'ordre
+  // des gestes, et seule la réponse de la dernière demandée s'affiche.
+  let macrosAffichees = null, fileMacros = Promise.resolve(), ecritureMacros = 0;
+  const prefsAffichees = () => macrosAffichees || prefsMacros();
+  function calculeMacros(prefs) {
+    const p = etat.profil;
+    const cible = p.cible_kcal, prot = p.cible_proteines_g;
+    const vise = p.reglage.poids_vise_kg || p.reglage.poids_kg;
+    const reste = Math.max(0, cible - 4 * prot);
+    const voulu = (m, auto) => {
+      const x = prefs[m] || { mode: "auto" };
+      if (x.mode === "g") return x.valeur;
+      if (x.mode === "pct") return (cible * x.valeur) / 100 / KCAL_G[m];
+      return auto;
+    };
+    const lip = Math.min(voulu("lipides", vise ? vise : (cible * 0.35) / 9), reste / 9);
+    const resteG = Math.max(0, (reste - 9 * lip) / 4);
+    return { lipides: lip, glucides: Math.min(voulu("glucides", resteG), resteG) };
+  }
+  function rendMacros(prefs = prefsMacros(), garderSaisie = null) {
+    macrosAffichees = prefs;
+    const bloc = $("#macros-bloc");
+    bloc.hidden = !etat.profil;
+    if (!etat.profil) return;
+    const g = calculeMacros(prefs);
+    const p = etat.profil, vise = p.reglage.poids_vise_kg || p.reglage.poids_kg;
+    for (const m of MACROS) {
+      const x = prefs[m] || { mode: "auto" };
+      $(`#macro-${m}-g`).textContent = `${ent(g[m])} g`;
+      for (const b of $$(`[data-macro-mode^="${m}:"]`)) b.setAttribute("aria-pressed", String(b.dataset.macroMode === `${m}:${x.mode}`));
+      const champ = $(`#macro-${m}`);
+      champ.closest(".macro-saisie").hidden = x.mode === "auto";
+      $(`#macro-${m}-unite`).textContent = x.mode === "pct" ? "% de la cible" : "g par jour";
+      if (x.mode !== "auto" && garderSaisie !== m) ecrit(champ, x.valeur);
+      $(`#macro-${m}-aide`).textContent = x.mode !== "auto" ? (x.mode === "pct" ? "De 1 à 100 %." : "De 1 à 1 000 g.")
+        : m === "lipides" ? `1 g par kg de poids visé (${dec(vise)} kg).` : "Le reste, après protéines et lipides.";
+    }
+  }
+  // l'écran montre la valeur tapée tout de suite ; il dit « Enregistrement… » tant qu'une écriture est en route et
+  // « Enregistré » quand la dernière est revenue (la base a alors ce qui est affiché)
+  const MACROS_REPOS = "Les protéines passent d'abord ; lipides et glucides se partagent le reste.";
+  async function sauveMacros(prefs) {
+    clearTimeout(minuteMacros);
+    const n = ++ecritureMacros;
+    $("#macros-etat").textContent = "Enregistrement…";
+    const envoi = fileMacros.then(() => api("PUT", "/api/macros", prefs));
+    fileMacros = envoi.catch(() => {});
+    let r;
+    try {
+      r = await envoi;
+    } catch (e) {
+      if (n === ecritureMacros) $("#macros-etat").textContent = MACROS_REPOS; // le message d'erreur dit le reste
+      throw e;
+    }
+    etat.profil = r.profil;
+    if (n !== ecritureMacros) return; // un geste plus récent a son écriture en route : c'est elle qui s'affichera
+    $("#macros-etat").textContent = `Enregistré. ${MACROS_REPOS}`;
+    rendMacros(r.profil.macros, document.activeElement && document.activeElement.id && document.activeElement.id.startsWith("macro-")
+      ? document.activeElement.id.slice(6) : null);
+  }
+  for (const b of $$("[data-macro-mode]")) {
+    b.addEventListener("click", action(async () => {
+      const [m, mode] = b.dataset.macroMode.split(":");
+      const prefs = structuredClone(prefsAffichees());
+      if (mode === "auto") prefs[m] = { mode: "auto" };
+      else {
+        // la valeur de départ est celle d'aujourd'hui, dans la nouvelle unité : rien ne change tant qu'on ne la touche pas
+        const g = calculeMacros(prefs)[m];
+        const v = mode === "g" ? Math.round(g) : Math.round((g * KCAL_G[m] * 100) / etat.profil.cible_kcal);
+        prefs[m] = { mode, valeur: Math.min(mode === "g" ? 1000 : 100, Math.max(1, v)) };
+      }
+      rendMacros(prefs);
+      await sauveMacros(prefs);
+    }, "calculdetail"));
+  }
+  for (const m of MACROS) {
+    const champ = $(`#macro-${m}`);
+    const lu = () => {
+      const prefs = structuredClone(prefsAffichees());
+      const mode = prefs[m] && prefs[m].mode;
+      const v = lire(champ);
+      const [lo, hi] = mode === "pct" ? [1, 100] : [1, 1000];
+      if (!(mode === "g" || mode === "pct") || !(v >= lo && v <= hi)) return null;
+      prefs[m] = { mode, valeur: v };
+      return prefs;
+    };
+    champ.addEventListener("input", () => {
+      const prefs = lu();
+      clearTimeout(minuteMacros);
+      if (!prefs) { $(`#macro-${m}-g`).textContent = "—"; return; }
+      rendMacros(prefs, m);
+      minuteMacros = setTimeout(action(() => sauveMacros(prefs), "calculdetail"), 700);
+    });
+    const valide = action(async () => {
+      const prefs = lu();
+      if (!prefs) throw new Error(`${m === "lipides" ? "Lipides" : "Glucides"} : ${prefsAffichees()[m].mode === "pct" ? "de 1 à 100 %" : "de 1 à 1 000 g"}.`);
+      await sauveMacros(prefs);
+    }, "calculdetail");
+    champ.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); valide(); } });
+    champ.addEventListener("change", valide);
+  }
 
-  // ---------- aujourd'hui
+  // ---------- aujourd'hui, et les autres jours (lot web v5, demande de Meddy du 27/11 : « retourner sur les jours
+  // précédents pour voir ce que j'ai mangé », « ajouter des repas pour le lundi, le mardi… »). Le jour affiché change
+  // par le bandeau semaine, les flèches autour de l'anneau, le balayage du jour ou le calendrier ; changer de jour
+  // remplace l'entrée d'historique (le retour ne repasse pas par chaque jour vu). La date et le bandeau suivent le
+  // doigt tout de suite (< 100 ms) ; les données suivent, et seule la réponse de la dernière lecture partie s'affiche.
+  let lectureJour = 0, lectureSemainier = 0;
   ENTREES.jour = async () => {
     if (!etat.date) poseDate(aujourdhui());
     suitLeJour();
+    majTeteJour(etat.date);
+    const n = ++lectureJour;
+    const points = chargeSemainier(etat.date);
     if (etat.animerDe != null && etat.jour && etat.jour.date === etat.date) {
       const de = etat.animerDe;
       etat.animerDe = null;
       rendJour(etat.jour, de);
     } else {
-      rendJour(await api("GET", `/api/jour?date=${etat.date}`));
+      $("#jour-contenu").classList.add("charge");
+      let j;
+      try {
+        j = await api("GET", `/api/jour?date=${etat.date}`);
+      } catch (e) {
+        if (n !== lectureJour) return; // un autre jour a été demandé depuis : sa lecture dira
+        if (e instanceof HorsLigne || e instanceof NonConnecte || e.name === "AbortError") throw e;
+        jourEnPanne();
+        throw new Error("Ce jour n'a pas pu être lu. Touche-le dans la semaine pour réessayer.");
+      } finally {
+        if (n === lectureJour) $("#jour-contenu").classList.remove("charge");
+      }
+      if (n !== lectureJour || etat.ecran !== "jour") return; // un autre jour a été demandé depuis
+      rendJour(j);
     }
+    await points;
     await bilanDuLundi();
     setTimeout(montreBulle, 450); // première utilisation : trois bulles, une fois
   };
+  // tête du jour : date, « Aujourd'hui », flèches, bandeau ; posée avant l'arrivée des données
+  function majTeteJour(iso) {
+    $("#t-jour-texte").textContent = majuscule(dateLongue(iso));
+    $("#t-jour").dataset.date = iso;
+    $("#vers-aujourdhui").hidden = iso === aujourdhui();
+    $("#jour-suivant").disabled = iso >= dernierJour();
+    poseTete();
+    rendSemainier(iso);
+  }
+  // Tête du jour (relecture t_465fa83e, I3) : la date sur une ligne, sans rien qui la recouvre. Les colonnes de côté
+  // de son titre gardent la place de « ‹ Retour » et d'« Aujourd'hui » quand ils sont affichés (app.css) : la date
+  // reste au centre tant qu'elle tient, se décale entre les deux sinon (comme le titre d'une barre de navigation
+  // iOS), et prend la première forme qui tient sur la ligne : « Mercredi 30 septembre », « Mer. 30 septembre »,
+  // « Mer. 30 sept. » (375 px, « ‹ Retour » et « Aujourd'hui » affichés). Le nom du bouton reste la date entière
+  // (VoiceOver). Mesures sur l'écran affiché seulement ; refaites quand le « ‹ » change ou que la fenêtre tourne.
+  const FORMES_DATE = [{ weekday: "long", day: "numeric", month: "long" }, { weekday: "short", day: "numeric", month: "long" },
+    { weekday: "short", day: "numeric", month: "short" }];
+  function poseTete() {
+    const s = $('.screen[data-id="jour"]'), h = $("#t-jour"), iso = h.dataset.date;
+    if (!iso || !s.classList.contains("on")) return;
+    const t = $("#t-jour-texte"), ret = $(":scope > .retour", s), auj = $("#vers-aujourdhui");
+    const cadre = h.getBoundingClientRect();
+    const g = ret && !ret.hidden ? Math.max(0, ret.getBoundingClientRect().right - cadre.left + 4) : 0;
+    const d = !auj.hidden ? Math.max(0, cadre.right - auj.getBoundingClientRect().left + 4) : 0;
+    h.style.setProperty("--tete-g", `${Math.ceil(g)}px`);
+    h.style.setProperty("--tete-d", `${Math.ceil(d)}px`);
+    const b = $("#ouvre-calendrier");
+    b.setAttribute("aria-label", majuscule(dateLongue(iso)));
+    // place de la date : la ligne moins les deux colonnes de côté (le bouton ne passe pas à la ligne : sa largeur est
+    // celle de la date ; le débordement des colonnes vides ne se lit pas dans scrollWidth)
+    const place = h.clientWidth - Math.ceil(g) - Math.ceil(d);
+    for (const forme of FORMES_DATE) {
+      t.textContent = majuscule(dateFr(iso, forme));
+      if (b.getBoundingClientRect().width <= place + 0.5) break;
+    }
+  }
+  window.addEventListener("resize", poseTete);
+  const POINTS_DITS = { vide: "rien de noté", rempli: "noté", atteinte: "cible atteinte", prevu: "repas prévu" };
+  // point d'un jour : sa forme dit l'état autant que sa couleur (WCAG 1.4.1) : • noté, ✓ cible atteinte, ○ prévu
+  const point = () => el("i", { class: "point", "aria-hidden": "true" }, svgHub("M5 12.5 L 10 17 L 19 7", "coche-point"));
+  function rendSemainier(iso) {
+    const z = $("#semainier-jours");
+    const lundi = lundiDe(iso), auj = aujourdhui(), fin = dernierJour();
+    if (z.dataset.lundi !== lundi) {
+      z.dataset.lundi = lundi;
+      z.textContent = "";
+      for (let i = 0; i < 7; i++) {
+        const d = plusJours(lundi, i);
+        z.append(el("button", { type: "button", "data-jour-bandeau": d, onclick: () => changeJour(d, d === etat.date ? 0 : d < etat.date ? -1 : 1) },
+          el("span", { class: "lettre", texte: LETTRES[i] }), el("b", { class: "num", texte: String(Number(d.slice(8))) }), point()));
+      }
+      z.setAttribute("aria-label", `Semaine du ${dateFr(lundi, { day: "numeric", month: "long" })} au ${dateFr(plusJours(lundi, 6), { day: "numeric", month: "long" })}`);
+    }
+    const points = etat.points.get(lundi) || {};
+    for (const b of $$("[data-jour-bandeau]", z)) {
+      const d = b.dataset.jourBandeau, p = points[d] || "";
+      b.setAttribute("aria-pressed", String(d === iso));
+      if (d === auj) b.setAttribute("aria-current", "date"); else b.removeAttribute("aria-current");
+      b.disabled = d > fin;
+      b.dataset.point = p;
+      b.setAttribute("aria-label", [majuscule(dateLongue(d)), d === auj ? "aujourd'hui" : null, p ? POINTS_DITS[p] : null]
+        .filter(Boolean).join(", "));
+    }
+  }
+  // points de la semaine (une lecture par passage, la dernière partie gagne) ; leur échec ne gêne pas le jour
+  async function chargeSemainier(iso) {
+    const lundi = lundiDe(iso), n = ++lectureSemainier;
+    let r;
+    try {
+      r = await api("GET", `/api/semaine?lundi=${lundi}`);
+    } catch (e) {
+      if (e instanceof HorsLigne || e instanceof NonConnecte) throw e;
+      return;
+    }
+    etat.points.set(lundi, Object.fromEntries(r.jours.map((j) => [j.date, j.point])));
+    if (n === lectureSemainier && etat.ecran === "jour") rendSemainier(etat.date);
+  }
+  const jourPossible = (iso) => !!iso && iso >= "2000-01-01" && iso <= dernierJour();
+  // sens : −1 vers le passé, +1 vers l'avenir (le contenu glisse du bon côté)
+  function changeJour(iso, sens = 0) {
+    if (!jourPossible(iso)) { refuseGlisse(sens); return; }
+    if (iso === etat.date && etat.jour && etat.jour.date === iso) return;
+    // le bandeau « Oui … [Annuler] » d'un jour ne reste pas sous un autre jour (relecture t_465fa83e, m6)
+    const bandeau = $("#toast");
+    if (!bandeau.hidden && bandeau.dataset.jour && bandeau.dataset.jour !== iso) retireToast();
+    poseDate(iso);
+    etat.repasForce = null;
+    remplace("jour");
+    glisseContenu(sens);
+    action(ENTREES.jour, "jour")();
+  }
+  function glisseContenu(sens) {
+    const z = $("#jour-contenu");
+    z.classList.remove("glisse-avant", "glisse-arriere", "bute");
+    if (!sens || reduit()) return;
+    void z.offsetWidth;
+    z.classList.add(sens > 0 ? "glisse-avant" : "glisse-arriere");
+  }
+  function refuseGlisse(sens) { // au bout de ce qu'on peut prévoir : le contenu bute, rien ne change
+    const z = $("#jour-contenu");
+    z.classList.remove("glisse-avant", "glisse-arriere", "bute");
+    if (!sens || reduit()) return;
+    void z.offsetWidth;
+    z.classList.add("bute");
+  }
+  // semaine d'à côté, même jour de la semaine (ramené au dernier jour qu'on peut prévoir)
+  function changeSemaine(sens) {
+    let d = plusJours(etat.date, 7 * sens);
+    if (sens > 0 && d > dernierJour()) d = lundiDe(d) <= dernierJour() ? dernierJour() : null;
+    changeJour(d, sens);
+  }
+  // balayage horizontal d'une zone (jour, bandeau, semaine, calendrier) : le doigt la fait suivre ; au-delà de 50 px,
+  // plus en largeur qu'en hauteur, « fn(+1) » vers la gauche (la suite), « fn(−1) » vers la droite. Le bord gauche
+  // reste au geste du retour.
+  // Un geste commencé va au bout quel que soit le rendu (relecture t_465fa83e, I1) : si les données arrivent pendant
+  // le geste, le rendu remplace l'élément touché (pastilles, repas, cartes, jours du mois). La suite du toucher reste
+  // adressée à cet élément, même sorti de la page, mais ne remonte plus jusqu'à la zone (Touch Events, « target » ;
+  // MDN, Touch.target : « attach the touch listeners directly to the target ») : la suite et la fin s'écoutent donc
+  // sur l'élément touché lui-même, le temps du geste, et le contenu revient toujours à sa place.
+  function balayable(zone, fn) {
+    let g = null;
+    const remet = () => { zone.style.transform = ""; };
+    const bouge = (e) => {
+      if (!g) return;
+      const t = e.touches[0];
+      if (!t) return;
+      g.dx = t.clientX - g.x;
+      g.dy = t.clientY - g.y;
+      if (Math.abs(g.dy) > 40 && Math.abs(g.dy) > Math.abs(g.dx)) { lache(); return; }
+      // le contenu suit le doigt (retour visible tout de suite), freiné ; rien avec « réduire les animations »
+      if (!reduit() && Math.abs(g.dx) > 8 && Math.abs(g.dx) > Math.abs(g.dy)) zone.style.transform = `translateX(${Math.max(-60, Math.min(60, g.dx * 0.35))}px)`;
+    };
+    const finit = () => {
+      const x = lache();
+      if (x && Math.abs(x.dx) > 50 && Math.abs(x.dx) > 1.5 * Math.abs(x.dy)) setTimeout(() => fn(x.dx < 0 ? 1 : -1), 0);
+    };
+    // fin du geste (levé, annulé, abandonné) : l'écoute quitte l'élément touché, le contenu revient à sa place
+    function lache() {
+      const x = g;
+      g = null;
+      if (x) {
+        x.cible.removeEventListener("touchmove", bouge);
+        x.cible.removeEventListener("touchend", finit);
+        x.cible.removeEventListener("touchcancel", lache);
+      }
+      remet();
+      return x;
+    }
+    zone.addEventListener("touchstart", (e) => {
+      lache(); // un geste d'avant jamais fini (ou un second doigt) : il s'arrête là
+      const t = e.touches[0];
+      if (e.touches.length !== 1 || t.clientX <= BORD || !e.target) return;
+      g = { x: t.clientX, y: t.clientY, dx: 0, dy: 0, cible: e.target };
+      e.target.addEventListener("touchmove", bouge, { passive: true });
+      e.target.addEventListener("touchend", finit, { passive: true });
+      e.target.addEventListener("touchcancel", lache, { passive: true });
+    }, { passive: true });
+  }
+  // Lecture d'un jour en panne (relecture t_465fa83e, m2) : la date dit le jour demandé et rien d'un autre jour ne
+  // reste dessous (anneau à « — », pastilles, repas et invitation cachés, place gardée) ; le message est en haut ;
+  // toucher le jour dans le bandeau le relit (aucun jour n'est rendu)
+  function jourEnPanne() {
+    etat.jour = null;
+    $("#jour-contenu").classList.add("panne");
+    $("#reste").textContent = "—";
+    $("#arc").style.strokeDashoffset = String(CIRC);
+    $("#anneau").classList.remove("atteinte", "depasse");
+    delete $('.screen[data-id="jour"]').dataset.date;
+  }
   function rendJour(j, de = null) {
     etat.jour = j;
-    $("#t-jour").textContent = majuscule(dateFr(j.date, { weekday: "long", day: "numeric", month: "long" }));
-    $("#vers-aujourdhui").hidden = j.date === aujourdhui();
+    $("#jour-contenu").classList.remove("panne");
+    majTeteJour(j.date);
+    const futur = !!j.futur;
     const reste = j.reste_kcal;
     const dessus = reste != null && reste < 0;
     // état du jour calculé par le serveur (moments.py) : menthe dans la cible à ± 5 %, corail en accent au-delà ;
-    // chaque couleur a son mot (WCAG 1.4.1)
+    // chaque couleur a son mot (WCAG 1.4.1). Un jour à venir se prévoit : rien ne s'y fête (lot web v5)
     const anneau = $("#anneau");
     anneau.classList.toggle("atteinte", j.etat === "atteinte");
     anneau.classList.toggle("depasse", j.etat === "depasse");
-    $("#reste-libelle").textContent = dessus ? "au-dessus" : "à manger";
-    $("#etat-anneau").hidden = j.etat !== "atteinte";
-    $("#badge-proteines").hidden = !j.proteines_atteintes;
+    anneau.classList.toggle("futur", futur);
+    $("#reste-libelle").textContent = futur ? (dessus ? "au-dessus" : "à prévoir") : dessus ? "au-dessus" : "à manger";
+    $("#etat-anneau").hidden = futur || j.etat !== "atteinte";
+    $("#badge-proteines").hidden = futur || !j.proteines_atteintes;
+    $("#puce-prevu").hidden = !futur;
+    rendAConfirmer(j);
     montreBandeau($("#bandeau-depassement"), j, de != null);
     const frac = j.cible_kcal ? Math.min(1, Math.max(0, j.mange_kcal / j.cible_kcal)) : 0;
     const arc = $("#arc");
@@ -853,21 +1172,69 @@
     if (de != null && !reduit()) setTimeout(pose, 250); else pose();
     if (de != null) setTimeout(() => compte($("#reste"), de, reste), reduit() ? 0 : 250);
     else $("#reste").textContent = reste == null ? "—" : ent(Math.abs(reste));
-    scintilleAnneau(j, de != null ? 1100 : 150); // après le remplissage de l'arc
+    if (!futur) scintilleAnneau(j, de != null ? 1100 : 150); // après le remplissage de l'arc
     rendHub(j, de != null);
-    // lignes visiblement touchables (test d'interface du 26/11) : chevron, et « + ajouter » sur un repas vide
+    // lignes visiblement touchables (test d'interface du 26/11) : chevron, et « + ajouter » sur un repas vide ; un
+    // repas prévu (lot web v5) : trait pointillé et le mot « prévu »
     const z = $("#repas-liste");
     z.textContent = "";
     for (const r of REPAS) {
       const info = j.repas[r];
       const vide = !info.lignes.length;
-      z.append(el("button", { class: vide ? "ligne vide" : "ligne", "data-ouvre-repas": r,
+      const prevu = !vide && info.prevu;
+      z.append(el("button", { class: `ligne${vide ? " vide" : ""}${prevu ? " prevu" : ""}`, "data-ouvre-repas": r,
         onclick: () => { etat.repasOuvert = r; montre("repas"); } },
         el("span", { texte: NOMS_REPAS[r] }),
-        vide ? el("span", { class: "ajouter-repas", texte: "+ ajouter" }) : el("span", { class: "gris num", texte: ent(info.energie_kcal) }),
+        prevu ? el("span", { class: "etiquette-prevu", texte: "prévu" }) : null,
+        vide ? el("span", { class: "ajouter-repas", texte: futur ? "+ prévoir" : "+ ajouter" }) : el("span", { class: "gris num", texte: ent(info.energie_kcal) }),
         el("span", { class: "chevron", "aria-hidden": "true", texte: "›" })));
     }
-    $("#invitation").hidden = !!j.nb_lignes; // journée vide : une invitation et une flèche vers le « + »
+    // journée vide : une invitation et une flèche vers le « + » ; un jour à venir se prévoit, un jour passé se complète
+    const inv = $("#invitation-texte");
+    inv.textContent = "";
+    if (futur) inv.append("Rien de prévu ce jour-là. Prévois un repas : touche le ", el("b", { texte: "+" }), ".");
+    else if (j.date < aujourdhui()) inv.append("Rien de noté ce jour-là. Pour le compléter : touche le ", el("b", { texte: "+" }), ".");
+    else inv.append("Rien de noté aujourd'hui. Note ton premier repas : touche le ", el("b", { texte: "+" }), ".");
+    $("#invitation").hidden = !!j.nb_lignes;
+    $('.screen[data-id="jour"]').dataset.date = j.date; // jour rendu (les essais l'attendent)
+  }
+  // « Tu as bien mangé ça ? » (lot web v5) : le jour venu, chaque repas prévu demande sa confirmation ; « Oui » la
+  // donne, « Modifier » ouvre le repas (quantités modifiables). Le repas compte déjà : c'est le journal du jour.
+  function rendAConfirmer(j) {
+    const carte = $("#a-confirmer"), z = $("#a-confirmer-liste");
+    const liste = j.a_confirmer || [];
+    carte.hidden = !liste.length;
+    z.textContent = "";
+    for (const a of liste) {
+      // le repas et ses calories sur la première ligne, toujours lisibles ; le résumé dessous, sur deux lignes au plus
+      // (relecture t_465fa83e, m3 : « Saumon, Riz basm… », calories masquées)
+      z.append(el("li", {},
+        el("span", { class: "nom" }, el("b", {}, NOMS_REPAS[a.repas], el("span", { class: "kcal num", texte: ` · ${ent(a.energie_kcal)} kcal` })),
+          el("small", { texte: a.resume })),
+        el("button", { class: "pastille", type: "button", "data-confirmer": a.repas, "aria-label": `Oui, ${LE_REPAS[a.repas]} est bien mangé`,
+          onclick: action(async (ev) => {
+            const bouton = ev.currentTarget;
+            bouton.disabled = true;
+            let r;
+            try {
+              r = await api("POST", "/api/journal/confirmer", { ids: a.ids, jour: j.date });
+            } catch (e) {
+              bouton.disabled = false; // en panne : « Oui » se touche de nouveau (relecture t_465fa83e, m1)
+              throw e;
+            }
+            if (etat.ecran === "jour" && etat.date === j.date) rendJour(r.jour);
+            // annulation possible : « Annuler » juste après « Oui », comme après une copie ; les lignes redeviennent
+            // prévues. Le bandeau est celui de ce jour : changer de jour le retire (m6)
+            montreToast(`Oui pour ${LE_REPAS[a.repas]} : c'est noté.`, null, "jour", async () => {
+              const x = await api("POST", "/api/journal/confirmer", { ids: a.ids, jour: j.date, annuler: true });
+              montreToast("Confirmation annulée", null, etat.ecran);
+              if (etat.ecran === "jour" && etat.date === j.date) rendJour(x.jour);
+            });
+            $("#toast").dataset.jour = j.date;
+          }, "jour"), texte: "Oui" }),
+        el("button", { class: "pastille", type: "button", "data-modifier": a.repas, "aria-label": `Modifier ${LE_REPAS[a.repas]}`,
+          onclick: () => { etat.repasOuvert = a.repas; montre("repas"); }, texte: "Modifier" })));
+    }
   }
 
   // ---------- hub du jour (lot web v4, demande de Meddy du 27/11) : six pastilles arrondies sous l'anneau, chacune
@@ -896,7 +1263,7 @@
   const FIN = "\u202f"; // espace fine insécable entre un nombre et « / »
   function metriquesHub(j) {
     const s = j.sante || {};
-    const santeInvite = j.sante_reliee ? "rien reçu ce jour" : "relier Apple Santé";
+    const santeInvite = j.futur ? "à venir" : j.sante_reliee ? "rien reçu ce jour" : "relier Apple Santé";
     const macro = (k, nom) => {
       const c = j[`${k}_g`] || 0, cible = j[`cible_${k}_g`];
       const e = (j.macros && j.macros[k]) || "en_cours";
@@ -913,7 +1280,7 @@
       // jour passé : la pesée se note pour aujourd'hui ; l'invitation ne promet pas une pesée de ce jour-là
       // (relecture v4, m6)
       mesure("poids", "poids", j.poids ? j.poids.jour_kg : null, "kg", dec,
-        j.date < aujourdhui() ? "voir mon poids" : "touche pour peser", "balance"),
+        j.date !== aujourdhui() ? "voir mon poids" : "touche pour peser", "balance"),
     ];
   }
   // un nombre qui monte de « de » à « a » en 0,6 s (requestAnimationFrame), puis s'arrête
@@ -954,7 +1321,7 @@
       if (m.etat === "vide") {
         p.append(el("span", { class: "pastille-nom" }, svgHub(PICTOS_HUB[m.k], "picto-hub"), valeur, el("span", { texte: m.nom })),
           el("span", { class: "pastille-invite", texte: m.invite }));
-        p.setAttribute("aria-label", `${majuscule(m.nom)} : rien ${j.date < aujourdhui() ? "ce jour-là" : "pour l'instant"}, ${m.invite}`);
+        p.setAttribute("aria-label", `${majuscule(m.nom)} : rien ${j.date !== aujourdhui() ? "ce jour-là" : "pour l'instant"}, ${m.invite}`);
       } else {
         p.append(valeur, nom);
         if (m.go) p.setAttribute("aria-label", `${majuscule(m.nom)} : ${m.fmt(m.n)}${m.unite ? ` ${m.unite}` : ""}`);
@@ -1096,6 +1463,15 @@
     const z = $("#repas-lignes");
     z.textContent = "";
     const lignes = j.repas[r].lignes;
+    // repas prévu, jour venu (lot web v5) : « Tu as bien mangé ça ? », quantités modifiables, un bouton
+    const aConfirmer = j.futur ? [] : lignes.filter((l) => l.prevu);
+    const carte = $("#repas-confirmer");
+    carte.hidden = !aConfirmer.length;
+    // une seule action principale par écran : tant que la question est posée, c'est « C'est bien ça »
+    $("#ajouter-au-repas").classList.toggle("plein", !aConfirmer.length);
+    $("#ajouter-au-repas").classList.toggle("second", !!aConfirmer.length);
+    etat.confirmation = aConfirmer.length ? { jour: j.date, lignes: aConfirmer,
+      champs: lignesModifiables($("#confirmer-lignes"), aConfirmer, () => {}) } : null;
     // repas vide : Merlin a faim, et un seul bouton, sous lui (ajout de Meddy du 27/11)
     const vide = !lignes.length;
     $("#repas-faim").hidden = !vide;
@@ -1103,14 +1479,38 @@
     $("#repas-bas").hidden = vide;
     if (vide) dessineFaim();
     for (const l of lignes) {
-      const sous = `${dec(l.quantite)} ${l.unite}${l.marque ? ` · ${l.marque}` : ""}`;
-      z.append(el("div", { class: "ligne" },
+      const sous = `${dec(l.quantite)} ${l.unite}${l.marque ? ` · ${l.marque}` : ""}${l.prevu ? " · prévu" : ""}`;
+      z.append(el("div", { class: l.prevu ? "ligne prevu" : "ligne" },
         el("span", { class: "nom" }, l.nom, el("small", { texte: sous })),
         el("span", { class: "gris num", texte: ent(l.energie_kcal) }),
         el("button", { class: "retirer", "aria-label": `Retirer ${l.nom}`, texte: "Retirer",
           onclick: action(async () => { const x = await api("DELETE", `/api/journal/${l.id}`); etat.jour = x.jour; await ENTREES.repas(); }, "repas") })));
     }
   };
+
+  // « C'est bien ça » : une quantité corrigée s'écrit (et confirme sa ligne), les autres se confirment telles quelles
+  $("#confirmer-repas").addEventListener("click", action(async () => {
+    const c = etat.confirmation;
+    if (!c) return;
+    const b = $("#confirmer-repas");
+    b.disabled = true;
+    try {
+      const qs = c.lignes.map((l, i) => lire(c.champs[i]));
+      if (qs.some((q) => !(q > 0 && q <= 5000))) throw new Error("Quantité : entre 1 et 5 000.");
+      let jour = null;
+      const tels = [];
+      for (let i = 0; i < c.lignes.length; i++) {
+        if (Math.abs(qs[i] - c.lignes[i].quantite) > 1e-9) jour = (await api("PATCH", `/api/journal/${c.lignes[i].id}`, { quantite: qs[i] })).jour;
+        else tels.push(c.lignes[i].id);
+      }
+      if (tels.length) jour = (await api("POST", "/api/journal/confirmer", { ids: tels, jour: c.jour })).jour;
+      etat.jour = jour;
+      etat.confirmation = null;
+      if (etat.ecran === "repas") await ENTREES.repas();
+    } finally {
+      b.disabled = false;
+    }
+  }, "repas"));
 
   // Merlin a faim : dessin original servi à part (/illustrations/merlin_faim.svg), posé dans la page pour prendre
   // les couleurs des jetons ; le chapeau s'affaisse à chaque arrivée (CSS, une fois, coupé si « réduire »)
@@ -1426,17 +1826,18 @@
   // pour le meal prep (cases Lun → Dim, cette semaine et la suivante) ; quantités modifiables ligne par ligne ;
   // bandeau « Annuler » juste après
   const JOURS_COURTS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
-  const plusJours = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + n); return local(d); };
-  const lundiDe = (iso) => plusJours(iso, -((new Date(`${iso}T12:00:00`).getDay() + 6) % 7));
-  const JOURS_DEVANT = 13; // comme le serveur : jusqu'au dimanche de la semaine prochaine
   $("#copier-repas").addEventListener("click", () => {
     const j = etat.jour, r = etat.repasOuvert;
     if (!j || !r || !j.repas[r].lignes.length) return;
     // « Demain » est coché par défaut ; le premier jour coché à la main le remplace (relecture v4, m7)
-    etat.copie = { source: { jour: j.date, repas: r }, lignes: j.repas[r].lignes.map((l) => ({ ...l })), repas: r,
-      jours: new Set([plusJours(aujourdhui(), 1)]), defaut: true, semaine: 0, champs: [] };
-    montre("copie");
+    ouvreCopie(j.date, r, j.repas[r].lignes, "repas");
   });
+  // « Copier ce repas vers… » (repas) ou « Copier… » (vue Semaine, lot web v5) : « Demain » coché par défaut
+  function ouvreCopie(jour, repas, lignes, depuis) {
+    etat.copie = { source: { jour, repas }, lignes: lignes.map((l) => ({ ...l })), repas,
+      jours: new Set([plusJours(aujourdhui(), 1)]), defaut: true, semaine: 0, champs: [], depuis };
+    montre("copie");
+  }
   const jourPermis = (c, iso) => {
     const auj = aujourdhui();
     return iso >= auj && iso <= plusJours(auj, JOURS_DEVANT) && !(iso === c.source.jour && c.repas === c.source.repas);
@@ -1538,13 +1939,16 @@
     const texte = `${NOMS_REPAS[c.source.repas]} ${accord} ${vers}`, ids = r.lignes.map((l) => l.id);
     // « ‹ Retour » touché pendant l'appel (relecture t_1a4091cb, n2) : on est déjà où l'on voulait aller, pas de
     // retour de plus ; le bandeau se pose sur l'écran affiché, et le jour se relit (la copie peut tomber dedans)
+    // vue Semaine (lot web v5) : elle montre ensuite la semaine du premier jour copié, pour voir la copie
+    if (c.depuis === "semaine") etat.semaineLundi = lundiDe(jours[0]);
     if (etat.ecran !== "copie") {
       montreToast(texte, ids, etat.ecran);
       joueMoments(r.moments);
       if (etat.ecran === "jour") await ENTREES.jour();
+      else if (etat.ecran === "semaine") await ENTREES.semaine();
       return null;
     }
-    montreToast(texte, ids, "repas"); // l'écran sous « Copier vers… » est le repas copié
+    montreToast(texte, ids, c.depuis || "repas"); // l'écran sous « Copier vers… » : le repas copié, ou la semaine
     joueMoments(r.moments);
     if (!nav.interne) retour(); // un retour lancé par « ‹ » et pas encore arrivé (popstate) suffit (n2)
     return "copie"; // « Copier » reste coupé jusqu'au changement d'écran (n1)
@@ -1556,7 +1960,8 @@
   // haut, garde la hauteur du bandeau qu'il remplace ; bandeau et place partent au changement d'écran (relecture
   // t_1a4091cb, n3)
   let minuteToast = null;
-  function montreToast(texte, ids, ecran) {
+  // ids : lignes d'une copie, retirées par « Annuler » ; defaire : autre geste à défaire (« Oui » d'un repas prévu)
+  function montreToast(texte, ids, ecran, defaire) {
     const t = $("#toast");
     const memePlace = !t.hidden && t.dataset.ecran === ecran;
     const haut = memePlace ? t.offsetHeight : 0; // hauteur de mise en page (sans la transformation de l'arrivée)
@@ -1567,9 +1972,10 @@
       if (ancre.nextElementSibling !== t) ancre.after(t);
     }
     $("#toast-texte").textContent = texte;
-    $("#toast-annuler").hidden = !ids;
-    etat.toast = ids ? { ids } : null;
+    $("#toast-annuler").hidden = !ids && !defaire;
+    etat.toast = defaire ? { defaire } : ids ? { ids } : null;
     t.dataset.ecran = ecran;
+    delete t.dataset.jour; // posé par qui le lie à un jour (« Oui »)
     t.style.minHeight = haut ? `${haut}px` : "";
     t.classList.remove("parti");
     t.hidden = false;
@@ -1577,7 +1983,7 @@
     void t.offsetWidth;
     t.classList.toggle("arrive", !reduit());
     clearTimeout(minuteToast);
-    minuteToast = setTimeout(cacheToast, ids ? 8000 : 2500);
+    minuteToast = setTimeout(cacheToast, ids || defaire ? 8000 : 2500);
   }
   // fin du délai : le bandeau s'efface ; sur l'écran affiché, sa place reste (n3)
   function cacheToast() {
@@ -1595,9 +2001,16 @@
     t.hidden = true;
     t.classList.remove("arrive", "parti");
     t.style.minHeight = "";
+    delete t.dataset.jour;
     etat.toast = null;
   }
-  $("#toast-annuler").addEventListener("click", action(async () => {
+  $("#toast-annuler").addEventListener("click", async (ev) => {
+    const x = etat.toast;
+    if (!x) return;
+    if (x.defaire) { etat.toast = null; return action(x.defaire, etat.ecran)(ev); } // une seule fois
+    return annuleCopie(ev);
+  });
+  const annuleCopie = action(async () => {
     const x = etat.toast;
     if (!x) return;
     await api("POST", "/api/journal/retirer", { ids: x.ids });
@@ -1605,7 +2018,8 @@
     montreToast("Copie annulée", null, etat.ecran);
     if (etat.ecran === "repas") await ENTREES.repas();
     else if (etat.ecran === "jour") await ENTREES.jour();
-  }, "repas"));
+    else if (etat.ecran === "semaine") await ENTREES.semaine();
+  }, "repas");
 
   // ---------- quantité et ajout
   // un ajout commence (« + » du jour, ou depuis un repas) : on note d'où il part, pour y revenir après « C'est noté »
@@ -1728,6 +2142,14 @@
     const reste = j.reste_kcal;
     const p = $("#ajoute-texte");
     p.textContent = "";
+    // jour à venir (lot web v5) : le repas est prévu ; le jour venu, Merlin demandera s'il a bien été mangé
+    $("#t-ajoute").textContent = j.futur ? "C'est prévu." : "C'est noté.";
+    if (j.futur) {
+      p.append(`${majuscule(dateLongue(j.date))} : `);
+      if (reste != null && reste >= 0) p.append("il restera ", el("b", { class: "num", texte: ent(reste) }), " calories. ");
+      p.append("Merlin te le demandera le jour venu.");
+      return;
+    }
     if (reste == null) p.textContent = "Fais le réglage pour voir ce qu'il te reste.";
     else if (reste >= 0) p.append("Il te reste ", el("b", { class: "num", texte: ent(reste) }), " calories.");
     else if (j.etat === "atteinte") p.append("Pile dans ta cible, à ", el("b", { class: "num", texte: ent(-reste) }), " calories près.");
@@ -1870,16 +2292,58 @@
     }
   }
 
-  // ---------- 7 derniers jours
+  // ---------- Semaine (lot web v5, demande de Meddy du 27/11 : « voir les repas qui se sont succédés la semaine
+  // d'avant et voir les repas qui peuvent arriver la semaine d'après »). Du lundi au dimanche ; ‹ ›, ou le balayage,
+  // pour la semaine d'avant et d'après ; les barres, la moyenne des jours passés notés, puis sept cartes : les repas
+  // de chaque jour, prévus en pointillé, « Copier… » pour en reprendre un un autre jour. Toucher un jour l'ouvre.
+  let lectureSemaine = 0;
+  const lundiMax = () => lundiDe(dernierJour());
+  function titreSemaine(lundi) {
+    const ici = lundiDe(aujourdhui());
+    if (lundi === ici) return "Cette semaine";
+    if (lundi === plusJours(ici, -7)) return "La semaine dernière";
+    if (lundi === plusJours(ici, 7)) return "La semaine prochaine";
+    return `Semaine du ${dateFr(lundi, { day: "numeric", month: "short" })}`;
+  }
+  function majTeteSemaine(lundi) {
+    $("#t-semaine").textContent = titreSemaine(lundi);
+    const fin = plusJours(lundi, 6);
+    $("#semaine-dates").textContent = `du ${dateFr(lundi, { weekday: "long", day: "numeric", month: "long" })} au ${dateFr(fin, { weekday: "long", day: "numeric", month: "long" })}`;
+    $("#semaine-apres").disabled = lundi >= lundiMax();
+  }
   ENTREES.semaine = async () => {
-    const r = await api("GET", `/api/semaine?fin=${aujourdhui()}`);
-    const jours = r.jours;
+    const lundi = etat.semaineLundi || lundiDe(aujourdhui());
+    etat.semaineLundi = lundi;
+    majTeteSemaine(lundi);
+    const n = ++lectureSemaine;
+    const zone = $("#semaine-contenu");
+    zone.classList.add("charge");
+    let r;
+    try {
+      r = await api("GET", `/api/semaine?lundi=${lundi}`);
+    } finally {
+      if (n === lectureSemaine) zone.classList.remove("charge");
+    }
+    if (n !== lectureSemaine || etat.ecran !== "semaine") return;
+    rendSemaine(r.jours);
+  };
+  function changeSemaineVue(sens) {
+    const lundi = plusJours(etat.semaineLundi || lundiDe(aujourdhui()), 7 * sens);
+    if (lundi > lundiMax()) return;
+    etat.semaineLundi = lundi;
+    const z = $("#semaine-contenu");
+    z.classList.remove("glisse-avant", "glisse-arriere");
+    if (!reduit()) { void z.offsetWidth; z.classList.add(sens > 0 ? "glisse-avant" : "glisse-arriere"); }
+    action(ENTREES.semaine, "semaine")();
+  }
+  function rendSemaine(jours) {
     const svg = $("#barres");
     svg.textContent = "";
     const NS = "http://www.w3.org/2000/svg";
-    const cible = jours[jours.length - 1].cible_kcal;
+    const cible = jours[0].cible_kcal;
     const max = Math.max(cible || 0, ...jours.map((j) => j.mange_kcal), 1) * 1.1;
     const largeur = 330 / jours.length;
+    const classes = { vide: "b vide", atteinte: "b atteinte", prevu: "b prevu", rempli: "b" };
     jours.forEach((j, i) => {
       const h = Math.max(3, (j.mange_kcal / max) * 140);
       const rect = document.createElementNS(NS, "rect");
@@ -1888,7 +2352,8 @@
       rect.setAttribute("width", String(largeur - 20));
       rect.setAttribute("height", String(h));
       rect.setAttribute("rx", "6");
-      rect.setAttribute("class", !j.lignes ? "b vide" : dansCible(j) ? "b atteinte" : "b");
+      rect.setAttribute("class", classes[j.point] || "b");
+      rect.setAttribute("data-jour-barre", j.date);
       svg.append(rect);
     });
     if (cible) {
@@ -1897,24 +2362,125 @@
       for (const [k, v] of Object.entries({ x1: 0, x2: 330, y1: y, y2: y, class: "cible" })) l.setAttribute(k, String(v));
       svg.append(l);
     }
-    const notes = jours.filter((j) => j.lignes);
-    const moy = notes.length ? notes.reduce((s, j) => s + j.mange_kcal, 0) / notes.length : null;
+    svg.setAttribute("aria-label", `Calories ${$("#semaine-dates").textContent}`);
+    // la moyenne : jours passés (aujourd'hui compris) où quelque chose est noté ; les jours à venir se comptent à part
+    const notes = jours.filter((j) => j.nb_lignes && !j.futur);
+    const prevus = jours.filter((j) => j.nb_lignes && j.futur);
+    const moy = notes.length ? notes.reduce((t, j) => t + j.mange_kcal, 0) / notes.length : null;
     $("#moyenne").textContent = "";
     $("#moyenne").append(moy == null ? "—" : ent(moy), el("small", { texte: " kcal" }));
     // 5 chiffres : nombre plus petit, pour que le cercle tienne dans l'écran (relecture t_51495c29, N1)
     $("#moyenne").classList.toggle("long", moy != null && Math.round(moy) >= 10000);
-    $("#moyenne-texte").textContent = notes.length
-      ? `par jour en moyenne, sur ${notes.length} jour${notes.length > 1 ? "s" : ""} noté${notes.length > 1 ? "s" : ""}${cible ? ` (cible ${ent(cible)})` : ""}`
-      : "Rien de noté cette semaine.";
+    const pl = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`;
+    let phrase = notes.length
+      ? `par jour en moyenne, sur ${pl(notes.length, "jour")} noté${notes.length > 1 ? "s" : ""}${cible ? ` (cible ${ent(cible)})` : ""}`
+      : jours.every((j) => j.futur) ? "Rien de mangé : cette semaine est à venir." : "Rien de noté cette semaine.";
+    if (prevus.length) phrase += ` · ${pl(prevus.length, "jour")} prévu${prevus.length > 1 ? "s" : ""}`;
+    $("#moyenne-texte").textContent = phrase;
     const z = $("#semaine-liste");
     z.textContent = "";
-    for (const j of [...jours].reverse()) {
-      z.append(el("button", { class: "ligne", "data-jour": j.date, onclick: () => { poseDate(j.date); montre("jour"); } },
-        el("span", { texte: majuscule(dateFr(j.date, { weekday: "short", day: "numeric", month: "short" })) }),
-        el("span", { class: "gris num", texte: j.lignes ? `${ent(j.mange_kcal)}${j.cible_kcal ? ` / ${ent(j.cible_kcal)}` : ""}` : "—" },
-          j.lignes && dansCible(j) ? el("span", { class: "ok", texte: "✓ cible" }) : null)));
+    const auj = aujourdhui();
+    for (const j of jours) {
+      const carte = el("article", { class: `ligne jour-carte carte${j.futur ? " futur" : ""}`, "data-jour-carte": j.date });
+      if (j.date === auj) carte.setAttribute("aria-current", "date");
+      const nom = majuscule(dateFr(j.date, { weekday: "long", day: "numeric", month: "short" }));
+      const atteint = j.point === "atteinte";
+      const chiffre = j.nb_lignes ? `${ent(j.mange_kcal)}${j.cible_kcal ? ` / ${ent(j.cible_kcal)}` : ""}` : "—";
+      const dit = [nom, j.date === auj ? "aujourd'hui" : null, j.nb_lignes ? `${chiffre} kcal` : j.futur ? "rien de prévu" : "rien de noté",
+        atteint ? "cible atteinte" : null, j.point === "prevu" ? "prévu" : null].filter(Boolean).join(", ");
+      const tete = el("button", { class: "jour-carte-tete", type: "button", "data-jour": j.date, "aria-label": `${dit}. Ouvrir le jour`,
+        onclick: () => { poseDate(j.date); montre("jour"); } },
+        el("span", { class: "jour-carte-nom", texte: nom }),
+        j.point === "prevu" ? el("span", { class: "etiquette-prevu", texte: "prévu" }) : null,
+        atteint ? el("span", { class: "ok", texte: "✓ cible" }) : null,
+        el("span", { class: "gris num", texte: chiffre }),
+        el("span", { class: "chevron", "aria-hidden": "true", texte: "›" }));
+      carte.append(tete);
+      const repas = REPAS.filter((r) => j.repas[r].lignes.length);
+      if (!repas.length) {
+        carte.append(el("p", { class: "jour-carte-vide", texte: j.futur ? "Rien de prévu : touche le jour pour prévoir." : j.date === auj ? "Rien de noté pour l'instant." : "Rien de noté." }));
+      } else {
+        const ul = el("ul", { class: "jour-carte-repas" });
+        for (const r of repas) {
+          const info = j.repas[r];
+          ul.append(el("li", { class: info.prevu ? "prevu" : "" },
+            el("span", { class: "nom" }, el("b", { texte: NOMS_REPAS[r] }), el("small", { texte: `${info.resume}${info.prevu ? " · prévu" : ""}` })),
+            el("span", { class: "gris num", texte: ent(info.energie_kcal) }),
+            el("button", { class: "copier-vers", type: "button", "aria-label": `Copier ${LE_REPAS[r]} du ${dateLongue(j.date)} vers…`,
+              onclick: () => ouvreCopie(j.date, r, info.lignes, "semaine"), texte: "Copier…" })));
+        }
+        carte.append(ul);
+      }
+      z.append(carte);
     }
+  }
+  $("#semaine-avant").addEventListener("click", () => changeSemaineVue(-1));
+  $("#semaine-apres").addEventListener("click", () => changeSemaineVue(1));
+  balayable($("#semaine-contenu"), changeSemaineVue);
+  $("#semaine-contenu").addEventListener("animationend", (e) => { if (e.target === e.currentTarget) e.currentTarget.classList.remove("glisse-avant", "glisse-arriere"); });
+
+  // ---------- calendrier du mois (lot web v5) : en touchant la date du jour. Un jour touché s'ouvre, et le calendrier
+  // ne reste pas derrière lui (le retour mène à l'écran d'avant le jour) ; les jours au-delà de ce qu'on peut prévoir
+  // sont coupés
+  let lectureCalendrier = 0;
+  const premierDuMois = (iso) => `${iso.slice(0, 7)}-01`;
+  const moisVoisin = (mois, n) => { const d = new Date(`${mois}T12:00:00`); d.setMonth(d.getMonth() + n); return premierDuMois(local(d)); };
+  ENTREES.calendrier = async () => {
+    const mois = etat.calendrierMois || premierDuMois(etat.date || aujourdhui());
+    etat.calendrierMois = mois;
+    rendCalendrier(mois, {});
+    const fin = plusJours(moisVoisin(mois, 1), -1);
+    const n = ++lectureCalendrier;
+    const z = $("#calendrier");
+    z.classList.add("charge");
+    let r;
+    try {
+      r = await api("GET", `/api/journal?du=${mois}&au=${fin}`);
+    } finally {
+      if (n === lectureCalendrier) z.classList.remove("charge");
+    }
+    if (n !== lectureCalendrier || etat.ecran !== "calendrier") return;
+    rendCalendrier(mois, Object.fromEntries(r.jours.map((j) => [j.date, j.point])));
   };
+  function rendCalendrier(mois, points) {
+    $("#calendrier-titre").textContent = majuscule(dateFr(mois, { month: "long", year: "numeric" }));
+    $("#calendrier-suivant").disabled = moisVoisin(mois, 1) > dernierJour();
+    const z = $("#calendrier");
+    z.textContent = "";
+    const decalage = (new Date(`${mois}T12:00:00`).getDay() + 6) % 7;
+    for (let i = 0; i < decalage; i++) z.append(el("span", { class: "case-vide", "aria-hidden": "true" }));
+    const auj = aujourdhui(), fin = dernierJour();
+    for (let d = mois; d.slice(0, 7) === mois.slice(0, 7); d = plusJours(d, 1)) {
+      const p = points[d] || "";
+      const jour = d;
+      const b = el("button", { type: "button", "data-jour-calendrier": d, "data-point": p,
+        "aria-pressed": String(d === etat.date),
+        "aria-label": [majuscule(dateLongue(d)), d === auj ? "aujourd'hui" : null, p ? POINTS_DITS[p] : null].filter(Boolean).join(", "),
+        onclick: () => choisitJour(jour) },
+        el("b", { class: "num", texte: String(Number(d.slice(8))) }), point());
+      if (d === auj) b.setAttribute("aria-current", "date");
+      b.disabled = d > fin;
+      z.append(b);
+    }
+  }
+  // le jour choisi remplace le jour affiché sous le calendrier ; le calendrier part de l'historique
+  function choisitJour(iso) {
+    if (!jourPossible(iso)) return;
+    poseDate(iso);
+    etat.repasForce = null;
+    const sous = nav.pos > 0 ? nav.pile[nav.pos - 1] : null;
+    if (sous && sous.ecran === "jour") { nav.attendu = { id: "jour" }; va(-1); } else montre("jour", { mode: "remplacer" });
+  }
+  $("#calendrier-precedent").addEventListener("click", () => { etat.calendrierMois = moisVoisin(etat.calendrierMois, -1); action(ENTREES.calendrier, "calendrier")(); });
+  $("#calendrier-suivant").addEventListener("click", () => { etat.calendrierMois = moisVoisin(etat.calendrierMois, 1); action(ENTREES.calendrier, "calendrier")(); });
+  $("#calendrier-aujourdhui").addEventListener("click", () => choisitJour(aujourdhui()));
+  balayable($("#calendrier"), (sens) => {
+    const m = moisVoisin(etat.calendrierMois, sens);
+    if (sens > 0 && m > dernierJour()) return;
+    etat.calendrierMois = m;
+    action(ENTREES.calendrier, "calendrier")();
+  });
+
   // même règle que le serveur (moments.etat_jour) : cible du jour à ± 5 %
   const dansCible = (j) => !!j.cible_kcal && Math.abs(j.mange_kcal - j.cible_kcal) <= 0.05 * j.cible_kcal + 1e-9;
 
@@ -2057,6 +2623,8 @@
   }
   ENTREES.sante = async () => {
     cacheJeton();
+    santeAConfirmer = null;
+    $("#sante-confirmation").hidden = true;
     rendSante(await api("GET", "/api/sante"));
   };
   function rendSante(e) {
@@ -2070,10 +2638,56 @@
     $("#sante-creer").hidden = !!e.jeton;
     $("#sante-remplacer").hidden = !e.jeton;
     $("#sante-revoquer").hidden = !e.jeton;
+    $("#sante-confirmation").hidden = true;
+    santeAConfirmer = null;
+  }
+  // lot web v5 (Q3, décision Jarvis) : « Remplacer » et « Révoquer » coupent le jeton que l'iPhone utilise ; une
+  // confirmation dit la conséquence avant, « Garder le jeton » (l'action principale) ne change rien
+  let santeAConfirmer = null;
+  const CONSEQUENCES = {
+    remplacer: ["Remplacer le jeton ? L'ancien cesse de marcher tout de suite : l'iPhone n'enverra plus rien tant que tu n'auras pas mis le nouveau jeton dans Health Auto Export ou Raccourcis.", "Remplacer le jeton"],
+    revoquer: ["Révoquer le jeton ? Il cesse de marcher tout de suite : l'iPhone n'enverra plus rien tant que tu n'auras pas créé un nouveau jeton et ne l'auras pas mis sur l'iPhone. Les données déjà reçues restent.", "Révoquer le jeton"],
+  };
+  function demandeSante(quoi) {
+    cacheJeton(); // l'ancien jeton ne reste pas affiché pendant qu'on décide
+    santeAConfirmer = quoi;
+    const [texte, bouton] = CONSEQUENCES[quoi];
+    $("#sante-confirmation-texte").textContent = texte;
+    $("#sante-confirmer").textContent = bouton;
+    for (const id of ["#sante-remplacer", "#sante-revoquer"]) $(id).hidden = true;
+    $("#sante-confirmation").hidden = false;
+    $("#sante-confirmation-texte").focus({ preventScroll: true });
+    $("#sante-confirmation").scrollIntoView({ block: "nearest" });
+  }
+  function fermeDemandeSante() {
+    santeAConfirmer = null;
+    $("#sante-confirmation").hidden = true;
+    for (const id of ["#sante-remplacer", "#sante-revoquer"]) $(id).hidden = false;
+  }
+  // Un geste = une action (relecture t_465fa83e, I2) : après « Créer », « Remplacer » ou « Révoquer », un autre
+  // bouton prend la place de celui touché (« Révoquer » cachait le nouveau jeton, montré une seule fois ; « Créer » en
+  // recréait un juste après « Révoquer »). Le bas de l'écran ne répond donc à rien pendant GARDE_TOUCHER ms après la
+  // réponse (attribut inert : ni toucher, ni focus), au-delà d'un double toucher (de 50 à 300 ms mesurés, 500 ms
+  // pour un double clic par défaut) ; une création déjà en route n'en lance pas une seconde.
+  const GARDE_TOUCHER = 600;
+  let minuteGardeSante = null, jetonEnRoute = false;
+  function gardeSante() {
+    const bas = $('.screen[data-id="sante"] .bas.collant');
+    bas.inert = true;
+    clearTimeout(minuteGardeSante);
+    minuteGardeSante = setTimeout(() => { bas.inert = false; }, GARDE_TOUCHER);
   }
   const nouveauJeton = action(async () => {
-    const r = await api("POST", "/api/sante/jeton", {});
+    if (jetonEnRoute) return;
+    jetonEnRoute = true;
+    let r;
+    try {
+      r = await api("POST", "/api/sante/jeton", {});
+    } finally {
+      jetonEnRoute = false;
+    }
     rendSante(r.etat);
+    gardeSante();
     $("#sante-jeton").textContent = r.jeton; // montré cette fois-ci seulement : ni stocké, ni gardé dans la page après
     $("#sante-url").textContent = `${location.origin}/api/sante`;
     $("#sante-copier").textContent = "Copier le jeton";
@@ -2081,10 +2695,22 @@
     $("#sante-jeton-bloc").scrollIntoView({ block: "nearest" });
   }, "sante");
   $("#sante-creer").addEventListener("click", nouveauJeton);
-  $("#sante-remplacer").addEventListener("click", nouveauJeton);
-  $("#sante-revoquer").addEventListener("click", action(async () => {
-    cacheJeton();
-    rendSante((await api("DELETE", "/api/sante/jeton")).etat);
+  $("#sante-remplacer").addEventListener("click", () => demandeSante("remplacer"));
+  $("#sante-revoquer").addEventListener("click", () => demandeSante("revoquer"));
+  $("#sante-garder").addEventListener("click", () => { fermeDemandeSante(); $("#sante-remplacer").focus(); });
+  $("#sante-confirmer").addEventListener("click", action(async () => {
+    const quoi = santeAConfirmer;
+    if (!quoi) return;
+    $("#sante-confirmer").disabled = true;
+    try {
+      if (quoi === "remplacer") await nouveauJeton();
+      else {
+        rendSante((await api("DELETE", "/api/sante/jeton")).etat);
+        gardeSante();
+      }
+    } finally {
+      $("#sante-confirmer").disabled = false;
+    }
   }, "sante"));
   $("#sante-copier").addEventListener("click", action(async () => {
     try { await navigator.clipboard.writeText($("#sante-jeton").textContent); } catch {
@@ -2207,6 +2833,7 @@
     const texte = $("#export-texte").value.trim();
     if (texte) p.set("texte", texte.slice(0, 80));
     if ($("#export-totaux").checked) p.set("totaux", "1");
+    if (format === "csv" && presses("data-export-quoi")[0] === "jours") p.set("quoi", "jours");
     return p;
   }
   const formatExport = () => presses("data-format")[0] || "xlsx";
@@ -2233,15 +2860,27 @@
     $("#exporter").disabled = !!non;
     if (non) { z.textContent = non; return; }
     const r = await api("GET", "/api/export?" + parametresExport("apercu"));
-    const n = r.lignes, m = r.pesees;
-    let t = `${n} ligne${n > 1 ? "s" : ""} de journal`;
-    if (formatExport() === "xlsx") t += ` · ${m} pesée${m > 1 ? "s" : ""}`;
+    const n = r.lignes, m = r.pesees, pv = r.prevues || 0, d = r.jours || 0;
+    const format = formatExport(), jours = format === "csv" && presses("data-export-quoi")[0] === "jours";
+    // lot web v5 : passé et futur ; les repas prévus se comptent, les jours aussi
+    let t = jours ? `${d} jour${d > 1 ? "s" : ""}` : `${n} ligne${n > 1 ? "s" : ""} de journal${pv ? `, dont ${pv} prévue${pv > 1 ? "s" : ""}` : ""}`;
+    if (format === "xlsx") t += ` · ${d} jour${d > 1 ? "s" : ""} · ${m} pesée${m > 1 ? "s" : ""}`;
     z.textContent = t;
+  }
+  function majFormatExport() {
+    const csv = formatExport() === "csv";
+    $("#export-quoi-bloc").hidden = !csv;
+    $("#export-feuilles").hidden = csv;
   }
   ENTREES.export = () => {
     if (!etat.exportPret) { periode("30"); etat.exportPret = true; }
+    majFormatExport();
     return apercuExport();
   };
+  for (const b of $$("[data-export-quoi]")) b.addEventListener("click", () => {
+    for (const x of $$("[data-export-quoi]")) x.setAttribute("aria-pressed", String(x === b));
+    apercuExportDiffere();
+  });
   function telecharge(fichier) {
     const u = URL.createObjectURL(fichier);
     const a = el("a", { href: u, download: fichier.name, hidden: "" });
@@ -2370,6 +3009,7 @@
     if (b.hasAttribute("data-retour")) return retour();
     if (b.dataset.onglet) {
       if (b.dataset.onglet === "jour") poseDate(aujourdhui());
+      if (b.dataset.onglet === "semaine") etat.semaineLundi = null; // l'onglet ouvre la semaine en cours (lot web v5)
       return montre(b.dataset.onglet); // chaque onglet s'empile : « ‹ » ramène à l'écran d'avant (27/11)
     }
     if (b.dataset.go === "ajout") debutAjout(null);
@@ -2501,11 +3141,18 @@
   });
   $("#encore").addEventListener("animationend", (e) => { if (e.animationName === "invite") $("#encore").classList.remove("invite"); });
   $("#encore").addEventListener("animationcancel", () => $("#encore").classList.remove("invite"));
-  $("#vers-aujourdhui").addEventListener("click", action(async () => {
-    poseDate(aujourdhui());
-    remplace("jour");
-    await ENTREES.jour();
-  }, "jour"));
+  $("#vers-aujourdhui").addEventListener("click", () => {
+    changeJour(aujourdhui(), aujourdhui() < etat.date ? -1 : 1);
+    $("#t-jour").focus({ preventScroll: true });
+  });
+  $("#jour-precedent").addEventListener("click", () => changeJour(plusJours(etat.date, -1), -1));
+  $("#jour-suivant").addEventListener("click", () => changeJour(plusJours(etat.date, 1), 1));
+  $("#ouvre-calendrier").addEventListener("click", () => { etat.calendrierMois = `${etat.date.slice(0, 7)}-01`; montre("calendrier"); });
+  balayable($("#jour-contenu"), (sens) => changeJour(plusJours(etat.date, sens), sens));
+  balayable($("#semainier-jours"), changeSemaine);
+  for (const z of [$("#jour-contenu")]) {
+    z.addEventListener("animationend", () => z.classList.remove("glisse-avant", "glisse-arriere", "bute"));
+  }
   // moment 1 : toucher l'écran (hors boutons) passe la révélation de la cible
   $('.screen[data-id="calcul"]').addEventListener("click", (e) => { if (!e.target.closest("button")) passeRevelation(); });
   // moment 8 : la carte du lundi se ferme et ne revient pas ce lundi
@@ -2626,6 +3273,7 @@
   }
   for (const b of $$("[data-format]")) b.addEventListener("click", () => {
     for (const x of $$("[data-format]")) x.setAttribute("aria-pressed", String(x === b));
+    majFormatExport();
     apercuExportDiffere();
   });
   $("#export-texte").addEventListener("input", apercuExportDiffere);
