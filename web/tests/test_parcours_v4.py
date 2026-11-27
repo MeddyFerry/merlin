@@ -375,7 +375,9 @@ class Hub(V4):
             with self.subTest(format=fmt):
                 self.remise()
                 auj = aujourdhui()
-                self.note(auj, "midi", (SAUMON, 650))  # 146 g de protéines ≥ 138,6 g
+                # 750 g : protéines atteintes (≥ 138,6 g), lipides au-delà de leur cible (lot web v5 : 77 g visés, 1 g/kg
+                # de poids visé ; avec 650 g, ils l'atteignaient et scintillaient aussi)
+                self.note(auj, "midi", (SAUMON, 750))
                 self.db.ecrire_sante(1, {auj: {"energie_active_kcal": 420.4, "pas": 7300, "energie_repos_kcal": 1700}})
                 self.db.ajouter_pesee(1, 86.4, auj)
                 ctx, page, erreurs = self.ouvrir_v4(fmt)
@@ -534,6 +536,7 @@ class AppleSante(V4):
                 self.assertNotIn(jeton, page.content())  # montré une fois, plus jamais dans la page
                 expect(page.locator("#sante-etat")).to_contain_text("Dernière réception")
                 s.get_by_role("button", name="Révoquer le jeton").tap()
+                page.locator("#sante-confirmer").tap()  # lot web v5 (Q3) : la conséquence est dite, puis confirmée
                 expect(page.locator("#sante-etat")).to_contain_text("Aucun jeton")
                 self.assertEqual(self.envoie(jeton, {"date": auj, "pas": 6000}), 401)
                 self.toucher_retour(page, "sante")
