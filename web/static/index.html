@@ -22,6 +22,8 @@
 
   <!-- OUVERTURE : logo intact -->
   <section class="screen ouverture" data-id="ouverture" aria-labelledby="t-ouverture">
+    <!-- « ‹ » sur chaque écran (demande de Meddy du 27/11) : caché seulement là où rien n'est derrière -->
+    <button class="retour" data-retour hidden>‹ Retour</button>
     <div class="poussiere" data-poussiere="26"></div>
     <div class="medaillon"><img src="/logo.svg" width="190" height="206" alt="Merlin : sorcier musclé, l'air fatigué, haltère à la main"></div>
     <h1 class="nom" id="t-ouverture" tabindex="-1">Merlin</h1>
@@ -183,6 +185,7 @@
 
   <!-- AUJOURD'HUI -->
   <section class="screen" data-id="jour" aria-labelledby="t-jour">
+    <button class="retour" data-retour hidden>‹ Retour</button>
     <h1 class="date" id="t-jour" tabindex="-1">&nbsp;</h1>
     <button class="autre-jour" id="vers-aujourdhui" hidden>Revenir à aujourd'hui</button>
     <!-- moment 8 : le lundi, la semaine écoulée en une carte (vue une fois) -->
@@ -215,7 +218,8 @@
       <svg class="fleche-plus" viewBox="0 0 60 70" aria-hidden="true"><path d="M30 4 C 22 18, 38 30, 29 46 C 27 51, 29 56, 30 62 M20 50 C 24 55, 27 59, 30 63 C 33 58, 36 54, 41 50"/></svg>
     </div>
     <p class="erreur" data-erreur="jour" role="alert"></p>
-    <div class="bas">
+    <!-- bas collé : le « + » et les onglets restent à portée, même au format 375 × 812 avec le « ‹ » (27/11) -->
+    <div class="bas collant">
       <button class="plus" data-go="ajout" aria-label="Ajouter">+</button>
       <nav class="onglets" aria-label="Onglets"><button class="on" data-onglet="jour">Jour</button><button data-onglet="semaine">Semaine</button><button data-onglet="moi">Moi</button></nav>
     </div>
@@ -283,33 +287,52 @@
       <svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15 C 6 11, 8 11, 10.5 13.5 C 13 16, 15 15.5 17 12 L 20.5 7.5 M15.8 7.2 L 20.7 7.3 L 20.4 12"/></svg>
       <p><b class="bandeau-titre"></b><span>Une journée ne fait pas la semaine.</span></p>
     </div>
-    <div class="bas"><button class="bouton plein" id="apres-ajout">Retour</button><button class="bouton lien" id="annuler-ajout">Annuler</button></div>
+    <!-- le repas en cours, puis l'invitation à continuer (ajout de Meddy du 27/11) -->
+    <div class="carte resume-repas" id="ajoute-resume" aria-labelledby="t-resume">
+      <h2 class="resume-titre" id="t-resume">&nbsp;</h2>
+      <ul class="resume-lignes" id="resume-lignes"></ul>
+      <p class="resume-total"><span>Total</span><b class="num" id="resume-total">&nbsp;</b></p>
+    </div>
+    <div class="bas collant">
+      <button class="bouton magie" id="encore"><span class="signe" aria-hidden="true">+</span><span id="encore-texte">Ajouter un autre aliment</span></button>
+      <button class="bouton second" id="apres-ajout">Terminer</button>
+      <button class="bouton lien" id="annuler-ajout">Annuler</button>
+    </div>
   </section>
 
   <!-- DÉTAIL D'UN REPAS -->
   <section class="screen" data-id="repas" aria-labelledby="t-repas">
     <button class="retour" data-retour>‹ Retour</button>
     <h1 class="titre titre-moyen" id="t-repas" tabindex="-1">&nbsp;</h1>
+    <!-- repas vide : Merlin a faim (ajout de Meddy du 27/11) ; dessin original servi à part, /illustrations/ -->
+    <div class="faim" id="repas-faim" hidden>
+      <div class="dessin-faim" role="img" aria-label="Merlin assis en tailleur, une assiette vide dans les mains, le ventre qui gargouille et une larme à l'œil"></div>
+      <p class="faim-texte">Merlin a faim…</p>
+      <p class="faim-sous">Rien de noté pour ce repas.</p>
+      <button class="bouton plein" id="faim-ajouter">+ Ajouter un aliment</button>
+    </div>
     <div id="repas-lignes" class="liste-repas carte"></div>
     <p class="erreur" data-erreur="repas" role="alert"></p>
-    <div class="bas"><button class="bouton plein" id="ajouter-au-repas">Ajouter à ce repas</button></div>
+    <div class="bas collant" id="repas-bas"><button class="bouton plein" id="ajouter-au-repas">+ Ajouter à ce repas</button></div>
   </section>
 
   <!-- 7 DERNIERS JOURS -->
   <section class="screen" data-id="semaine" aria-labelledby="t-semaine">
+    <button class="retour" data-retour hidden>‹ Retour</button>
     <h1 class="titre titre-moyen centre-texte" id="t-semaine" tabindex="-1">7 derniers jours</h1>
     <svg class="barres" id="barres" viewBox="0 0 330 150" role="img" aria-label="Calories des 7 derniers jours"></svg>
     <div class="grand num grand-moyen cercle" id="moyenne">—</div>
     <p class="unite" id="moyenne-texte">&nbsp;</p>
     <div id="semaine-liste" class="carte"></div>
     <p class="erreur" data-erreur="semaine" role="alert"></p>
-    <div class="bas">
+    <div class="bas collant">
       <nav class="onglets" aria-label="Onglets"><button data-onglet="jour">Jour</button><button class="on" data-onglet="semaine">Semaine</button><button data-onglet="moi">Moi</button></nav>
     </div>
   </section>
 
   <!-- MOI -->
   <section class="screen" data-id="moi" aria-labelledby="t-moi">
+    <button class="retour" data-retour hidden>‹ Retour</button>
     <h1 class="titre titre-moyen" id="t-moi" tabindex="-1">Moi</h1>
     <div class="moi-liste carte">
       <button class="ligne" data-go="infos"><span>Mes infos</span><span class="gris num" id="moi-poids">—</span></button>
@@ -322,7 +345,7 @@
     </div>
     <p class="erreur" data-erreur="moi" role="alert"></p>
     <p class="doux petit">Aliments : Anses Ciqual 2025 (Etalab 2.0), USDA FoodData Central (CC0), Open Food Facts (ODbL).</p>
-    <div class="bas">
+    <div class="bas collant">
       <nav class="onglets" aria-label="Onglets"><button data-onglet="jour">Jour</button><button data-onglet="semaine">Semaine</button><button class="on" data-onglet="moi">Moi</button></nav>
     </div>
   </section>
@@ -386,6 +409,7 @@
 
   <!-- CONNEXION (compte Google) : bouton officiel de Google Identity Services -->
   <section class="screen ouverture" data-id="connexion" aria-labelledby="t-connexion">
+    <button class="retour" data-retour hidden>‹ Retour</button>
     <div class="poussiere" data-poussiere="26"></div>
     <div class="medaillon"><img src="/logo.svg" width="190" height="206" alt="Merlin : sorcier musclé, l'air fatigué, haltère à la main"></div>
     <h1 class="nom" id="t-connexion" tabindex="-1">Merlin</h1>
@@ -403,6 +427,7 @@
 
   <!-- HORS LIGNE -->
   <section class="screen centre-texte" data-id="horsligne" aria-labelledby="t-horsligne">
+    <button class="retour" data-retour hidden>‹ Retour</button>
     <h1 class="titre haut" id="t-horsligne" tabindex="-1">Pas de réseau.</h1>
     <p class="doux">Merlin a besoin du réseau privé (Tailscale) pour lire et noter tes repas. Rien n'est perdu.</p>
     <div class="bas"><button class="bouton plein" id="reessayer">Réessayer</button></div>

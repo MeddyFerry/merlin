@@ -122,9 +122,18 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   dernière quantité notée par l'utilisateur. Le catalogue étant tout en base `100g`, les portions en ml
   (boissons) ne s'affichent pas ; un libellé avec un chevron (`<`, `>`) est écarté à la construction.
 - **Journal** : une ligne copie nom, source, licence, version et valeurs pour 100 g au moment de l'ajout.
-- **Navigation** (lot web v2) : une entrée d'historique par écran ; le bouton « ‹ Retour », le balayage
-  depuis le bord gauche et le retour du système passent tous par `history.back()` ; un écran qui ne
-  peut pas être rouvert après un rechargement (quantité sans aliment…) retombe sur son parent.
+- **Navigation** (lot web v2, étendue le 27/11, carte `t_2bfb73d1`) : une entrée d'historique par écran,
+  onglets compris, qui garde le jour et le repas affichés ; le bouton « ‹ Retour » (sur chaque écran, caché
+  seulement quand rien n'est derrière), le balayage depuis le bord gauche et le retour du système passent
+  tous par `history.back()` ; un écran qui ne peut pas être rouvert après un rechargement (quantité sans
+  aliment…) retombe sur son parent. Une entrée « garde » sous le premier écran (`{garde: 1}`) : le retour
+  du système y arrive et revient aussitôt (`history.forward()`), l'appli ne se quitte pas par le retour.
+  La feuille « Comment Merlin calcule » a son entrée (`couche`) : le retour la ferme sans quitter l'écran ;
+  « Fermer », le voile ou Échap retirent cette entrée. Après un ajout, « C'est noté » prend la place de la
+  recherche et de la quantité dans l'historique, juste au-dessus de l'écran d'où l'ajout est parti
+  (`history.go` puis `pushState`). Ce qui est en cours de saisie vit dans la page et revient au retour :
+  texte tapé dans le réglage, quantité et repas d'un aliment (même clé d'ajout), filtres de l'export ;
+  Mes infos enregistre la valeur tapée à la sortie du champ, faite avant que l'écran ne se cache.
 - **Sauvegarde** : rien ne vit seulement dans la page. Le brouillon du réglage, le profil, les pesées
   et le journal sont écrits à chaque changement ; un ajout porte une clé tirée par le téléphone
   (`journal.id_client`, unique par utilisateur) : un réessai après une réponse perdue rend la même ligne,
@@ -162,6 +171,11 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   nombres exacts au format `0.0`, jamais de formule).
 - **Logo** : servi tel quel depuis `design/Merlin_Logo.svg` (aucune copie) ; icônes PNG rendues du
   fichier par Chromium (`web/outils/icones.py`).
+- **Illustrations** : dessins originaux au trait, jamais tirés du logo. Ceux du réglage sont dans
+  `index.html` ; « Merlin a faim » (repas vide, 27/11) est un fichier à part,
+  `web/static/illustrations/merlin_faim.svg`, sans couleur écrite (`currentColor` et classes peintes par
+  les jetons d'`app.css`), lu par `fetch` et posé dans la page après retrait de tout script, style, lien ou
+  gestionnaire d'événement (CSP stricte inchangée).
 - **Hors ligne** : le service worker garde la coquille ; les données ne sont jamais en cache.
 - **Direction artistique v3** (Meddy, 26/11) : 80 % nuit, crème et violet, 20 % de signal (menthe pour un
   résultat, doré pour un événement, corail pour un dépassement, bleu clair pour l'information). Chaque
@@ -198,7 +212,7 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
 | 2 | Moteur de calcul : Mifflin-St Jeor × coefficient d'activité, consigne de Meddy du 26/11 ; dépense adaptative abandonnée sauf demande | première version dans le lot web (`web/merlin_web/calcul.py`) |
 | 3 | API + PostgreSQL + authentification | à faire |
 | 4 | Serveur MCP + OAuth 2.1 | à faire |
-| web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11 ; v2 (retour, sauvegarde, compte Google, export, effets) fusionnée ; correctifs de sa relecture (N1 à N3, m1 à m12, Q4) approuvés ; suite de cette relecture (R1, R2, R5) en relecture |
+| web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11 ; v2 (retour, sauvegarde, compte Google, export, effets) fusionnée ; correctifs de sa relecture (N1 à N3, m1 à m12, Q4) approuvés ; v3 en service (b0c2286) ; correctifs de sa relecture (branche `correctifs-v3`) puis retour partout, « C'est noté » qui invite et « Merlin a faim » (branche `retour-v3`, 27/11) en relecture |
 | 5 | Appli iPhone (maquette v3) | à faire, sur le Mac (Xcode) |
 | 6 | HealthKit, Apple Watch | à faire, sur le Mac |
 | 7 | Photo et voix | à faire |

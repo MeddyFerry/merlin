@@ -2,6 +2,43 @@
 
 ## [Non publié]
 
+### Ajouté
+- 2026-11-27 — Demandes de Meddy du 27/11 (carte `t_2bfb73d1`), un test rouge d'abord pour chacune
+  (`web/tests/test_parcours_retour.py`, aux formats 430 × 932 et 375 × 812) :
+  - **Retour en arrière partout** (« j'aimerai pouvoir revenir en arrière à chaque fois ») : un bouton
+    « ‹ Retour » sur chaque écran, onglets Jour, Semaine et Moi compris ; il n'est caché que sur le premier
+    écran de la session (le jour, l'ouverture avant le réglage, la connexion, l'écran hors ligne au
+    lancement), où rien n'est derrière. Les onglets s'empilent : « ‹ » ramène à l'écran d'avant (le jour,
+    ou l'onglet quitté) ; sur Semaine ou Moi sans rien derrière, au jour. « C'est parti » à la fin du
+    réglage aussi : le jour garde un retour vers la cible. Chaque entrée de l'historique garde le jour et
+    le repas affichés (un jour ouvert depuis la semaine revient tel quel).
+  - Le balayage depuis le bord gauche et le retour du système (`history.back`) marchent sur tous ces
+    écrans, et ferment ce qui est posé dessus : bulle d'aide (comptée vue), moments, feuille « Comment
+    Merlin calcule » (qui a maintenant son entrée d'historique : le retour la ferme sans quitter l'écran).
+    Un balayage qui part d'un curseur règle la valeur, pas un retour.
+  - **Jamais hors de l'appli par le retour** : une entrée « garde » sous le premier écran ; le retour du
+    système y arrive, ferme ce qui est ouvert et revient aussitôt. **Aucune saisie perdue** : texte tapé
+    dans le réglage (même pas encore valable, « 250 » cm), quantité et repas choisis pour un aliment
+    (repris si on y revient pendant l'ajout, même clé d'ajout), filtres de l'export, valeur tapée dans Mes
+    infos (enregistrée à la sortie du champ, faite avant de cacher l'écran).
+  - **Après « C'est noté »**, le retour mène à l'écran d'où l'ajout est parti (le jour, ou le détail du
+    repas), plus à la recherche ni à la quantité ; « Annuler » aussi.
+  - **« C'est noté » invite à continuer le repas** (« pas de motion qui m'invite à ajouter un nouvel
+    aliment ») : action principale « + Ajouter un autre aliment au midi » (violet, léger rebond et
+    poussière qui s'échappe du « + », une fois, moins d'une seconde, coupés par « réduire les
+    animations »), qui rouvre la recherche sur le même repas, champ vide et clavier ouvert ; action
+    secondaire « Terminer le midi », vers le jour ; au-dessus, le résumé du repas (aliments, quantités,
+    total). Trois aliments d'affilée au même repas sans repasser par le jour.
+  - **Repas vide : Merlin a faim** : à la place de « Rien pour l'instant. », un dessin original au trait
+    (`web/static/illustrations/merlin_faim.svg` : Merlin assis en tailleur, assiette vide, ventre qui
+    gargouille, une larme, chapeau qui glisse ; 132 px de haut, texte alternatif), « Merlin a faim… » et
+    un seul bouton, « + Ajouter un aliment », qui ouvre la recherche sur ce repas ; le chapeau s'affaisse
+    une fois à l'arrivée (0,7 s). Le logo n'est ni touché ni repris (aucun tracé commun, vérifié par le
+    test). Le dessin est dans la coquille hors ligne (service worker `merlin-coquille-v4`).
+  - Détail d'un repas non vide : « + Ajouter à ce repas » reste visible en bas, même quand la liste défile
+    (bas collé à l'écran). Le « + » et les onglets du jour, de la semaine et de Moi aussi : à 375 × 812, les
+    onglets du jour sortaient déjà de l'écran avant cette carte.
+
 ### Corrigé
 - 2026-11-27 — Relecture en aveugle `t_51495c29` des correctifs ci-dessous (1 important, 2 mineurs), un
   test rouge d'abord pour chacun (`web/tests/test_parcours_relecture_v3_suite.py`, `test_recherche.py`) :

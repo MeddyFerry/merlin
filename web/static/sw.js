@@ -1,7 +1,7 @@
 /* Service worker de Merlin : garde la coquille de l'appli pour l'écran hors ligne.
    Les données (/api/) ne sont jamais mises en cache : toujours le réseau. */
 "use strict";
-const VERSION = "merlin-coquille-v3";
+const VERSION = "merlin-coquille-v4"; // v4 : retour partout, Merlin a faim (27/11)
 const COQUILLE = [
   "/",
   "/app.css",
@@ -18,6 +18,7 @@ const COQUILLE = [
   "/traits/fleche.svg",
   "/traits/coche.svg",
   "/traits/etoile.svg",
+  "/illustrations/merlin_faim.svg",
   "/lecteur-code.js",
   "/vendor/zxing/zxing.min.js",
 ];

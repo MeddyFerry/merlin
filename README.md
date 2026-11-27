@@ -96,7 +96,12 @@ python3 -m merlin_web \
   (provenance, empreintes et procédure de mise à jour dans `PROVENANCE.md`). Le manifeste lu par OSV-Scanner et `failles` est dans `web/dependances-js/` (verrou npm). Pour
   le régénérer : `npm install --package-lock-only --ignore-scripts`. Jamais de `npm install` complet dans
   ce dossier.
-- Retour : bouton « ‹ Retour », balayage depuis le bord gauche, ou retour du système (historique).
+- Retour : bouton « ‹ Retour » sur chaque écran (caché seulement sur le premier écran de la session),
+  balayage depuis le bord gauche, ou retour du système (historique) ; il ferme aussi une bulle, un moment
+  ou la feuille, ne fait jamais sortir de l'appli et ne perd aucune saisie. Après « C'est noté », il mène
+  à l'écran d'où l'ajout est parti ; « + Ajouter un autre aliment au … » continue le même repas.
+- Repas vide : « Merlin a faim… », dessin original `web/static/illustrations/merlin_faim.svg` (le logo
+  n'est jamais retouché ni repris).
 - Direction artistique v3 (Meddy, 26/11) : jetons de couleur uniques dans `:root` de `app.css` (nuit, crème,
   violet pour l'action ; menthe, doré, corail, bleu clair pour le signal), contrastes WCAG recalculés par
   `tests/test_couleurs.py` et mesurés sur chaque texte affiché par `tests/test_parcours_v3.py` ; traits faits

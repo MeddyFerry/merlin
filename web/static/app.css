@@ -96,10 +96,21 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .bouton{height:56px;border-radius:28px;width:100%;font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none}
 .bouton.plein,.bouton.magie,.bouton.clair{background:var(--violet);color:var(--blanc);box-shadow:0 12px 26px -14px var(--ombre-violet)}
 .bouton.lien{height:44px;color:var(--brume);font-weight:500;font-size:14px}
+/* action secondaire visible, sans concurrencer l'action principale (« Terminer le midi ») */
+.bouton.second{background:transparent;border:2px solid var(--brume);color:var(--creme)}
+.bouton .signe{font-size:26px;line-height:1;margin-top:-3px}
+/* « + Ajouter un autre aliment à la collation » : sur deux lignes s'il le faut, jamais coupé */
+#encore{height:auto;min-height:56px;padding:8px 22px;gap:8px;line-height:1.25;text-align:center}
+/* invitation à continuer le repas (« C'est noté », 27/11) : léger rebond, une fois ; poussière du « + » en JS */
+.bouton.invite{animation:invite .6s cubic-bezier(.3,1.5,.5,1) .1s 1 backwards}
+@keyframes invite{0%{transform:none}30%{transform:translateY(-7px) scale(1.03)}60%{transform:translateY(1px) scale(.99)}100%{transform:none}}
 .bouton.lien.fleche::after{content:"";width:26px;height:14px;background:var(--violet-nuit);
   -webkit-mask:url(/traits/fleche.svg) no-repeat center/contain;mask:url(/traits/fleche.svg) no-repeat center/contain}
 .bouton:disabled{opacity:.5;cursor:default}
 .bas{margin-top:auto;display:flex;flex-direction:column;gap:6px;padding-top:18px}
+/* bas collé à l'écran : l'action reste visible quand la liste défile (détail d'un repas, « C'est noté ») */
+.bas.collant{position:sticky;bottom:0;z-index:2;margin:auto -26px calc(-26px - env(safe-area-inset-bottom));
+  padding:18px 26px calc(18px + env(safe-area-inset-bottom));background-image:linear-gradient(to bottom,transparent,var(--nuit) 16px)}
 .grand{font-family:var(--titre);font-size:88px;line-height:1;text-align:center;letter-spacing:-1px;font-weight:700;color:var(--creme)}
 .grand small{font-size:26px;letter-spacing:0}
 .unite{text-align:center;color:var(--brume);margin-top:6px}
@@ -403,3 +414,26 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appea
 .pesees li{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--creme-2);font-size:15px}
 .pesees li:last-child{border-bottom:0}
 #moi-compte .pastille{margin:0}
+
+/* ---- retour partout, « C'est noté » qui invite à continuer, Merlin a faim (carte t_2bfb73d1, 27/11) ---- */
+.screen[data-id="ajoute"] .coche{margin:22px auto 6px;width:96px;height:72px}
+.resume-repas{margin-top:18px;text-align:left;padding:10px 18px 6px}
+.resume-titre{font-family:var(--titre);font-size:20px;line-height:1.2;padding:4px 0 2px}
+.resume-lignes{list-style:none}
+.resume-lignes li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 0;border-bottom:1px solid var(--creme-2);font-size:15px}
+.resume-lignes .nom{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.resume-lignes .num{color:var(--encre-douce);white-space:nowrap;font-size:14px}
+.resume-total{display:flex;justify-content:space-between;padding:10px 0 6px;font-weight:700;font-size:16px}
+.faim{display:flex;flex-direction:column;align-items:center;text-align:center;margin-top:10px}
+.dessin-faim{height:132px;color:var(--creme)}
+.dessin-faim svg{display:block;height:100%;width:auto;overflow:visible}
+.dessin-faim .a-violet{stroke:var(--violet-nuit)}
+.dessin-faim .p-violet{stroke:var(--violet-nuit);fill:var(--violet-nuit)}
+.dessin-faim .a-dore{stroke:var(--dore)}
+.dessin-faim .p-dore{stroke:var(--dore);fill:var(--dore)}
+/* le chapeau s'affaisse à l'arrivée : 0,7 s, une fois ; « réduire les animations » le laisse posé */
+.dessin-faim .chapeau{transform-box:fill-box;transform-origin:10% 100%;animation:affaisse .7s cubic-bezier(.45,0,.55,1.35) .2s 1 backwards}
+@keyframes affaisse{from{transform:rotate(10deg) translate(1px,-5px)}to{transform:none}}
+.faim-texte{font-family:var(--titre);font-size:24px;line-height:1.15;color:var(--creme);margin-top:10px}
+.faim-sous{font-size:14px;color:var(--brume);margin-top:4px}
+.faim .bouton{margin-top:20px}
