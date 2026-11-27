@@ -162,6 +162,9 @@
     web v5) et m5 (« C'est bien ça » écrit les quantités une à une : une panne au milieu laisse le repas à moitié
     confirmé, un second toucher répare). La question Q1 de la relecture (un repas prévu jamais confirmé compte une
     fois son jour passé) attend Meddy : rien n'a changé là-dessus.
+  - Non corrigé, antérieur au lot (vu sur `d61c784`) : `test_navigateur.Parcours.test_1_parcours_complet` s'arrête
+    parfois 30 s sur « Que Merlin calcule » (o3 de la relecture) ; rejoué seul sur `a513ec2`, 1 fois sur 8 ; cause
+    non établie (preuves `lot-web-v5/correctifs_t_62705c22/`, `LISEZMOI.md`).
   - Coquille hors ligne `merlin-coquille-v9`.
 - 2026-11-27 — Report de `retour-v3` (`main` à `52ca668` : borne de l'historique, brouillon d'un réglage fini)
   dans le lot web v4 (carte `t_d4dd7ad8`, branche `lot-web-v4-report` partie de `lot-web-v4` à `f85ad6a`) :
