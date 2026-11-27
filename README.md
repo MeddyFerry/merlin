@@ -152,12 +152,18 @@ python3 -m merlin_web \
     « Comme d'habitude ? » le complète. Sur un repas rempli, « Copier ce repas vers… » : un autre repas,
     demain, ou plusieurs jours d'un coup (cases Lun → Dim, cette semaine et la suivante) pour le meal prep.
     Les copies recopient les valeurs enregistrées dans le journal ; « Annuler » juste après (sur « C'est
-    noté », ou dans le bandeau d'une copie).
+    noté », ou dans le bandeau d'une copie, posé sous le titre de l'écran : il ne couvre jamais « ‹ Retour »).
+    Un geste = une copie : un double toucher ne copie pas deux fois ; si le réseau coupe pendant une copie,
+    l'écran dit qu'elle est peut-être faite, et toucher à nouveau ne la double pas. Le résumé de « Copier
+    vers… » nomme les jours cochés (« du … au … » seulement pour des jours qui se suivent) ; « Demain »,
+    coché par défaut, laisse la place au premier jour coché à la main.
   - **Hub du jour** : sous l'anneau, six pastilles (protéines, lipides, glucides consommés / visés, dépense
     active, pas, poids du jour). Cibles des lipides (35 % de la cible du jour) et des glucides (le reste) :
     hypothèse à confirmer par Meddy, comme les protéines (voir ARCHITECTURE.md).
   - **Écran Poids** (pastille du poids, ou Moi → Poids) : poids actuel, moyenne 7 jours, courbe 30 ou
-    90 jours, progression vers l'objectif, pesée du jour en un geste (− et + de 100 g, « Noter ma pesée »).
+    90 jours, progression vers l'objectif, pesée d'aujourd'hui en un geste (− et + de 100 g, « Noter ma
+    pesée ») ; une valeur tapée pendant le chargement reste. Sur un jour passé, la pastille vide du poids dit
+    « voir mon poids » : la pesée se note toujours pour aujourd'hui.
   - **Apple Santé** (Moi → Apple Santé) : voir la procédure ci-dessous.
 
 ## Apple Santé : dépense, pas et poids
@@ -177,8 +183,9 @@ jour disent « relier Apple Santé ».
    (help.healthyapps.dev, mises à jour le 31/10/2026) :
    - Export → Automated → New Automation ; Automation Type : **REST API** ;
    - URL : l'adresse ci-dessus ; HTTP Headers : clé `Authorization`, valeur `Bearer <ton jeton>` ;
-   - Data Type : **Health Metrics** ; Select Health Metrics : Active Energy, Resting Energy (`basal_energy_burned`),
-     Step Count, Weight & Body Mass ;
+   - Data Type : **Health Metrics** ; Select Health Metrics : Active Energy, Basal Energy Burned
+     (`basal_energy_burned`, nom de la liste « Supported Data and Metrics » de la doc), Step Count, Weight & Body
+     Mass ;
    - Export Format **JSON**, Export Version **Version 2**, Date Range **Default** (hier et aujourd'hui) ou
      **Today**, **Summarize Data** activé, Time Grouping **Day** ; Sync Frequency : par exemple toutes les
      heures ; Enabled, puis Update ;
@@ -192,8 +199,13 @@ jour disent « relier Apple Santé ».
      d'iOS ne regroupe pas). Même chose pour « Pas » ; pour « Poids », le plus récent, une seule valeur ;
    - Obtenir le contenu de l'URL : l'adresse ci-dessus ; « En afficher plus » → méthode **POST** ; en-tête
      `Authorization` = `Bearer <ton jeton>` ; Demander le corps : **JSON**, champs
-     `energie_active_kcal`, `pas`, `poids_kg` (nombres, virgule acceptée), et `date` (AAAA-MM-JJ,
-     facultatif : aujourd'hui par défaut) ;
+     `energie_active_kcal`, `pas`, `poids_kg`, et `date` (AAAA-MM-JJ, facultatif : aujourd'hui par défaut).
+     Un nombre peut venir en texte : virgule ou point décimal (« 512,5 »), espaces de milliers (« 8 432 »), et
+     son unité, lue et convertie : kcal ou kJ pour l'énergie (« 2000 kJ » → 478 kcal), kg, lb ou g pour le
+     poids (« 185 lb » → 83,9 kg), rien ou « pas » pour les pas. Une autre unité (« 13 st », « 300 W ») : la
+     valeur est écartée et comptée (« unité inconnue » dans `detail_ignores`). Les pas sont un nombre entier :
+     « 8,432 » et « 8.432 » s'y lisent 8 432 ; une énergie écrite ainsi (« 2,000 kcal ») est ambiguë, donc
+     écartée et comptée ; un poids garde sa virgule (« 84,215 ») ;
    - Automatisation personnelle (onglet Automatisation) : chaque jour à 21 h, exécuter ce raccourci.
 5. **Vérifier** depuis le VPS (le jeton n'est jamais écrit dans un fichier ni dans une note) :
 
@@ -210,9 +222,12 @@ Ce que Merlin fait de ce qu'il reçoit (`merlin_web/sante.py`, `donnees.ecrire_s
   l'envoi) ; un champ absent garde sa valeur ; les points d'un même jour s'additionnent (dépense, pas) ;
 - le poids reçu devient la pesée du jour (origine « sante »), une seule par jour ; une pesée notée à la main
   le même jour prime toujours, avant comme après ; la pesée reçue la plus récente met le profil à jour ;
-- unités converties (kJ → kcal, lb → kg) ; une valeur hors bornes, une date impossible ou à plus d'un jour
-  devant, une mesure inconnue sont écartées et comptées dans `ignores` ; un corps illisible : 400 ; sans
-  jeton valable : 401 ; plus de 1 Mio : 413, refusé sur l'en-tête avant toute lecture.
+- unités converties (kJ → kcal, lb → kg, g → kg), dans les deux formats ; une valeur hors bornes (un entier
+  géant compris), une date impossible ou à plus d'un jour devant, une mesure ou une unité inconnue sont
+  écartées et comptées dans `ignores` ; un corps illisible : 400 ; sans jeton valable : 401 ; plus de 1 Mio :
+  413, refusé sur l'en-tête avant toute lecture.
+- un réglage refait le jour d'une pesée reçue de Santé, avec un autre poids : la pesée du réglage remplace celle
+  de Santé (une seule pesée ce jour-là, la manuelle).
 
 Tests :
 

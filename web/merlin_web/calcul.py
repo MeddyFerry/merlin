@@ -73,7 +73,10 @@ def _nombre(d: dict, cle: str) -> float:
                 raise ReglageInvalide(f"{cle} : nombre attendu") from None
         else:
             raise ReglageInvalide(f"{cle} : nombre attendu")
-    v = float(v)
+    try:
+        v = float(v)
+    except OverflowError:  # entier géant (400 chiffres) : hors bornes, jamais une erreur interne (relecture v4, m3)
+        raise ReglageInvalide(f"{cle} : nombre attendu") from None
     if not math.isfinite(v):
         raise ReglageInvalide(f"{cle} : nombre attendu")
     if cle in BORNES:

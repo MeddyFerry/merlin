@@ -488,6 +488,16 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appea
 .pastille-hub[data-etat="vide"] .pastille-valeur{font-size:13px}
 .pastille-hub[data-etat="vide"] .picto-hub{width:13px;height:13px}
 button.pastille-hub{cursor:pointer;width:100%}
+/* jusqu'à 400 px de large (375 × 812, 390 × 844) : trois chiffres de chaque côté (« 201 / 139 g ») et la coche d'une
+   cible atteinte tiennent dans le tiers de l'écran, sans « … » (relecture v4, m1) ; une pastille vide garde ses
+   réglages plus haut */
+@media (max-width:400px){
+  .pastille-hub{padding:6px 6px}
+  .pastille-hub .pastille-valeur{font-size:13.5px}
+  .pastille-hub .pastille-nom{gap:3px;font-size:10.5px}
+  .pastille-hub .picto-hub{width:13px;height:13px}
+  .pastille-hub .coche-hub{width:11px;height:11px}
+}
 /* scintillement à l'atteinte d'une cible : une fois, 0,8 s */
 .pastille-hub::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:radial-gradient(circle at 30% 40%,var(--lueur),transparent 60%);opacity:0;pointer-events:none}
 .pastille-hub.scintille::after{animation:scintille-pastille .8s ease-out 1}
@@ -515,6 +525,9 @@ button.pastille-hub{cursor:pointer;width:100%}
 /* « Comme d'habitude ? » sur « C'est noté » : discrète, une carte qui se déplie */
 .habitude{margin-top:12px;padding:0;text-align:left;border:1.5px dashed var(--violet-txt);border-radius:20px}
 .habitude-titre{color:var(--violet-txt)}
+/* « Compléter le soir » : action secondaire sur la carte crème ; « + Ajouter un autre aliment » reste la seule action
+   principale de « C'est noté », carte dépliée ou non (relecture v4, m2) */
+.habitude .bouton.second{color:var(--nuit);border-color:var(--encre-douce);height:48px}
 
 /* ---- copier ce repas vers… ---- */
 .copie-semaine{display:flex;align-items:center;justify-content:space-between;margin-top:6px}
@@ -530,8 +543,9 @@ button.pastille-hub{cursor:pointer;width:100%}
 .copie-lignes{margin-top:4px}
 #repas-bas .bouton.second{height:48px}
 
-/* ---- bandeau d'annulation (copie faite) : en haut, jamais sur une action du bas ---- */
-.toast{position:fixed;left:16px;right:16px;top:calc(12px + env(safe-area-inset-top));z-index:60;max-width:448px;margin:0 auto;display:flex;align-items:center;
+/* ---- bandeau d'annulation (copie faite) : dans l'écran, sous le titre (relecture v4, I3) ; il ne couvre ni
+   « ‹ Retour », ni le titre, ni une action du bas ---- */
+.toast{position:relative;margin:0 0 12px;display:flex;align-items:center;
   gap:10px;padding:8px 8px 8px 16px;border-radius:18px;background-color:var(--creme);background-image:var(--papier);color:var(--nuit);
   box-shadow:0 14px 30px -14px var(--ombre);font-size:15px;font-weight:600}
 .toast p{flex:1}

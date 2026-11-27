@@ -43,6 +43,7 @@ DUREE_SESSION = timedelta(days=90)
 COPIE_LIGNES_MAX = 40        # aliments d'un repas copié
 COPIE_DESTINATIONS_MAX = 14  # deux semaines d'un même repas (meal prep)
 RETRAIT_MAX = 600
+ID_MIN, ID_MAX = -(2 ** 63), 2 ** 63 - 1  # entiers de SQLite : un identifiant au-delà est refusé (400), jamais 500
 _LOT = re.compile(r"^[A-Za-z0-9-]{8,40}$")
 CHAMPS_SANTE = ("energie_active_kcal", "energie_repos_kcal", "pas")
 
@@ -225,7 +226,8 @@ class Donnees:
     def ecrire_profil(self, user_id: int, reglage: Reglage, calcul: dict, *, jour: Optional[date] = None,
                       garder_brouillon: bool = False) -> dict:
         """Écrit le réglage et sa cible ; un poids différent de la dernière pesée devient une pesée
-        du jour ; le brouillon du réglage, devenu inutile, est effacé, sauf quand c'est une pesée qui
+        du jour, notée à la main (une pesée reçue de Santé ce jour-là part : la saisie manuelle prime, relecture v4,
+        m5) ; le brouillon du réglage, devenu inutile, est effacé, sauf quand c'est une pesée qui
         met le profil à jour (`garder_brouillon`) : un réglage refait et en cours reste (relecture v2, m7)."""
         jour = jour or date.today()
         with self.reserve.connexion() as cx, cx:
@@ -240,6 +242,10 @@ class Donnees:
                  calcul["proteines_g"], _maintenant()))
             derniere = self._derniere_pesee(cx, user_id)
             if derniere is None or not math.isclose(derniere["poids_kg"], reglage.poids_kg, abs_tol=1e-9):
+                # poids saisi au réglage : une pesée manuelle ; celle reçue de Santé le même jour part, comme pour
+                # une pesée notée à la main (relecture v4, m5 : une seule pesée ce jour-là)
+                cx.execute("DELETE FROM pesee WHERE user_id = ? AND jour = ? AND origine = 'sante'",
+                           (user_id, jour.isoformat()))
                 cx.execute("INSERT INTO pesee(user_id, jour, poids_kg, cree_le) VALUES (?, ?, ?, ?)",
                            (user_id, jour.isoformat(), reglage.poids_kg, _maintenant()))
             if not garder_brouillon:
@@ -320,9 +326,10 @@ class Donnees:
         lève CleDejaPrise. ``avec_statut`` : rend (ligne, nouvelle)."""
         if not aliment or not aliment.get("cle"):
             raise EntreeInvalide("aliment inconnu")
-        if isinstance(quantite, bool) or not isinstance(quantite, (int, float)) or not math.isfinite(quantite):
+        if isinstance(quantite, bool) or not isinstance(quantite, (int, float)):
             raise EntreeInvalide("quantité : nombre attendu")
-        if not 0 < quantite <= QUANTITE_MAX:
+        # la borne d'abord : un entier géant se compare sans erreur, math.isfinite le refuserait par OverflowError
+        if not 0 < quantite <= QUANTITE_MAX or not math.isfinite(quantite):
             raise EntreeInvalide(f"quantité : entre 0 et {QUANTITE_MAX:g}")
         if repas not in REPAS:
             raise EntreeInvalide("repas : " + ", ".join(REPAS))
@@ -533,8 +540,11 @@ class Donnees:
         for x in lignes:
             if not isinstance(x, dict) or isinstance(x.get("id"), bool) or not isinstance(x.get("id"), int):
                 raise EntreeInvalide("lignes : {id, quantite} attendus")
+            if not ID_MIN <= x["id"] <= ID_MAX:  # relecture v4, m3 : SQLite lèverait OverflowError
+                raise EntreeInvalide("lignes : identifiant hors bornes")
             q = x.get("quantite")
-            if isinstance(q, bool) or not isinstance(q, (int, float)) or not math.isfinite(q) or not 0 < q <= QUANTITE_MAX:
+            # la borne avant math.isfinite : un entier géant le ferait lever (relecture v4, m3)
+            if isinstance(q, bool) or not isinstance(q, (int, float)) or not 0 < q <= QUANTITE_MAX or not math.isfinite(q):
                 raise EntreeInvalide(f"quantité : nombre entre 0 et {QUANTITE_MAX:g}")
             demandes.append((x["id"], float(q)))
         destinations = []
@@ -586,8 +596,8 @@ class Donnees:
     def retirer_lignes(self, user_id: int, ids: list) -> int:
         """Retire des lignes de cet utilisateur (annulation d'une copie) ; rend le nombre retiré."""
         if not isinstance(ids, list) or len(ids) > RETRAIT_MAX or not all(
-                isinstance(i, int) and not isinstance(i, bool) for i in ids):
-            raise EntreeInvalide(f"ids : liste d'entiers ({RETRAIT_MAX} au plus)")
+                isinstance(i, int) and not isinstance(i, bool) and ID_MIN <= i <= ID_MAX for i in ids):
+            raise EntreeInvalide(f"ids : liste d'entiers ({RETRAIT_MAX} au plus, de −2^63 à 2^63 − 1)")
         with self.reserve.connexion() as cx, cx:
             return sum(cx.execute("DELETE FROM journal WHERE id = ? AND user_id = ?", (i, user_id)).rowcount for i in ids)
 

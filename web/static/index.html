@@ -304,7 +304,7 @@
       <button class="habitude-tete" aria-expanded="false" aria-controls="habitude-detail"><span class="habitude-titre">Comme d'habitude&nbsp;?</span><span class="habitude-resume" id="habitude-resume">&nbsp;</span><b class="num suggestion-kcal" id="habitude-kcal">&nbsp;</b></button>
       <div class="habitude-detail" id="habitude-detail" hidden>
         <ul class="lignes-copie" id="habitude-lignes"></ul>
-        <button class="bouton plein" id="completer">Compléter</button>
+        <button class="bouton second" id="completer">Compléter</button>
       </div>
     </div>
     <p class="erreur" data-erreur="ajoute" role="alert"></p>
@@ -431,7 +431,7 @@
     </div>
     <svg class="courbe" id="courbe" viewBox="0 0 330 150" role="img" aria-label="Courbe du poids"></svg>
     <p class="courbe-vide" id="courbe-vide" hidden>Pas encore de pesée sur cette période.</p>
-    <h2 class="sous-titre"><label for="pesee-jour">Pesée du jour</label></h2>
+    <h2 class="sous-titre"><label for="pesee-jour">Pesée d'aujourd'hui</label></h2>
     <div class="pesee-geste">
       <button type="button" class="pas-pesee" id="pesee-moins" aria-label="100 grammes de moins">−</button>
       <input id="pesee-jour" class="num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-describedby="aide-pesee"><span>kg</span>
@@ -461,7 +461,7 @@
     <ol class="etapes">
       <li>Automations → nouvelle automatisation <b>REST API</b>.</li>
       <li>URL : l'adresse ci-dessus ; en-tête <code>Authorization</code> = <code>Bearer</code> + ton jeton.</li>
-      <li>Format JSON, données « Health Metrics » : Active Energy, Resting Energy, Step Count, Weight &amp; Body Mass ; regroupement par jour.</li>
+      <li>Format JSON, données « Health Metrics » : Active Energy, Basal Energy Burned, Step Count, Weight &amp; Body Mass ; regroupement par jour.</li>
     </ol>
     <h2 class="sous-titre">Ou avec Raccourcis</h2>
     <ol class="etapes">
@@ -539,7 +539,8 @@
 <!-- moments (lot web v3) : cartes qui se posent, < 2 s, toucher pour passer ; décoratives pour les lecteurs
      d'écran, qui lisent la même phrase dans #annonce ; coupées si « réduire les animations » -->
 <div class="moments" id="moments" aria-hidden="true"></div>
-<!-- copie faite (lot web v4) : bandeau d'annulation, en haut, quelques secondes -->
+<!-- copie faite (lot web v4) : bandeau d'annulation, quelques secondes ; posé dans l'écran, sous le titre, quand il
+     s'affiche (relecture v4, I3) -->
 <div class="toast" id="toast" role="status" hidden><p id="toast-texte"></p><button class="bouton lien" id="toast-annuler" type="button">Annuler</button></div>
 <p class="sr" id="annonce" role="status" aria-live="polite"></p>
 

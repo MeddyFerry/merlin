@@ -78,6 +78,44 @@
     rouge d'abord).
 
 ### Corrigé
+- 2026-11-27 — Relecture en aveugle `t_578495a7` du lot web v4 (3 importants, 9 mineurs ; carte de correction
+  `t_9ad0a9e6`), un test rouge d'abord pour chacun (`web/tests/test_parcours_v4_relecture.py` aux formats
+  430 × 932 et 375 × 812, `web/tests/test_v4_relecture.py`) :
+  - **I1, un double toucher copiait deux fois** (« Ajouter au midi » d'un repas repris, second toucher de sa
+    carte, « Compléter », « Copier sur 4 jours » : 4 lignes au lieu de 2, et sur plusieurs jours deux retours
+    qui effaçaient le bandeau « Annuler »). Un geste = une copie : le bouton touché est coupé pendant l'appel
+    et tout autre geste de copie est ignoré tant qu'il dure.
+  - **I2, réponse perdue** : « Pas de réseau : rien n'est copié » alors que la copie était arrivée, puis un
+    nouvel essai qui doublait (clé de lot neuve). La clé de lot reste celle de la copie en cours (mêmes lignes,
+    mêmes repas visés) jusqu'à sa réussite : le serveur rend les lignes déjà copiées ; le message dit « la
+    copie est peut-être faite […] rien ne sera copié deux fois ».
+  - **I3, bandeau sur « ‹ Retour »** pendant 8 s (et sur le titre ; toucher refusé). Le bandeau se pose dans
+    l'écran, sous le titre : il ne couvre ni le « ‹ », ni le titre, ni une action du bas.
+  - **m1** : à 375 px, « 201 / 139… » et la coche des protéines coupée. Jusqu'à 400 px de large, pastilles
+    resserrées : trois chiffres de chaque côté et la coche tiennent.
+  - **m2** : « Comme d'habitude ? » dépliée montrait deux actions principales ; « Compléter le soir » devient
+    secondaire (bordure, texte nuit sur la carte crème).
+  - **m3** : un entier géant (400 chiffres, identifiant ≥ 2^63) rendait 500 avec une trace, sur
+    `/api/sante`, `/api/repas/copier`, `/api/journal/retirer`, et (vu en corrigeant) `/api/journal`,
+    `/api/pesees`, `/api/profil` : 400, ou valeur écartée et comptée (Santé).
+  - **m4** : format simple du raccourci, l'unité écrite était ignorée (« 185 lb » lu 185 kg, « 2000 kJ »
+    lu 2000 kcal, « 8,432 » lu 8 pas) : unité connue convertie, autre unité écartée et comptée, milliers à
+    l'anglaise lus pour les pas, énergie ambiguë écartée ; README et en-tête de `sante.py` accordés.
+  - **m5** : un réglage refait le jour d'une pesée reçue de Santé laissait deux pesées : la pesée du réglage
+    remplace celle de Santé.
+  - **m6** : sur un jour passé, la pastille vide du poids disait « touche pour peser » et la pesée partait sur
+    aujourd'hui : elle dit « voir mon poids », et l'écran Poids « Pesée d'aujourd'hui ». Vu en corrigeant :
+    une pesée tapée pendant le chargement de l'écran Poids était remplacée à l'arrivée des données ; elle
+    reste.
+  - **m7** : résumé « 4 jours : du sam. 28 nov. au mer. 2 déc. » avec un dimanche non coché : les jours
+    cochés sont nommés, « du … au … » seulement pour trois jours ou plus qui se suivent ; « Demain », coché
+    par défaut, laisse la place au premier jour coché à la main.
+  - **m8** : « Resting Energy » → « Basal Energy Burned », nom de la doc officielle de Health Auto Export
+    (« Supported Data and Metrics »), dans le README et l'écran Apple Santé.
+  - **m9** : « Annuler » de « C'est noté » retirait l'entrée à annuler avant l'appel : après un échec, le
+    second « Annuler » retirait le premier aliment au lieu du complément, ou une seule ligne d'un repas
+    repris. L'entrée ne part qu'une fois retirée ; le bouton est coupé pendant l'appel.
+  - Coquille hors ligne `merlin-coquille-v6`.
 - 2026-11-27 — Relecture en aveugle `t_51495c29` des correctifs ci-dessous (1 important, 2 mineurs), un
   test rouge d'abord pour chacun (`web/tests/test_parcours_relecture_v3_suite.py`, `test_recherche.py`) :
   - **N1, cercle hors de l'écran** : le cercle de m7 (1,56 fois la largeur du nombre) sortait de l'écran

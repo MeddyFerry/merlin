@@ -103,6 +103,7 @@
     copie: null, // « Copier ce repas vers… » en cours : source, repas visé, jours cochés, semaine affichée
     poidsPeriode: 30, // courbe du poids : 30 ou 90 jours
     toast: null, // copie qu'on peut encore annuler : { ids }
+    lotCopie: null, // clé de lot de la copie en cours, gardée jusqu'à sa réussite : { cle, lot } (relecture v4, I2)
   };
 
   // ---------- outils
@@ -840,7 +841,10 @@
       macro("proteines", "protéines"), macro("lipides", "lipides"), macro("glucides", "glucides"),
       mesure("energie", "dépense", s.energie_active_kcal, "kcal", ent, santeInvite, "sante"),
       mesure("pas", "pas", s.pas, "", ent, santeInvite, "sante"),
-      mesure("poids", "poids", j.poids ? j.poids.jour_kg : null, "kg", dec, "touche pour peser", "balance"),
+      // jour passé : la pesée se note pour aujourd'hui ; l'invitation ne promet pas une pesée de ce jour-là
+      // (relecture v4, m6)
+      mesure("poids", "poids", j.poids ? j.poids.jour_kg : null, "kg", dec,
+        j.date < aujourdhui() ? "voir mon poids" : "touche pour peser", "balance"),
     ];
   }
   // un nombre qui monte de « de » à « a » en 0,6 s (requestAnimationFrame), puis s'arrête
@@ -881,7 +885,7 @@
       if (m.etat === "vide") {
         p.append(el("span", { class: "pastille-nom" }, svgHub(PICTOS_HUB[m.k], "picto-hub"), valeur, el("span", { texte: m.nom })),
           el("span", { class: "pastille-invite", texte: m.invite }));
-        p.setAttribute("aria-label", `${majuscule(m.nom)} : rien pour l'instant, ${m.invite}`);
+        p.setAttribute("aria-label", `${majuscule(m.nom)} : rien ${j.date < aujourdhui() ? "ce jour-là" : "pour l'instant"}, ${m.invite}`);
       } else {
         p.append(valeur, nom);
         if (m.go) p.setAttribute("aria-label", `${majuscule(m.nom)} : ${m.fmt(m.n)}${m.unite ? ` ${m.unite}` : ""}`);
@@ -1207,10 +1211,11 @@
         ajouter.textContent = `Ajouter ${AU_REPAS[repas]} · ${t == null ? "—" : ent(t)} kcal`;
         ajouter.disabled = t == null;
       };
-      const toutAjouter = action(async () => {
+      // un geste = une copie (relecture v4, I1) : la carte et son bouton sont coupés pendant l'appel
+      const toutAjouter = uneCopie(async () => {
         const lignes = lignesAEnvoyer(sug.lignes, champs);
         await reprendRepas(lignes, repas, c, ajouter);
-      }, "ajout");
+      }, "ajout", () => [ajouter, tete], majTotal);
       tete.addEventListener("click", () => {
         if (tete.getAttribute("aria-expanded") === "true") return toutAjouter(); // second toucher : tout le repas
         for (const x of cartes) { x.tete.setAttribute("aria-expanded", "false"); x.detail.hidden = true; }
@@ -1244,13 +1249,44 @@
     }
     if (bouton && bouton.isConnected) poudre(bouton, 16, false, VIOLETS());
   }
-  async function copie(lignes, vers) {
+  // Une copie (relecture v4, I1 et I2) : un geste = une copie. Pendant l'appel, le bouton touché est coupé et tout
+  // autre geste de copie est ignoré (double toucher). La clé de lot reste celle de la copie en cours (mêmes lignes,
+  // mêmes repas visés) jusqu'à sa réussite, comme `etat.idAjout` pour un aliment : après une réponse perdue, le
+  // nouvel essai porte le même lot et le serveur rend les lignes déjà copiées (200), sans doublon. Une quantité
+  // corrigée entre-temps ne change pas le lot : si la copie était arrivée, ce sont ses lignes qui s'affichent.
+  // boutons : ceux du geste, coupés pendant l'appel ; maj : remet leur état ensuite (jours ou quantités changés
+  // pendant l'appel compris)
+  let copieEnCours = false;
+  const uneCopie = (fn, zone, boutons, maj) => action(async (...a) => {
+    if (copieEnCours) return;
+    copieEnCours = true;
+    const bs = boutons();
+    for (const b of bs) b.disabled = true;
     try {
-      return await api("POST", "/api/repas/copier", { lignes, vers, lot: nouvelId() });
+      await fn(...a);
+    } finally {
+      copieEnCours = false;
+      for (const b of bs) b.disabled = false;
+      maj();
+    }
+  }, zone);
+  async function copie(lignes, vers) {
+    const cle = JSON.stringify([lignes.map((l) => l.id), vers]);
+    if (!etat.lotCopie || etat.lotCopie.cle !== cle) etat.lotCopie = { cle, lot: nouvelId() };
+    let r;
+    try {
+      r = await api("POST", "/api/repas/copier", { lignes, vers, lot: etat.lotCopie.lot });
     } catch (e) {
-      if (e instanceof HorsLigne) throw new Error("Pas de réseau : rien n'est copié. Réessaie quand le réseau est là.");
+      // réseau coupé : la requête a pu arriver ; on ne sait pas, on ne dit donc pas « rien n'est copié »
+      if (e instanceof HorsLigne) {
+        throw new Error("Pas de réseau : la copie est peut-être faite. Touche à nouveau quand le réseau est là : "
+          + "rien ne sera copié deux fois.");
+      }
+      if (e.statut >= 400 && e.statut < 500) etat.lotCopie = null; // refusée par le serveur : rien d'écrit
       throw e;
     }
+    etat.lotCopie = null;
+    return r;
   }
   // un repas récent ou habituel repris dans le repas qu'on remplit : « C'est noté », comme pour un aliment
   async function reprendRepas(lignes, repas, carte, bouton) {
@@ -1292,7 +1328,7 @@
     $("#habitude-detail").hidden = ouvert;
     if (!ouvert) { champsHabitude = lignesModifiables($("#habitude-lignes"), h.lignes, majCompleter); majCompleter(); }
   });
-  $("#completer").addEventListener("click", action(async () => {
+  $("#completer").addEventListener("click", uneCopie(async () => {
     const h = etat.habitude, d = etat.derniere;
     if (!h || !d) return;
     const lignes = lignesAEnvoyer(h.lignes, champsHabitude);
@@ -1304,7 +1340,7 @@
     texteReste(r.jour);
     rendResume(r.jour, d.repas);
     joueMoments(r.moments);
-  }, "ajoute"));
+  }, "ajoute", () => [$("#completer")], majCompleter));
 
   // ---------- « Copier ce repas vers… » (lot web v4) : autre repas d'aujourd'hui, demain, ou plusieurs jours d'un coup
   // pour le meal prep (cases Lun → Dim, cette semaine et la suivante) ; quantités modifiables ligne par ligne ;
@@ -1316,8 +1352,9 @@
   $("#copier-repas").addEventListener("click", () => {
     const j = etat.jour, r = etat.repasOuvert;
     if (!j || !r || !j.repas[r].lignes.length) return;
+    // « Demain » est coché par défaut ; le premier jour coché à la main le remplace (relecture v4, m7)
     etat.copie = { source: { jour: j.date, repas: r }, lignes: j.repas[r].lignes.map((l) => ({ ...l })), repas: r,
-      jours: new Set([plusJours(aujourdhui(), 1)]), semaine: 0, champs: [] };
+      jours: new Set([plusJours(aujourdhui(), 1)]), defaut: true, semaine: 0, champs: [] };
     montre("copie");
   });
   const jourPermis = (c, iso) => {
@@ -1355,10 +1392,28 @@
         "aria-label": dateFr(iso, { weekday: "long", day: "numeric", month: "long" }) },
         el("span", { texte: JOURS_COURTS[i] }), el("b", { class: "num", texte: String(Number(iso.slice(8))) }));
       b.disabled = !jourPermis(c, iso);
-      b.addEventListener("click", () => { if (c.jours.has(iso)) c.jours.delete(iso); else c.jours.add(iso); rendCopie(); });
+      b.addEventListener("click", () => { basculeJour(c, iso); rendCopie(); });
       z.append(b);
     }
     majCopie();
+  }
+  // un jour coché ou décoché à la main ; le premier remplace « Demain », coché par défaut (relecture v4, m7)
+  function basculeJour(c, iso) {
+    const demain = plusJours(aujourdhui(), 1);
+    if (c.defaut && iso !== demain) c.jours.delete(demain);
+    c.defaut = false;
+    if (c.jours.has(iso)) c.jours.delete(iso); else c.jours.add(iso);
+  }
+  // jours cochés, dans l'ordre : une suite d'au moins trois jours qui se suivent se dit « du … au … », le reste un
+  // par un ; jamais un « du … au … » qui couvre un jour non coché (relecture v4, m7)
+  function resumeJours(jours) {
+    const suites = [];
+    for (const d of jours) {
+      const s = suites[suites.length - 1];
+      if (s && plusJours(s[s.length - 1], 1) === d) s.push(d); else suites.push([d]);
+    }
+    return suites.map((s) => (s.length >= 3 ? `du ${dateCourte(s[0])} au ${dateCourte(s[s.length - 1])}`
+      : s.map(dateCourte).join(", "))).join(", ");
   }
   function majCopie() {
     const c = etat.copie, auj = aujourdhui();
@@ -1375,7 +1430,7 @@
     } else if (n > 1) texte = `Copier sur ${n} jours`;
     b.textContent = texte;
     b.disabled = !n || t == null;
-    const quels = n > 3 ? `du ${dateCourte(jours[0])} au ${dateCourte(jours[n - 1])}` : jours.map(dateCourte).join(", ");
+    const quels = resumeJours(jours);
     $("#copie-resume").textContent = n
       ? `${n} jour${n > 1 ? "s" : ""} : ${quels} · ${t == null ? "—" : ent(t)} kcal ${n > 1 ? "chaque jour" : ""}`.trim()
       : "Choisis au moins un jour.";
@@ -1383,13 +1438,12 @@
   for (const b of $$("[data-copie-repas]")) b.addEventListener("click", () => { etat.copie.repas = b.dataset.copieRepas; rendCopie(); });
   for (const b of $$("[data-copie-rapide]")) b.addEventListener("click", () => {
     const c = etat.copie, auj = aujourdhui();
-    const iso = b.dataset.copieRapide === "demain" ? plusJours(auj, 1) : auj;
-    if (c.jours.has(iso)) c.jours.delete(iso); else c.jours.add(iso);
+    basculeJour(c, b.dataset.copieRapide === "demain" ? plusJours(auj, 1) : auj);
     rendCopie();
   });
   $("#copie-semaine-avant").addEventListener("click", () => { etat.copie.semaine = 0; rendCopie(); });
   $("#copie-semaine-apres").addEventListener("click", () => { etat.copie.semaine = 1; rendCopie(); });
-  $("#copier").addEventListener("click", action(async () => {
+  $("#copier").addEventListener("click", uneCopie(async () => {
     const c = etat.copie;
     const lignes = lignesAEnvoyer(c.lignes, c.champs);
     const jours = [...c.jours].sort();
@@ -1404,12 +1458,19 @@
     montreToast(`${NOMS_REPAS[c.source.repas]} ${accord} ${vers}`, r.lignes.map((l) => l.id), "repas");
     joueMoments(r.moments);
     retour(); // vers le repas copié
-  }, "copie"));
+  }, "copie", () => [$("#copier")], majCopie));
 
-  // bandeau d'une copie : « Annuler » pendant quelques secondes, puis il s'en va
+  // bandeau d'une copie : « Annuler » pendant quelques secondes, puis il s'en va. Il se pose dans l'écran, sous le
+  // titre (relecture v4, I3) : il ne couvre ni « ‹ Retour » ni le titre, ni une action du bas
   let minuteToast = null;
   function montreToast(texte, ids, ecran) {
     const t = $("#toast");
+    const s = $(`.screen[data-id="${ecran}"]`), h = s && $("h1", s);
+    if (h) {
+      let ancre = h;
+      while (ancre.parentElement && ancre.parentElement !== s) ancre = ancre.parentElement;
+      if (ancre.nextElementSibling !== t) ancre.after(t);
+    }
     $("#toast-texte").textContent = texte;
     $("#toast-annuler").hidden = !ids;
     etat.toast = ids ? { ids } : null;
@@ -1763,7 +1824,11 @@
   const MOINS = "\u2212";
   const signe = (v) => (v < -1e-9 ? MOINS : v > 1e-9 ? "+" : "");
   const kgSigne = (v) => `${signe(v)}${dec(Math.abs(v))}`;
-  ENTREES.balance = async () => {
+  // pesée tapée (ou changée par − et +) depuis l'arrivée sur l'écran : les données qui arrivent ensuite ne la
+  // remplacent pas (saisie perdue, vue en corrigeant la relecture v4, m6) ; « garder » : relecture sur place (période)
+  let peseeTouchee = false;
+  ENTREES.balance = async (garder = false) => {
+    if (garder !== true) peseeTouchee = false;
     for (const b of $$("[data-periode-poids]")) b.setAttribute("aria-pressed", String(Number(b.dataset.periodePoids) === etat.poidsPeriode));
     const r = await api("GET", `/api/poids?jours=${etat.poidsPeriode}`);
     if (etat.ecran === "balance") rendPoids(r);
@@ -1789,7 +1854,7 @@
     $("#poids-barre").hidden = !(p && p.total_kg);
     dessineCourbe(r);
     const depart = (r.aujourdhui || a) ? (r.aujourdhui || a).poids_kg : etat.profil && etat.profil.reglage.poids_kg;
-    $("#pesee-jour").value = depart ? versTexte(depart) : "";
+    if (!peseeTouchee) $("#pesee-jour").value = depart ? versTexte(depart) : "";
     majEffacer($("#pesee-jour"));
   }
   // courbe « à main levée » : lissée, avec un tremblé léger et toujours le même pour les mêmes pesées
@@ -1842,9 +1907,11 @@
   }
   for (const b of $$("[data-periode-poids]")) b.addEventListener("click", action(async () => {
     etat.poidsPeriode = Number(b.dataset.periodePoids);
-    await ENTREES.balance();
+    await ENTREES.balance(true);
   }, "balance"));
+  $("#pesee-jour").addEventListener("input", () => { peseeTouchee = true; });
   const pasPesee = (delta) => () => {
+    peseeTouchee = true;
     const v = lire($("#pesee-jour"));
     const base = Number.isFinite(v) ? v : (etat.profil && etat.profil.reglage.poids_kg) || 70;
     $("#pesee-jour").value = versTexte(Math.min(300, Math.max(30, Math.round((base + delta) * 10) / 10)));
@@ -2253,11 +2320,26 @@
     if (p >= 0) va(p - nav.pos); else versRacine("jour");
   });
   // « Annuler » : ce qui vient d'être noté part, retour à l'écran d'avant l'ajout ; juste après « Comme d'habitude ? »,
-  // seul le complément part et l'écran reste (lot web v4) ; un repas repris part en entier
+  // seul le complément part et l'écran reste (lot web v4) ; un repas repris part en entier. Ce qui est à annuler ne
+  // quitte la liste qu'une fois retiré : après un échec, le « Annuler » suivant retire la même chose (relecture v4,
+  // m9) ; le bouton est coupé pendant l'appel
+  let annulationEnCours = false;
   $("#annuler-ajout").addEventListener("click", action(async () => {
-    const a = etat.annulables.pop();
+    if (annulationEnCours) return;
+    annulationEnCours = true;
+    $("#annuler-ajout").disabled = true;
+    try {
+      await annuleAjout();
+    } finally {
+      annulationEnCours = false;
+      $("#annuler-ajout").disabled = false;
+    }
+  }, "ajoute"));
+  async function annuleAjout() {
+    const a = etat.annulables[etat.annulables.length - 1];
     if (a && a.type === "complement" && etat.derniere) {
       await api("POST", "/api/journal/retirer", { ids: a.ids });
+      etat.annulables.pop();
       const j = await api("GET", `/api/jour?date=${etat.derniere.jour}`);
       etat.jour = j;
       texteReste(j);
@@ -2269,15 +2351,20 @@
       await api("POST", "/api/journal/retirer", { ids: a.ids });
       etat.jour = null;
     } else if (etat.derniere) {
-      const r = await api("DELETE", `/api/journal/${etat.derniere.id}`);
-      etat.jour = r.jour;
+      try {
+        const r = await api("DELETE", `/api/journal/${etat.derniere.id}`);
+        etat.jour = r.jour;
+      } catch (e) {
+        if (e.statut !== 404) throw e;
+        etat.jour = null; // déjà retirée : la réponse du premier essai s'était perdue
+      }
     }
     etat.derniere = null;
     etat.animerDe = null;
     etat.annulables = [];
     rendHabitude(null);
     retour();
-  }, "ajoute"));
+  }
   // une recherche qui s'ouvre sur un repas : champ vide, clavier ouvert (le focus dans le geste même, pour Safari)
   function chercheDansLeRepas(repas) {
     // écran resté ouvert après minuit : il montrait la veille ; on revient au jour qui commence (relecture v2, m10)

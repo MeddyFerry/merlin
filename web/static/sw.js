@@ -1,7 +1,7 @@
 /* Service worker de Merlin : garde la coquille de l'appli pour l'écran hors ligne.
    Les données (/api/) ne sont jamais mises en cache : toujours le réseau. */
 "use strict";
-const VERSION = "merlin-coquille-v5"; // v5 : lot web v4, hub, repas à reprendre, Poids, Apple Santé (27/11)
+const VERSION = "merlin-coquille-v6"; // v6 : correctifs de la relecture v4 (copie, bandeau, hub à 375 px) ; v5 : lot web v4 (27/11)
 const COQUILLE = [
   "/",
   "/app.css",

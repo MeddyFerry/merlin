@@ -16,11 +16,17 @@ Une web app ne lit pas HealthKit : c'est le téléphone qui envoie. Deux formats
 2. Le format simple d'un raccourci iOS (« Obtenir le contenu de l'URL », corps JSON) :
      {"date": "AAAA-MM-JJ" (facultatif : aujourd'hui), "energie_active_kcal": 512, "energie_repos_kcal": 1650,
       "pas": 8432, "poids_kg": 84.2}   ou   {"jours": [{"date": …, …}, …]}
-   Les nombres peuvent venir en texte, avec une virgule, des espaces de milliers ou leur unité (« 512,5 kcal »).
+   Un nombre vient en JSON ou en texte : virgule ou point décimal (« 512,5 »), espaces de milliers (« 8 432 »), et
+   son unité s'il le faut, lue et convertie (relecture v4, m4) : kcal ou kJ pour l'énergie (« 2000 kJ » → 478 kcal),
+   kg, lb ou g pour le poids (« 185 lb » → 83,9 kg), rien ou « pas » pour les pas. Toute autre unité (« 13 st »,
+   « 300 W ») est écartée et comptée (« unité inconnue »). Les pas sont un nombre entier : « 8,432 » et « 8.432 » s'y
+   lisent 8 432 (milliers à l'anglaise) ; une énergie écrite ainsi (« 2,000 kcal ») est ambiguë, donc écartée et
+   comptée ; un poids garde sa virgule décimale (« 84,215 »).
 
-Unités converties : kJ → kcal (÷ 4,184), lb → kg (× 0,45359237). Une valeur hors bornes, une date impossible ou
-plus loin que demain, une mesure inconnue sont écartées (dites dans `ignores`) ; un corps sans structure lisible
-lève CorpsInvalide.
+Unités converties : kJ → kcal (÷ 4,184), lb → kg (× 0,45359237), g → kg. Une valeur hors bornes (un entier géant de
+400 chiffres compris : jamais une erreur interne, relecture v4, m3), une date impossible ou plus loin que demain, une
+mesure ou une unité inconnue sont écartées (dites dans `ignores`) ; un corps sans structure lisible lève
+CorpsInvalide.
 """
 from __future__ import annotations
 
@@ -45,7 +51,15 @@ UNITES = {"energie_active_kcal": {"kcal": 1.0, "cal": 1.0, "kj": 1 / 4.184},
           "energie_repos_kcal": {"kcal": 1.0, "cal": 1.0, "kj": 1 / 4.184},
           "pas": {"count": 1.0, "steps": 1.0, "": 1.0},
           "poids_kg": {"kg": 1.0, "lb": 0.45359237, "lbs": 0.45359237, "g": 0.001}}
-_NOMBRE = re.compile(r"^\s*(-?\d+(?:[.,]\d+)?)\s*[^\d\s]*\s*$")
+# unités du format simple (texte en minuscules, sans espace) ; « » : pas d'unité écrite
+UNITES_SIMPLE = {"energie_active_kcal": {"": 1.0, "kcal": 1.0, "cal": 1.0, "kj": 1 / 4.184},
+                 "energie_repos_kcal": {"": 1.0, "kcal": 1.0, "cal": 1.0, "kj": 1 / 4.184},
+                 "pas": {"": 1.0, "pas": 1.0, "count": 1.0, "steps": 1.0},
+                 "poids_kg": {"": 1.0, "kg": 1.0, "lb": 0.45359237, "lbs": 0.45359237, "g": 0.001}}
+GRAND = 1e15  # au-delà, un nombre n'est pas une mesure : écarté (et un entier géant ne lève jamais)
+_NOMBRE = re.compile(r"^\s*(-?\d+(?:[.,]\d+)?)\s*$")  # nombre seul
+_NOMBRE_UNITE = re.compile(r"^\s*(-?)(\d+)(?:([.,])(\d+))?\s*(\D*?)\s*$")  # nombre, puis son unité éventuelle
+_MILLIERS = re.compile(r"(?<=\d)[\s\u00a0\u202f](?=\d)")  # « 8 432 », espace fine insécable comprise
 
 
 class CorpsInvalide(ValueError):
@@ -59,18 +73,42 @@ class Recu:
 
 
 def nombre(v) -> Optional[float]:
+    """Nombre JSON, ou texte d'un nombre seul (« 512,5 », « 8 432 ») ; None sinon. Un entier géant rend None
+    (écarté), jamais une erreur : math.isfinite et float() lèvent OverflowError sur lui (relecture v4, m3)."""
     if isinstance(v, bool):
         return None
-    if isinstance(v, (int, float)):
-        return float(v) if math.isfinite(v) else None
+    if isinstance(v, int):
+        return float(v) if abs(v) <= GRAND else None
+    if isinstance(v, float):
+        return v if math.isfinite(v) else None
     if isinstance(v, str):
-        t = v[:40]
-        if re.search(r"\d[\s\u00a0\u202f]\d", t):  # espaces de milliers (« 8 432 », espace fine insécable)
-            t = re.sub(r"[\s\u00a0\u202f]", "", t)
-        m = _NOMBRE.match(t)
+        m = _NOMBRE.match(_MILLIERS.sub("", v[:40]))
         if m:
             return float(m.group(1).replace(",", "."))
     return None
+
+
+def valeur_simple(v, champ: str) -> tuple[Optional[float], Optional[str]]:
+    """Valeur d'un champ du format simple, dans l'unité du champ : (valeur, None) ou (None, raison de l'écart).
+    L'unité écrite est lue et convertie ; inconnue, la valeur est écartée (relecture v4, m4)."""
+    if not isinstance(v, str):
+        n = nombre(v)
+        return (n, None) if n is not None else (None, f"{champ} : nombre illisible")
+    t = _MILLIERS.sub("", v[:40])
+    m = _NOMBRE_UNITE.match(t)
+    if not m:
+        return None, f"{champ} : nombre illisible"
+    signe, entier, sep, decimales, unite = m.groups()
+    facteur = UNITES_SIMPLE[champ].get(unite.strip().lower())
+    if facteur is None:
+        return None, f"{champ} : unité inconnue « {unite.strip()[:12]} »"
+    if sep and len(decimales) == 3 and champ != "poids_kg":
+        if champ != "pas":
+            return None, f"{champ} : « {t.strip()[:20]} » ambigu (milliers ou décimales ?) : écris 2000 ou 2 000"
+        texte = entier + decimales  # des pas, nombre entier : « 8,432 » a ses milliers à l'anglaise
+    else:
+        texte = entier + ("." + decimales if sep else "")
+    return float(signe + texte) * facteur, None
 
 
 def _jour_hae(texte) -> Optional[date]:
@@ -214,9 +252,9 @@ def _lire_simple(jour: dict, l: _Lecteur) -> int:
         return len(presents)
     for champ in presents:
         l.compte()
-        v = nombre(jour.get(champ))
+        v, raison = valeur_simple(jour.get(champ), champ)
         if v is None:
-            l.ignore(f"{champ} : nombre illisible")
+            l.ignore(raison or f"{champ} : nombre illisible")
             continue
         l.note(j, champ, v)  # type: ignore[arg-type]
     return len(presents)
