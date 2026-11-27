@@ -196,6 +196,55 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   `lecteur-code.js` + `@zxing/library` 0.23.0 servie en local (CSP `'self'`, empreinte SRI), chargés à
   l'ouverture du scan ; repli sur la saisie si la caméra est refusée.
 
+### Lot web v4 (Meddy, 27/11) : reprendre un repas, hub du jour, poids, pont Apple Santé
+
+- **Repas à reprendre** (`merlin_web/repas.py`, module pur) : un repas = les lignes d'un jour et d'un moment ;
+  deux repas sont « les mêmes » s'ils ont le même ensemble d'aliments (clés), quelles que soient les
+  quantités. `GET /api/repas/suggestions?jour=&repas=` rend `hier` (le même moment la veille), `recents`
+  (5 derniers repas distincts mangés, sur 60 jours, jamais un repas à venir), `habituels` (ensemble d'au
+  moins 2 aliments mangé au moins 2 fois sur 30 jours, quantités moyennes par aliment) et `vide` ; chaque
+  ensemble n'apparaît qu'une fois (hier, puis récents, puis habituels). `POST /api/journal` rend en plus
+  `habitude` : après le premier aliment d'un repas, le reste du meilleur habituel qui le contient.
+- **Copies** : `POST /api/repas/copier {lignes: [{id, quantite}], vers: [{jour, repas}], lot}` recopie les
+  valeurs enregistrées des lignes sources (nom, source, licence, version, valeurs pour 100 g ; colonne
+  `copie_de`), jamais celles du catalogue du jour ; 40 lignes et 14 repas au plus, 13 jours devant au plus
+  (le dimanche de la semaine prochaine, vu d'un lundi) ; jamais un repas sur lui-même ; `lot` (clé tirée
+  par le téléphone, comme `id_client`) : un réessai rend les lignes déjà copiées. Les moments ne se jouent
+  que pour aujourd'hui. Annulation : `POST /api/journal/retirer {ids}` (lignes de cet utilisateur seulement).
+- **Hub du jour** : `/api/jour` rend aussi `lipides_g`, `glucides_g`, leurs cibles, `macros` (état de chaque
+  pastille), `sante` (jour reçu d'Apple Santé), `sante_reliee`, `poids` (pesée du jour, dernière pesée).
+  Cibles, **hypothèse à confirmer par Meddy** (comme les 1,8 g/kg de protéines) : lipides à 35 % de la
+  cible du jour, bas de l'intervalle de 35 à 40 % de l'apport énergétique de l'Anses (« Actualisation des
+  repères du PNNS : élaboration des références nutritionnelles », décembre 2016) ; glucides : le reste,
+  après protéines (4 kcal/g) et lipides (9 kcal/g) (`calcul.macros_cibles`). États (`moments.etat_macro`) :
+  protéines « atteinte » dès 100 % (règle v3) ; lipides et glucides « atteinte » de 90 à 110 %, « au_dela »
+  au-dessus, sans reproche. Pastilles dessinées (pictogrammes SVG faits main, pas d'emoji) ; fond crème,
+  remplissage teinté (lavande pour les macros, doré pour la dépense, orangé `--orange` pour les pas, bleu
+  clair pour le poids, menthe à l'atteinte), texte nuit seulement (`tests/test_v4_couleurs.py`) ; vide :
+  « — » sur la nuit, et l'invitation (« relier Apple Santé », « touche pour peser »). Au premier affichage
+  d'un jour, chiffres qui montent et remplissage (0,6 et 0,7 s), scintillement d'une cible atteinte une
+  fois par jour et par lancement ; rien avec « réduire les animations ».
+- **Poids** (`merlin_web/poids.py`, module pur ; `GET /api/poids?jours=30|90`) : une valeur par jour (la
+  dernière) ; moyenne des 7 derniers jours et tendance contre les 7 d'avant (rien sans pesée dans l'une des
+  deux) ; progression depuis la première pesée vers le poids visé (« −3,4 kg sur −10 »), sauf pour
+  « garder ». La pesée passe par `POST /api/pesees` : le jalon doré de chaque kilo est celui de la v3.
+- **Pont Apple Santé** (`merlin_web/sante.py`, module pur ; `POST /api/sante`) : une web app ne lit pas
+  HealthKit, l'iPhone envoie (Health Auto Export, export « REST API », JSON v2, ou un raccourci iOS ;
+  formats et sources dans le README). Authentification par `Authorization: Bearer <jeton>` seulement :
+  jeton de 32 octets (`secrets.token_urlsafe`), montré une fois, gardé haché (SHA-256, `sante_jeton`),
+  un par utilisateur, remplaçable et révocable (`POST`/`DELETE /api/sante/jeton`, avec la session) ; le
+  cookie de session n'ouvre jamais `POST /api/sante`. Corps de 1 Mio au plus, refusé sur `Content-Length`
+  avant lecture (413) ; 50 000 points et 400 jours au plus par envoi. Fusion : un champ reçu remplace le
+  même champ du même jour reçu avant (`sante_jour`) ; le poids devient la pesée du jour (`pesee.origine =
+  'sante'`), une seule par jour, sauf si une pesée manuelle existe ce jour-là (elle prime, et une pesée
+  manuelle notée après efface celle de Santé) ; dernière réception gardée (`sante_reception`, avec les
+  en-têtes `automation-period` et `automation-aggregation` de Health Auto Export).
+- Schéma : version 5 (`pesee.origine`, `journal.copie_de`, `sante_jour`, `sante_jeton`, `sante_reception`).
+- Écrans ajoutés : `copie` (copier vers…), `balance` (Poids ; `poids` reste la question du réglage),
+  `sante` (Apple Santé) ; bandeau `#toast` d'annulation d'une copie, en haut, jamais sur une action du bas.
+  Jusqu'à 960 px de haut, les repas du jour passent à 44 px ; jusqu'à 860 px (375 × 812), l'anneau à
+  180 px : le hub, les repas et la flèche vers le « + » tiennent sans défiler (test du lot `retour-v3`).
+
 ## Sécurité
 
 - Données de santé : chiffrement au repos et en transit, journal d'accès,
@@ -212,7 +261,7 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
 | 2 | Moteur de calcul : Mifflin-St Jeor × coefficient d'activité, consigne de Meddy du 26/11 ; dépense adaptative abandonnée sauf demande | première version dans le lot web (`web/merlin_web/calcul.py`) |
 | 3 | API + PostgreSQL + authentification | à faire |
 | 4 | Serveur MCP + OAuth 2.1 | à faire |
-| web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11 ; v2 (retour, sauvegarde, compte Google, export, effets) fusionnée ; correctifs de sa relecture (N1 à N3, m1 à m12, Q4) approuvés ; v3 en service (b0c2286) ; correctifs de sa relecture (branche `correctifs-v3`) puis retour partout, « C'est noté » qui invite et « Merlin a faim » (branche `retour-v3`, 27/11) en relecture |
+| web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11 ; v2 (retour, sauvegarde, compte Google, export, effets) fusionnée ; correctifs de sa relecture (N1 à N3, m1 à m12, Q4) approuvés ; v3 en service (b0c2286) ; correctifs de sa relecture (branche `correctifs-v3`) puis retour partout, « C'est noté » qui invite et « Merlin a faim » (branche `retour-v3`, 27/11) en relecture ; v4 (reprendre un repas, hub du jour, Poids, pont Apple Santé ; branche `lot-web-v4`, 27/11) en relecture |
 | 5 | Appli iPhone (maquette v3) | à faire, sur le Mac (Xcode) |
 | 6 | HealthKit, Apple Watch | à faire, sur le Mac |
 | 7 | Photo et voix | à faire |

@@ -86,7 +86,7 @@ class V4(retour.Retour):
     def setUp(self):
         super().setUp()
         with self.db.reserve.connexion() as cx, cx:
-            for t in ("sante_jour", "sante_jeton"):
+            for t in ("sante_jour", "sante_jeton", "sante_reception"):
                 cx.execute(f"DELETE FROM {t} WHERE 1 = 1")
             # la pesée du réglage date d'un mois : aujourd'hui, rien n'est pesé
             cx.execute("UPDATE pesee SET jour = ? WHERE 1 = 1", ((aujourdhui() - timedelta(days=30)).isoformat(),))
@@ -294,6 +294,7 @@ class MealPrep(V4):
                 v = page.evaluate("window.__v4")
                 self.assertGreaterEqual(len(v["dedouble"]), 1)
                 self.assertGreater(v["poudre"], 0)
+                page.wait_for_timeout(600)  # fondu d'arrivée de l'écran et du bandeau
                 self.contrastes(page, f"copie faite, bandeau, {fmt}")
                 toast.get_by_role("button", name="Annuler").tap()
                 expect(toast).to_contain_text("Copie annulée")
@@ -379,7 +380,7 @@ class Hub(V4):
                 ctx, page, erreurs = self.ouvrir_v4(fmt)
                 page.goto(self.base + "/")
                 self.ecran(page, "jour")
-                attendre(page, "document.querySelector('.pastille-hub[data-metrique=\"pas\"]').dataset.etat === 'plein'")
+                attendre(page, "document.querySelector('.pastille-hub[data-metrique=\"pas\"]')?.dataset.etat === 'plein'")
                 page.wait_for_timeout(1200)
                 p = self.pastilles(page)
                 self.assertRegex(p["energie"]["texte"], r"420\s?kcal")
@@ -427,7 +428,7 @@ class Hub(V4):
                 ctx, page, erreurs = self.ouvrir_v4(fmt, reduced_motion="reduce")
                 page.goto(self.base + "/")
                 self.ecran(page, "jour")
-                attendre(page, "document.querySelector('.pastille-hub[data-metrique=\"pas\"]').dataset.etat === 'plein'")
+                attendre(page, "document.querySelector('.pastille-hub[data-metrique=\"pas\"]')?.dataset.etat === 'plein'")
                 page.wait_for_timeout(1200)
                 v = page.evaluate("window.__v4")
                 self.assertEqual(v["scintille"], [])
@@ -536,6 +537,8 @@ class AppleSante(V4):
                 self.assertEqual(self.envoie(jeton, {"date": auj, "pas": 6000}), 401)
                 self.toucher_retour(page, "sante")
                 self.toucher_retour(page, "moi")
+                self.ecran(page, "jour")  # le jour se relit au retour : les pas reçus arrivent
+                attendre(page, "document.querySelector('.pastille-hub[data-metrique=\"pas\"]')?.dataset.etat === 'plein'")
                 p = self.pastilles(page)
                 self.assertRegex(p["pas"]["texte"], r"5\s?120")
                 self.assertEqual(erreurs, [])

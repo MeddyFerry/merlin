@@ -3,6 +3,40 @@
 ## [Non publié]
 
 ### Ajouté
+- 2026-11-27 — **Lot web v4** (demandes de Meddy du 27/11, carte `t_e2bdf0a5`, branche `lot-web-v4` partie de
+  `retour-v3`), tests rouges d'abord (`web/tests/test_v4_repas.py`, `test_v4_sante.py`, `test_v4_hub.py`,
+  `test_v4_couleurs.py`, et le parcours navigateur `test_parcours_v4.py` aux formats 430 × 932 et 375 × 812) :
+  - **Reprendre un repas** (« réduire au maximum la saisie manuelle ») : sur un repas vide, en tête de la
+    recherche, « Reprendre le midi d'hier », « Repas récents » (5 derniers repas distincts, contenu résumé,
+    total kcal) et « Tes habituels » (même ensemble d'aliments au moins 2 fois sur 30 jours, quantités
+    moyennes, « ×3 en 30 jours ») ; un toucher pour l'aperçu, quantités modifiables ligne par ligne, un
+    second pour tout ajouter ; « Comme d'habitude ? », discrète, sur « C'est noté » après le premier
+    aliment d'un repas qui ressemble à un habituel (« Annuler » retire alors le complément seul) ;
+    « Copier ce repas vers… » sur un repas rempli : autre repas d'aujourd'hui, demain, ou plusieurs jours
+    d'un coup (cases Lun → Dim, cette semaine et la suivante) pour le meal prep, bandeau « Annuler » juste
+    après. Les copies recopient les valeurs enregistrées dans le journal. Carte qui se dédouble et poussière
+    violette à la copie (0,7 s, une fois).
+  - **Hub du jour** : sous l'anneau, six pastilles arrondies à pictogramme dessiné (protéines, lipides,
+    glucides consommés / visés ; dépense active ; pas ; poids du jour) ; vides, discrètes (« — ») et elles
+    invitent (« relier Apple Santé », « touche pour peser ») ; doré pour la dépense, orangé doux
+    (`--orange` #f4a259, nouveau jeton) pour les pas, lavande (`--lavande` #ddd7fb) pour les macros,
+    menthe à l'atteinte ; texte nuit seulement, contrastes vérifiés par test, règles v3 inchangées.
+    Chiffres qui montent, pastilles qui se remplissent, scintillement à l'atteinte : < 1 s, une fois,
+    coupés par « réduire les animations ». Cibles des lipides (35 % de la cible, Anses) et des glucides
+    (le reste) : hypothèse à confirmer par Meddy.
+  - **Écran Poids** (depuis la pastille, ou Moi → Poids) : poids actuel, moyenne 7 jours et tendance,
+    courbe à main levée sur 30 ou 90 jours, progression vers l'objectif (« −3,4 kg sur −10 »), pesée du
+    jour en un geste ; le jalon doré de chaque kilo (v3) est repris.
+  - **Pont Apple Santé** : `POST /api/sante` (format « REST API » de Health Auto Export, JSON v2, ou corps
+    simple d'un raccourci iOS), jeton propre à l'utilisateur créé dans Moi → Apple Santé (montré une fois,
+    gardé haché, remplaçable, révocable ; jamais le cookie de session) ; le poids reçu devient la pesée du
+    jour, sans doublon, la saisie manuelle prime. Procédure pas à pas dans le README.
+  - Schéma de la base : version 5 (ajouts seulement : `pesee.origine`, `journal.copie_de`, tables
+    `sante_jour`, `sante_jeton`, `sante_reception`). Service worker : coquille `merlin-coquille-v5`.
+  - Pour que le hub tienne avec l'invitation et sa flèche vers le « + » : jusqu'à 960 px de haut (430 × 932
+    compris), les lignes des repas du jour passent de 52 à 44 px ; jusqu'à 860 px (375 × 812, 390 × 844),
+    l'anneau du jour passe de 220 à 180 px. La ligne « 0 / 139 g prot. » sous l'anneau devient la pastille
+    des protéines (mêmes `#prot` et `#prot-cible`).
 - 2026-11-27 — Demandes de Meddy du 27/11 (carte `t_2bfb73d1`), un test rouge d'abord pour chacune
   (`web/tests/test_parcours_retour.py`, aux formats 430 × 932 et 375 × 812) :
   - **Retour en arrière partout** (« j'aimerai pouvoir revenir en arrière à chaque fois ») : un bouton

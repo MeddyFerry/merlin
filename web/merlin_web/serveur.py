@@ -27,7 +27,7 @@ from typing import Iterable, Optional
 from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
-from . import RACINE_DEPOT, calcul, export, moments
+from . import RACINE_DEPOT, calcul, export, moments, poids, sante
 from .comptes import ConnexionRefusee, Nonces
 from .donnees import DUREE_SESSION, UTILISATEUR_DEFAUT, CleDejaPrise, Donnees, EntreeInvalide
 from .portions import Portions
@@ -53,6 +53,7 @@ _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 DATE_MIN, DATE_MAX = date(2000, 1, 1), date(2100, 12, 31)
 _ID_CLIENT = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 _LIGNE = re.compile(r"^/api/journal/(\d{1,12})$")
+COPIE_JOURS_DEVANT = 13  # meal prep (lot web v4) : jusqu'au dimanche de la semaine prochaine, vu d'un lundi
 
 
 def construire_csp(google: bool, *, styles_en_ligne: bool = False) -> str:
@@ -216,14 +217,14 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return False
         return netloc in self.server.hotes
 
-    def _longueur(self) -> int:
+    def _longueur(self, maxi: int = CORPS_MAX) -> int:
         try:
             n = int(self.headers.get("Content-Length") or "-1")
         except ValueError:
             n = -1
         if n < 0:
             raise ErreurHttp(411, "longueur attendue")
-        if n > CORPS_MAX:
+        if n > maxi:
             raise ErreurHttp(413, "corps trop gros")
         return n
 
@@ -248,10 +249,10 @@ class Gestionnaire(BaseHTTPRequestHandler):
     def _type(self) -> str:
         return (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
 
-    def _corps(self) -> dict:
+    def _corps(self, maxi: int = CORPS_MAX) -> dict:
         if self._type() != "application/json":
             raise ErreurHttp(415, "JSON attendu")
-        n = self._longueur()
+        n = self._longueur(maxi)
         brut = self.rfile.read(n)
         self._corps_lu = True
         try:
@@ -385,6 +386,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
             self._corps()
             srv.donnees.fermer_session(self._cookies().get(COOKIE_SESSION))
             return self._json(200, {"connecte": False}, extra=[("Set-Cookie", COOKIE_EFFACE)])
+        if chemin == "/api/sante" and m == "POST":
+            return self._recoit_sante()  # jeton du pont Santé seulement, jamais la session (lot web v4)
         uid = self._uid()
         if uid is None:
             raise ErreurHttp(401, "connexion requise")
@@ -453,11 +456,49 @@ class Gestionnaire(BaseHTTPRequestHandler):
             # pas de moment pour un réessai (il a déjà été rendu au premier envoi)
             j = date.fromisoformat(ligne["jour"])
             apres = srv.donnees.jour(uid, j)
-            faits = []
+            faits, habitude = [], None
             if nouvelle:
                 serie = srv.donnees.serie(uid, j) if j == srv.aujourdhui() else 0
                 faits = moments.apres_ajout(avant, apres, serie_jours=serie)
-            return self._json(201 if nouvelle else 200, {"ligne": ligne, "jour": apres, "moments": faits})
+                # premier aliment d'un repas qui ressemble à un habituel : « Comme d'habitude ? » (lot web v4, A3)
+                habitude = srv.donnees.comme_habitude(uid, j, ligne["repas"], srv.aujourdhui())
+            return self._json(201 if nouvelle else 200, {"ligne": ligne, "jour": apres, "moments": faits,
+                                                         "habitude": habitude})
+        if chemin == "/api/repas/suggestions" and m == "GET":
+            j = _jour(q.get("jour"), srv.fuseau)
+            try:
+                s = srv.donnees.suggestions_repas(uid, j, q.get("repas", ""), srv.aujourdhui())
+            except EntreeInvalide as e:
+                raise ErreurHttp(400, str(e)) from None
+            # le repas visé est-il encore vide ? (l'appli ne montre les raccourcis que sur un repas vide)
+            s["vide"] = not any(x["repas"] == q.get("repas") for x in srv.donnees.journal_periode(uid, j, j))
+            return self._json(200, s)
+        if chemin == "/api/repas/copier" and m == "POST":
+            return self._copie(uid)
+        if chemin == "/api/journal/retirer" and m == "POST":
+            try:
+                n = srv.donnees.retirer_lignes(uid, self._corps().get("ids"))
+            except EntreeInvalide as e:
+                raise ErreurHttp(400, str(e)) from None
+            return self._json(200, {"retirees": n})
+        if chemin == "/api/poids" and m == "GET":
+            jours = q.get("jours", "30")
+            if jours not in tuple(str(p) for p in poids.PERIODES):
+                raise ErreurHttp(400, "jours : " + " ou ".join(str(p) for p in poids.PERIODES))
+            profil = srv.donnees.lire_profil(uid)
+            reglage = profil["reglage"] if profil else {}
+            return self._json(200, poids.resume(srv.donnees.pesees(uid, None, None), srv.aujourdhui(),
+                                                objectif=reglage.get("objectif"),
+                                                poids_vise_kg=reglage.get("poids_vise_kg"), jours=int(jours)))
+        if chemin == "/api/sante" and m == "GET":
+            return self._json(200, srv.donnees.etat_sante(uid))
+        if chemin == "/api/sante/jeton" and m == "POST":
+            self._corps()
+            jeton = srv.donnees.creer_jeton_sante(uid)  # montré cette fois-ci seulement
+            return self._json(201, {"jeton": jeton, "etat": srv.donnees.etat_sante(uid)})
+        if chemin == "/api/sante/jeton" and m == "DELETE":
+            srv.donnees.revoquer_jeton_sante(uid)
+            return self._json(200, {"etat": srv.donnees.etat_sante(uid)})
         mt = _LIGNE.match(chemin)
         if mt and m == "DELETE":
             lid = int(mt.group(1))
@@ -517,6 +558,72 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 alerte = f"Pesée notée. Ton objectif est à revoir ({e})."
         return self._json(201 if nouvelle else 200, {"pesee": pesee, "profil": profil, "alerte": alerte,
                                                      "moments": faits})
+
+    def _copie(self, uid: int):
+        """Copie d'un repas (lot web v4) : un repas récent ou habituel vers celui qu'on remplit, « Comme d'habitude ? »,
+        ou « Copier ce repas vers… » (autre repas, demain, plusieurs jours : meal prep, jusqu'à 13 jours devant).
+        Les valeurs enregistrées des lignes sources sont recopiées ; les moments ne se jouent que pour aujourd'hui."""
+        srv, corps = self.server, self._corps()
+        brut = corps.get("vers")
+        if not isinstance(brut, list):
+            raise ErreurHttp(400, "vers : liste de {jour, repas} attendue")
+        auj = srv.aujourdhui()
+        vers = []
+        for d in brut[:50]:
+            if not isinstance(d, dict) or d.get("jour") in (None, ""):
+                raise ErreurHttp(400, "vers : {jour: AAAA-MM-JJ, repas} attendus")
+            j = _jour(d.get("jour"), srv.fuseau)
+            if j > auj + timedelta(days=COPIE_JOURS_DEVANT):
+                raise ErreurHttp(400, f"date : {COPIE_JOURS_DEVANT} jours devant au plus (fin de la semaine prochaine)")
+            vers.append((j, str(d.get("repas") or "")))
+        avant = srv.donnees.jour(uid, auj) if any(j == auj for j, _ in vers) else None
+        try:
+            lignes, nouvelles = srv.donnees.copier(uid, corps.get("lignes"), vers, lot=corps.get("lot"))
+        except EntreeInvalide as e:
+            raise ErreurHttp(400, str(e)) from None
+        faits = []
+        if nouvelles and avant is not None:
+            faits = moments.apres_ajout(avant, srv.donnees.jour(uid, auj), serie_jours=srv.donnees.serie(uid, auj))
+        premier = vers[0][0]
+        return self._json(201 if nouvelles else 200, {"lignes": lignes, "jour": srv.donnees.jour(uid, premier),
+                                                      "jours": sorted({j.isoformat() for j, _ in vers}), "moments": faits})
+
+    def _recoit_sante(self):
+        """POST /api/sante (lot web v4) : données d'Apple Santé envoyées par le téléphone (Health Auto Export,
+        export « REST API », ou un raccourci iOS). Seul compte le jeton du pont (en-tête Authorization: Bearer,
+        comme le montre la doc de Health Auto Export) ; le cookie de session n'ouvre jamais cette route. Le corps
+        peut aller jusqu'à 1 Mio (plusieurs jours de mesures)."""
+        srv = self.server
+        schema, _, jeton = (self.headers.get("Authorization") or "").strip().partition(" ")
+        uid = srv.donnees.uid_jeton_sante(jeton.strip()) if schema.lower() == "bearer" else None
+        if uid is None:
+            self.close_connection = True  # corps éventuel non lu
+            raise ErreurHttp(401, "jeton Santé requis : en-tête « Authorization: Bearer <jeton> » (Moi → Apple Santé)")
+        try:
+            recu = sante.lire(self._corps(maxi=sante.CORPS_MAX), aujourdhui=srv.aujourdhui())
+        except sante.CorpsInvalide as e:
+            raise ErreurHttp(400, str(e)) from None
+        n = srv.donnees.ecrire_sante(uid, recu.jours, periode=self.headers.get("automation-period"),
+                                     regroupement=self.headers.get("automation-aggregation"))
+        if n["pesees"]:
+            self._profil_suit_la_pesee(uid)
+        return self._json(200, {**n, "ignores": len(recu.ignores), "detail_ignores": recu.ignores[:10]})
+
+    def _profil_suit_la_pesee(self, uid: int) -> None:
+        """La pesée reçue de Santé est la plus récente : le profil prend ce poids et la cible se recalcule (comme une
+        pesée notée à la main) ; un poids qui rend l'objectif impossible laisse le profil tel quel."""
+        srv = self.server
+        derniere, profil = srv.donnees.derniere_pesee(uid), srv.donnees.lire_profil(uid)
+        if not (profil and derniere and derniere.get("origine") == "sante"):
+            return
+        if abs(derniere["poids_kg"] - profil["reglage"]["poids_kg"]) < 1e-9:
+            return
+        try:
+            r = calcul.valider_reglage({**profil["reglage"], "poids_kg": derniere["poids_kg"]})
+        except calcul.ReglageInvalide:
+            return
+        srv.donnees.ecrire_profil(uid, r, calcul.calculer(r, srv.aujourdhui()), jour=date.fromisoformat(derniere["jour"]),
+                                  garder_brouillon=True)
 
     def _export(self, uid: int, q: dict):
         srv = self.server

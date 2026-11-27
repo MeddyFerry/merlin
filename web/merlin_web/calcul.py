@@ -33,6 +33,11 @@ RYTHME_PERTE_DEFAUT_PCT = 0.75  # « sans forcer » (maquette) ; à confirmer pa
 RYTHME_PRISE_PCT = 0.25        # prise de muscle, surplus modéré ; à confirmer par Meddy
 PLANCHER_KCAL = {"homme": 1500.0, "femme": 1200.0}  # jamais en dessous ; à confirmer par Meddy
 PROTEINES_G_PAR_KG = 1.8       # à confirmer par Meddy
+# Lipides : 35 % de la cible, bas de l'intervalle de référence de l'Anses pour l'adulte (35 à 40 % de l'apport
+# énergétique ; Anses, « Actualisation des repères du PNNS : élaboration des références nutritionnelles », rapport
+# d'expertise collective, décembre 2016) ; glucides : le reste. À confirmer par Meddy (lot web v4, 27/11).
+LIPIDES_PART = 0.35
+KCAL_PAR_G = {"proteines": 4.0, "lipides": 9.0, "glucides": 4.0}  # coefficients d'Atwater
 SEMAINES_MAX = 520               # au-delà de 10 ans, pas de date visée (relecture M3)
 IMC_MIN = 18.5                 # poids visé refusé en dessous (maigreur, seuil OMS)
 
@@ -158,6 +163,14 @@ def depense_journaliere(mb: float, activite: str) -> float:
     return mb * COEFFICIENTS[activite]
 
 
+def macros_cibles(cible_kcal: float, proteines_g: float) -> dict:
+    """Cibles de lipides et de glucides du jour (hub du lot web v4) : lipides à 35 % de la cible, glucides pour le
+    reste après protéines et lipides, jamais négatif."""
+    lipides = cible_kcal * LIPIDES_PART / KCAL_PAR_G["lipides"]
+    reste = cible_kcal - proteines_g * KCAL_PAR_G["proteines"] - lipides * KCAL_PAR_G["lipides"]
+    return {"lipides_g": lipides, "glucides_g": max(0.0, reste / KCAL_PAR_G["glucides"])}
+
+
 def calculer(r: Reglage, aujourd_hui: date) -> dict:
     """Rend toutes les étapes du calcul (affichées dans « Voir le calcul »), sans arrondi."""
     mb = metabolisme_base(r.poids_kg, r.taille_cm, r.age, r.sexe)
@@ -188,6 +201,7 @@ def calculer(r: Reglage, aujourd_hui: date) -> dict:
         if semaines <= SEMAINES_MAX:  # rythme minuscule : date hors calendrier, pas de date (relecture M3)
             date_visee = (aujourd_hui + timedelta(days=math.ceil(semaines * 7))).isoformat()
     poids_ref = min(r.poids_kg, r.poids_vise_kg) if r.objectif == "perdre" else r.poids_kg
+    macros = macros_cibles(cible, PROTEINES_G_PAR_KG * poids_ref)
     return {
         "mb": mb,
         "activite": r.activite,
@@ -203,6 +217,9 @@ def calculer(r: Reglage, aujourd_hui: date) -> dict:
         "sous_plancher": sous_plancher,
         "cible_kcal": cible,
         "proteines_g": PROTEINES_G_PAR_KG * poids_ref,
+        "lipides_g": macros["lipides_g"],
+        "glucides_g": macros["glucides_g"],
+        "lipides_part": LIPIDES_PART,
         "poids_kg": r.poids_kg,
         "poids_vise_kg": r.poids_vise_kg,
         "semaines": semaines,

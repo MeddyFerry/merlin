@@ -312,7 +312,11 @@ class Api(unittest.TestCase):
         code, r = self.json("GET", f"/api/repas/suggestions?jour={self.auj.isoformat()}&repas=midi")
         self.assertEqual(code, 200)
         self.assertEqual(r["hier"]["lignes"][0]["cle"], SAUMON)
-        self.assertEqual(set(r), {"hier", "recents", "habituels"})
+        # « vide » : l'appli ne montre les raccourcis que sur un repas encore vide (champ ajouté au code de l'appli)
+        self.assertEqual(set(r), {"hier", "recents", "habituels", "vide"})
+        self.assertIs(r["vide"], True)
+        self.db.ajouter(1, self.cat.aliment(RIZ), 100, "midi", self.auj)
+        self.assertIs(self.json("GET", f"/api/repas/suggestions?jour={self.auj.isoformat()}&repas=midi")[1]["vide"], False)
         self.assertEqual(self.json("GET", "/api/repas/suggestions?jour=2026-11-27&repas=brunch")[0], 400)
 
     def test_2_copier_puis_annuler(self):
