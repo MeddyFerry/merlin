@@ -469,6 +469,50 @@ class CiblesTapeesTot(Relecture5):
                 self.assertEqual(erreurs, [])
                 ctx.close()
 
+    def test_2_enregistre_seulement_quand_la_derniere_ecriture_est_revenue(self):
+        """I4, suite (seconde passe entière de t_62705c22) : l'écran montre la valeur tapée avant son écriture ; il dit
+        « Enregistrement… » tant qu'une écriture est en route, et « Enregistré » quand la dernière est revenue : la
+        base a alors la valeur affichée."""
+        for fmt in FORMATS:
+            with self.subTest(format=fmt):
+                self.remise()
+                ctx, page, erreurs = self.ouvrir_v4(fmt)
+                page.goto(self.base + "/")
+                self.ecran(page, "jour")
+                self.onglet(page, "Moi")
+                self.ecran(page, "moi").get_by_role("button", name=re.compile("Objectif")).tap()
+                self.ecran(page, "calculdetail")
+                expect(page.locator("#macro-lipides-g")).to_have_text(re.compile(r"77\s*g"))
+                retenues = []
+
+                def retient(route):
+                    if route.request.method == "PUT":
+                        retenues.append(route)
+                    else:
+                        route.continue_()
+                page.route("**/api/macros", retient)
+                etat = page.locator("#macros-etat")
+                page.locator('[data-macro-mode="lipides:pct"]').tap()
+                self.attend_py(page, lambda: len(retenues) == 1, quoi="écriture du mode")
+                expect(etat).to_contain_text("Enregistrement")
+                page.fill("#macro-lipides", "30")
+                page.locator("#macro-lipides").press("Enter")
+                expect(page.locator("#macro-lipides-g")).to_have_text(re.compile(r"60\s*g"))  # tout de suite
+                expect(etat).to_contain_text("Enregistrement")
+                retenues[0].continue_()  # le mode revient ; la valeur est encore en route
+                self.attend_py(page, lambda: self.db.lire_profil(1)["macros"]["lipides"]["mode"] == "pct", quoi="mode écrit")
+                self.attend_py(page, lambda: len(retenues) >= 2 or page.locator("#macros-etat").inner_text().startswith("Enregistré"),
+                               quoi="seconde écriture ou fin")
+                page.wait_for_timeout(200)
+                self.assertNotIn("Enregistré.", etat.inner_text(), f"{fmt} : « Enregistré » avant le retour de la dernière écriture")
+                for r in retenues[1:]:
+                    r.continue_()
+                page.unroute("**/api/macros")
+                expect(etat).to_contain_text("Enregistré")
+                self.assertEqual(self.db.lire_profil(1)["macros"]["lipides"], {"mode": "pct", "valeur": 30})
+                self.assertEqual(erreurs, [])
+                ctx.close()
+
 
 @unittest.skipIf(sync_playwright is None, SANS_NAVIGATEUR)
 class EtatsEnPanne(Relecture5):
