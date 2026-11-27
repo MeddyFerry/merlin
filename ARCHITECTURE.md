@@ -240,7 +240,8 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   copiées, et l'écran dit « la copie est peut-être faite », jamais « rien n'est copié ». Une copie réussie qui
   quitte son écran (« Copier » revient au repas au popstate) garde le verrou et son bouton coupé jusqu'au
   changement d'écran (`copieQuitte`, libéré par `afficher` ; relecture `t_1a4091cb`, n1) ; si « ‹ Retour » a été
-  touché pendant l'appel, aucun retour de plus : le bandeau se pose sur l'écran affiché, le jour se relit (n2). « Annuler » de
+  touché pendant l'appel, aucun retour de plus : le bandeau se pose sur l'écran affiché, le jour se relit (n2 ;
+  sur ce chemin seulement, le bandeau arrive sur un écran déjà affiché et pousse ses lignes de sa hauteur). « Annuler » de
   « C'est noté » ne retire de sa liste que ce qui a été retiré (m9). Résumé de « Copier vers… » : les jours
   cochés, « du … au … » seulement pour trois jours ou plus qui se suivent ; « Demain », coché par défaut,
   laisse la place au premier jour coché à la main (m7).

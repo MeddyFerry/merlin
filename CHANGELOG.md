@@ -90,7 +90,9 @@
     Après une copie réussie qui quitte l'écran, le verrou et le bouton coupé tiennent jusqu'au changement d'écran.
   - **n2, « ‹ Retour » pendant une copie en route** : la copie se faisait, l'appli reculait d'un écran de plus
     et le bandeau « Annuler » disparaissait. Plus de retour de plus : on reste sur l'écran choisi (repas, ou
-    jour), le bandeau s'y pose, le jour se relit.
+    jour), le bandeau s'y pose, le jour se relit. Reste, sur ce chemin seulement : le bandeau arrive sur un
+    écran déjà affiché et pousse ses lignes de sa hauteur (72 px, mesuré aux deux formats,
+    `sonde_arrivee_n2`) ; sur le chemin ordinaire, il est posé avant que le repas s'affiche.
   - **n3, lignes qui remontaient au départ du bandeau** (72 px, 8 s après une copie ; et quand « Copie
     annulée », moins haut, le remplaçait) : un doigt qui visait « Retirer » d'une ligne retirait la suivante.
     Le bandeau s'efface en gardant sa place tant que l'écran reste affiché ; « Copie annulée » garde la hauteur
