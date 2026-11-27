@@ -155,8 +155,11 @@ python3 -m merlin_web \
     « Comme d'habitude ? » le complète. Sur un repas rempli, « Copier ce repas vers… » : un autre repas,
     demain, ou plusieurs jours d'un coup (cases Lun → Dim, cette semaine et la suivante) pour le meal prep.
     Les copies recopient les valeurs enregistrées dans le journal ; « Annuler » juste après (sur « C'est
-    noté », ou dans le bandeau d'une copie, posé sous le titre de l'écran : il ne couvre jamais « ‹ Retour »).
-    Un geste = une copie : un double toucher ne copie pas deux fois ; si le réseau coupe pendant une copie,
+    noté », ou dans le bandeau d'une copie, posé sous le titre de l'écran : il ne couvre jamais « ‹ Retour » ;
+    quand il s'en va, sa place reste jusqu'au changement d'écran, les lignes ne bougent pas sous le doigt).
+    « ‹ Retour » touché pendant qu'une copie est en route : on reste sur l'écran choisi, le bandeau s'y pose.
+    Un geste = une copie : un double toucher ne copie pas deux fois, « Copier » reste coupé jusqu'à ce que
+    l'écran change ; si le réseau coupe pendant une copie,
     l'écran dit qu'elle est peut-être faite, et toucher à nouveau ne la double pas. Le résumé de « Copier
     vers… » nomme les jours cochés (« du … au … » seulement pour des jours qui se suivent) ; « Demain »,
     coché par défaut, laisse la place au premier jour coché à la main.

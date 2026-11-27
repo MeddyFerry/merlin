@@ -309,8 +309,9 @@
     // lot web v4 : le bandeau d'une copie reste sur l'écran où il est posé ; le jeton Santé, montré une fois, ne
     // reste pas dans la page quand on quitte son écran
     const bandeau = $("#toast");
-    if (!bandeau.hidden && bandeau.dataset.ecran !== id) cacheToast();
+    if (!bandeau.hidden && bandeau.dataset.ecran !== id) retireToast();
     if (id !== "sante") cacheJeton();
+    finCopieQuitte(id);
     for (const s of $$(".screen")) {
       const on = s.dataset.id === id;
       s.classList.toggle("on", on);
@@ -1323,21 +1324,32 @@
   // nouvel essai porte le même lot et le serveur rend les lignes déjà copiées (200), sans doublon. Une quantité
   // corrigée entre-temps ne change pas le lot : si la copie était arrivée, ce sont ses lignes qui s'affichent.
   // boutons : ceux du geste, coupés pendant l'appel ; maj : remet leur état ensuite (jours ou quantités changés
-  // pendant l'appel compris)
-  let copieEnCours = false;
+  // pendant l'appel compris). Un geste réussi qui quitte son écran (« Copier » revient au repas) rend l'écran qu'il
+  // quitte : le verrou et ses boutons coupés tiennent jusqu'au changement d'écran (`afficher`), car le retour se fait
+  // au popstate, quelques ms après la réponse, et un second toucher dans cet intervalle copiait une seconde fois
+  // (relecture t_1a4091cb, n1).
+  let copieEnCours = false, copieQuitte = null;
   const uneCopie = (fn, zone, boutons, maj) => action(async (...a) => {
     if (copieEnCours) return;
     copieEnCours = true;
     const bs = boutons();
     for (const b of bs) b.disabled = true;
+    const libere = () => { copieEnCours = false; for (const b of bs) b.disabled = false; maj(); };
+    let quitte = null;
     try {
-      await fn(...a);
+      quitte = await fn(...a);
     } finally {
-      copieEnCours = false;
-      for (const b of bs) b.disabled = false;
-      maj();
+      if (quitte && etat.ecran === quitte) copieQuitte = { ecran: quitte, libere };
+      else libere();
     }
   }, zone);
+  // changement d'écran : le geste de copie qui le quittait rend son verrou (n1)
+  function finCopieQuitte(id) {
+    if (!copieQuitte || id === copieQuitte.ecran) return;
+    const q = copieQuitte;
+    copieQuitte = null;
+    q.libere();
+  }
   async function copie(lignes, vers) {
     const cle = JSON.stringify([lignes.map((l) => l.id), vers]);
     if (!etat.lotCopie || etat.lotCopie.cle !== cle) etat.lotCopie = { cle, lot: nouvelId() };
@@ -1523,16 +1535,31 @@
     const vers = jours.length > 1 ? `sur ${jours.length} jours`
       : `vers ${LE_REPAS[c.repas]} ${jours[0] === auj ? "d'aujourd'hui" : jours[0] === plusJours(auj, 1) ? "de demain" : `du ${dateCourte(jours[0])}`}`;
     etat.jour = null; // le jour affiché se relit (une copie peut tomber dedans)
-    montreToast(`${NOMS_REPAS[c.source.repas]} ${accord} ${vers}`, r.lignes.map((l) => l.id), "repas");
+    const texte = `${NOMS_REPAS[c.source.repas]} ${accord} ${vers}`, ids = r.lignes.map((l) => l.id);
+    // « ‹ Retour » touché pendant l'appel (relecture t_1a4091cb, n2) : on est déjà où l'on voulait aller, pas de
+    // retour de plus ; le bandeau se pose sur l'écran affiché, et le jour se relit (la copie peut tomber dedans)
+    if (etat.ecran !== "copie") {
+      montreToast(texte, ids, etat.ecran);
+      joueMoments(r.moments);
+      if (etat.ecran === "jour") await ENTREES.jour();
+      return null;
+    }
+    montreToast(texte, ids, "repas"); // l'écran sous « Copier vers… » est le repas copié
     joueMoments(r.moments);
-    retour(); // vers le repas copié
+    if (!nav.interne) retour(); // un retour lancé par « ‹ » et pas encore arrivé (popstate) suffit (n2)
+    return "copie"; // « Copier » reste coupé jusqu'au changement d'écran (n1)
   }, "copie", () => [$("#copier")], majCopie));
 
   // bandeau d'une copie : « Annuler » pendant quelques secondes, puis il s'en va. Il se pose dans l'écran, sous le
-  // titre (relecture v4, I3) : il ne couvre ni « ‹ Retour » ni le titre, ni une action du bas
+  // titre (relecture v4, I3) : il ne couvre ni « ‹ Retour » ni le titre, ni une action du bas. Quand il s'en va, sa
+  // place reste tant que l'écran reste affiché : les lignes ne remontent pas sous le doigt ; « Copie annulée », moins
+  // haut, garde la hauteur du bandeau qu'il remplace ; bandeau et place partent au changement d'écran (relecture
+  // t_1a4091cb, n3)
   let minuteToast = null;
   function montreToast(texte, ids, ecran) {
     const t = $("#toast");
+    const memePlace = !t.hidden && t.dataset.ecran === ecran;
+    const haut = memePlace ? t.offsetHeight : 0; // hauteur de mise en page (sans la transformation de l'arrivée)
     const s = $(`.screen[data-id="${ecran}"]`), h = s && $("h1", s);
     if (h) {
       let ancre = h;
@@ -1543,6 +1570,8 @@
     $("#toast-annuler").hidden = !ids;
     etat.toast = ids ? { ids } : null;
     t.dataset.ecran = ecran;
+    t.style.minHeight = haut ? `${haut}px` : "";
+    t.classList.remove("parti");
     t.hidden = false;
     t.classList.remove("arrive");
     void t.offsetWidth;
@@ -1550,9 +1579,22 @@
     clearTimeout(minuteToast);
     minuteToast = setTimeout(cacheToast, ids ? 8000 : 2500);
   }
+  // fin du délai : le bandeau s'efface ; sur l'écran affiché, sa place reste (n3)
   function cacheToast() {
+    const t = $("#toast");
+    if (t.hidden || t.dataset.ecran !== etat.ecran) return retireToast();
     clearTimeout(minuteToast);
-    $("#toast").hidden = true;
+    etat.toast = null;
+    t.classList.remove("arrive");
+    t.classList.add("parti");
+  }
+  // changement d'écran : bandeau et place partent
+  function retireToast() {
+    clearTimeout(minuteToast);
+    const t = $("#toast");
+    t.hidden = true;
+    t.classList.remove("arrive", "parti");
+    t.style.minHeight = "";
     etat.toast = null;
   }
   $("#toast-annuler").addEventListener("click", action(async () => {

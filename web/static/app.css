@@ -551,6 +551,9 @@ button.pastille-hub{cursor:pointer;width:100%}
 .toast p{flex:1}
 .toast .bouton.lien{width:auto;padding:0 12px;color:var(--violet-txt);font-weight:700}
 .toast.arrive{animation:pose .45s cubic-bezier(.2,1.25,.4,1) both}
+/* parti : effacé, sa place gardée tant que l'écran reste affiché (les lignes ne remontent pas sous le doigt ;
+   relecture t_1a4091cb, n3) ; rien n'y est touchable */
+.toast.parti{visibility:hidden}
 
 /* ---- cartes qui se dédoublent à la copie : 0,7 s, une fois ---- */
 .effet.dedouble{border-radius:20px;border:2px solid var(--violet-nuit);background:var(--lavande);opacity:0;animation:dedouble .7s ease-out 1 forwards}

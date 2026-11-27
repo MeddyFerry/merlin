@@ -237,7 +237,10 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   au midi », la carte, « Compléter », « Copier ») est coupé et tout autre geste de copie est ignoré
   (`uneCopie`) ; la clé de lot reste celle de la copie en cours (mêmes lignes, mêmes repas visés,
   `etat.lotCopie`) jusqu'à sa réussite : après une réponse perdue, le nouvel essai rend les lignes déjà
-  copiées, et l'écran dit « la copie est peut-être faite », jamais « rien n'est copié ». « Annuler » de
+  copiées, et l'écran dit « la copie est peut-être faite », jamais « rien n'est copié ». Une copie réussie qui
+  quitte son écran (« Copier » revient au repas au popstate) garde le verrou et son bouton coupé jusqu'au
+  changement d'écran (`copieQuitte`, libéré par `afficher` ; relecture `t_1a4091cb`, n1) ; si « ‹ Retour » a été
+  touché pendant l'appel, aucun retour de plus : le bandeau se pose sur l'écran affiché, le jour se relit (n2). « Annuler » de
   « C'est noté » ne retire de sa liste que ce qui a été retiré (m9). Résumé de « Copier vers… » : les jours
   cochés, « du … au … » seulement pour trois jours ou plus qui se suivent ; « Demain », coché par défaut,
   laisse la place au premier jour coché à la main (m7).
@@ -280,7 +283,10 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
 - Écrans ajoutés : `copie` (copier vers…), `balance` (Poids ; `poids` reste la question du réglage),
   `sante` (Apple Santé) ; bandeau `#toast` d'annulation d'une copie, posé dans l'écran sous le titre quand il
   s'affiche (`montreToast`) : il ne couvre ni « ‹ Retour », ni le titre, ni une action du bas (relecture v4,
-  I3). Coquille hors ligne `merlin-coquille-v7` (lot web v4 réuni à la borne de l'historique de `retour-v3`).
+  I3). À la fin de son délai (`cacheToast`), il s'efface en gardant sa place (classe `parti`, `visibility:hidden`)
+  tant que l'écran reste affiché, et « Copie annulée » garde la hauteur du bandeau qu'il remplace : les lignes ne
+  bougent pas sous le doigt ; bandeau et place partent au changement d'écran (`retireToast` ; relecture
+  `t_1a4091cb`, n3). Coquille hors ligne `merlin-coquille-v7` (lot web v4 réuni à la borne de l'historique de `retour-v3`).
   Jusqu'à 960 px de haut, les repas du jour passent à 44 px ; jusqu'à 860 px (375 × 812), l'anneau à
   180 px : le hub, les repas et la flèche vers le « + » tiennent sans défiler (test du lot `retour-v3`).
 

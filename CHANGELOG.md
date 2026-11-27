@@ -80,9 +80,21 @@
 ### Corrigé
 - 2026-11-27 — Report de `retour-v3` (`main` à `52ca668` : borne de l'historique, brouillon d'un réglage fini)
   dans le lot web v4 (carte `t_d4dd7ad8`, branche `lot-web-v4-report` partie de `lot-web-v4` à `f85ad6a`) :
-  les deux branches réunies, la copie de repas et le bandeau passent par les entrées d'historique de la
-  borne (`pousse`, `remplace`, ancre de pile). Coquille hors ligne `merlin-coquille-v7`, au-dessus des deux
-  (v6 du lot web v4, v5 de la borne).
+  les deux branches réunies ; l'écran « Copier vers… » s'empile par la borne comme les autres (`pousse`,
+  `remplace`, ancre de pile). Coquille hors ligne `merlin-coquille-v7`, au-dessus des deux (v6 du lot web v4,
+  v5 de la borne). Dans la même carte, les mineurs n1 à n3 de la relecture en aveugle `t_1a4091cb` (bloc de la
+  copie et du bandeau), un test rouge d'abord pour chacun (`web/tests/test_parcours_v4_report.py`, aux formats
+  430 × 932 et 375 × 812) :
+  - **n1, « Copier » touchable avant le changement d'écran** : le bouton redevenait touchable dès la réponse,
+    quelques ms avant le retour au repas (popstate) ; un second toucher à cet instant copiait une seconde fois.
+    Après une copie réussie qui quitte l'écran, le verrou et le bouton coupé tiennent jusqu'au changement d'écran.
+  - **n2, « ‹ Retour » pendant une copie en route** : la copie se faisait, l'appli reculait d'un écran de plus
+    et le bandeau « Annuler » disparaissait. Plus de retour de plus : on reste sur l'écran choisi (repas, ou
+    jour), le bandeau s'y pose, le jour se relit.
+  - **n3, lignes qui remontaient au départ du bandeau** (72 px, 8 s après une copie ; et quand « Copie
+    annulée », moins haut, le remplaçait) : un doigt qui visait « Retirer » d'une ligne retirait la suivante.
+    Le bandeau s'efface en gardant sa place tant que l'écran reste affiché ; « Copie annulée » garde la hauteur
+    du bandeau qu'il remplace ; tout part au changement d'écran.
 - 2026-11-27 — Relecture en aveugle `t_578495a7` du lot web v4 (3 importants, 9 mineurs ; carte de correction
   `t_9ad0a9e6`), un test rouge d'abord pour chacun (`web/tests/test_parcours_v4_relecture.py` aux formats
   430 × 932 et 375 × 812, `web/tests/test_v4_relecture.py`) :
