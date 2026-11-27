@@ -97,15 +97,17 @@ class Retenue:
     """Les réponses restent en route jusqu'à `lache()` : le test agit pendant le chargement."""
 
     def __init__(self, page, chemin):
-        self.routes = []
+        self.routes, self.page, self.chemin = [], page, chemin
         page.route(chemin, self.retient)
 
     def retient(self, route):
         self.routes.append(route)
 
     def lache(self):
+        """Relâche les réponses retenues ; les suivantes passent sans attendre."""
         while self.routes:
             self.routes.pop(0).continue_()
+        self.page.unroute(self.chemin)
 
 
 class Relecture(v4.V4):
