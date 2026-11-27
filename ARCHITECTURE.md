@@ -217,6 +217,82 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   `lecteur-code.js` + `@zxing/library` 0.23.0 servie en local (CSP `'self'`, empreinte SRI), chargés à
   l'ouverture du scan ; repli sur la saisie si la caméra est refusée.
 
+### Lot web v4 (Meddy, 27/11) : reprendre un repas, hub du jour, poids, pont Apple Santé
+
+- **Repas à reprendre** (`merlin_web/repas.py`, module pur) : un repas = les lignes d'un jour et d'un moment ;
+  deux repas sont « les mêmes » s'ils ont le même ensemble d'aliments (clés), quelles que soient les
+  quantités. `GET /api/repas/suggestions?jour=&repas=` rend `hier` (le même moment la veille), `recents`
+  (5 derniers repas distincts mangés, sur 60 jours, jamais un repas à venir), `habituels` (ensemble d'au
+  moins 2 aliments mangé au moins 2 fois sur 30 jours, quantités moyennes par aliment) et `vide` ; chaque
+  ensemble n'apparaît qu'une fois (hier, puis récents, puis habituels). `POST /api/journal` rend en plus
+  `habitude` : après le premier aliment d'un repas, le reste du meilleur habituel qui le contient.
+- **Copies** : `POST /api/repas/copier {lignes: [{id, quantite}], vers: [{jour, repas}], lot}` recopie les
+  valeurs enregistrées des lignes sources (nom, source, licence, version, valeurs pour 100 g ; colonne
+  `copie_de`), jamais celles du catalogue du jour ; 40 lignes et 14 repas au plus, 13 jours devant au plus
+  (le dimanche de la semaine prochaine, vu d'un lundi) ; jamais un repas sur lui-même ; `lot` (clé tirée
+  par le téléphone, comme `id_client`) : un réessai rend les lignes déjà copiées. Les moments ne se jouent
+  que pour aujourd'hui. Annulation : `POST /api/journal/retirer {ids}` (lignes de cet utilisateur seulement).
+  Un identifiant hors des entiers de SQLite (±2^63) ou une quantité géante : 400, jamais 500 (relecture v4, m3).
+  Côté appli (relecture v4, I1 et I2), **un geste = une copie** : pendant l'appel, le bouton touché (« Ajouter
+  au midi », la carte, « Compléter », « Copier ») est coupé et tout autre geste de copie est ignoré
+  (`uneCopie`) ; la clé de lot reste celle de la copie en cours (mêmes lignes, mêmes repas visés,
+  `etat.lotCopie`) jusqu'à sa réussite : après une réponse perdue, le nouvel essai rend les lignes déjà
+  copiées, et l'écran dit « la copie est peut-être faite », jamais « rien n'est copié ». Une copie réussie qui
+  quitte son écran (« Copier » revient au repas au popstate) garde le verrou et son bouton coupé jusqu'au
+  changement d'écran (`copieQuitte`, libéré par `afficher` ; relecture `t_1a4091cb`, n1) ; si « ‹ Retour » a été
+  touché pendant l'appel, aucun retour de plus : le bandeau se pose sur l'écran affiché, le jour se relit (n2 ;
+  sur ce chemin seulement, le bandeau arrive sur un écran déjà affiché et pousse ses lignes de sa hauteur). « Annuler » de
+  « C'est noté » ne retire de sa liste que ce qui a été retiré (m9). Résumé de « Copier vers… » : les jours
+  cochés, « du … au … » seulement pour trois jours ou plus qui se suivent ; « Demain », coché par défaut,
+  laisse la place au premier jour coché à la main (m7).
+- **Hub du jour** : `/api/jour` rend aussi `lipides_g`, `glucides_g`, leurs cibles, `macros` (état de chaque
+  pastille), `sante` (jour reçu d'Apple Santé), `sante_reliee`, `poids` (pesée du jour, dernière pesée).
+  Cibles, **hypothèse à confirmer par Meddy** (comme les 1,8 g/kg de protéines) : lipides à 35 % de la
+  cible du jour, bas de l'intervalle de 35 à 40 % de l'apport énergétique de l'Anses (« Actualisation des
+  repères du PNNS : élaboration des références nutritionnelles », décembre 2016) ; glucides : le reste,
+  après protéines (4 kcal/g) et lipides (9 kcal/g) (`calcul.macros_cibles`). États (`moments.etat_macro`) :
+  protéines « atteinte » dès 100 % (règle v3) ; lipides et glucides « atteinte » de 90 à 110 %, « au_dela »
+  au-dessus, sans reproche. Pastilles dessinées (pictogrammes SVG faits main, pas d'emoji) ; fond crème,
+  remplissage teinté (lavande pour les macros, doré pour la dépense, orangé `--orange` pour les pas, bleu
+  clair pour le poids, menthe à l'atteinte), texte nuit seulement (`tests/test_v4_couleurs.py`) ; vide :
+  « — » sur la nuit, et l'invitation (« relier Apple Santé », « touche pour peser » ; sur un jour passé,
+  « voir mon poids » : la pesée de l'écran Poids se note pour aujourd'hui, relecture v4, m6). Jusqu'à 400 px de
+  large, pastilles resserrées (marge 6 px, valeur 13,5 px, nom 10,5 px) : « 201 / 139 g » et la coche tiennent
+  à 375 px (m1). Au premier affichage
+  d'un jour, chiffres qui montent et remplissage (0,6 et 0,7 s), scintillement d'une cible atteinte une
+  fois par jour et par lancement ; rien avec « réduire les animations ».
+- **Poids** (`merlin_web/poids.py`, module pur ; `GET /api/poids?jours=30|90`) : une valeur par jour (la
+  dernière) ; moyenne des 7 derniers jours et tendance contre les 7 d'avant (rien sans pesée dans l'une des
+  deux) ; progression depuis la première pesée vers le poids visé (« −3,4 kg sur −10 »), sauf pour
+  « garder ». La pesée passe par `POST /api/pesees` : le jalon doré de chaque kilo est celui de la v3. Une
+  pesée tapée pendant le chargement de l'écran n'est pas remplacée par les données qui arrivent ensuite ; seule la
+  réponse de la dernière lecture partie s'affiche (`lecturePoids`) : une lecture plus ancienne, livrée après la
+  relecture qui suit « Noter », ne remet pas l'ancien poids.
+- **Pont Apple Santé** (`merlin_web/sante.py`, module pur ; `POST /api/sante`) : une web app ne lit pas
+  HealthKit, l'iPhone envoie (Health Auto Export, export « REST API », JSON v2, ou un raccourci iOS ;
+  formats et sources dans le README). Authentification par `Authorization: Bearer <jeton>` seulement :
+  jeton de 32 octets (`secrets.token_urlsafe`), montré une fois, gardé haché (SHA-256, `sante_jeton`),
+  un par utilisateur, remplaçable et révocable (`POST`/`DELETE /api/sante/jeton`, avec la session) ; le
+  cookie de session n'ouvre jamais `POST /api/sante`. Corps de 1 Mio au plus, refusé sur `Content-Length`
+  avant lecture (413) ; 50 000 points et 400 jours au plus par envoi. Fusion : un champ reçu remplace le
+  même champ du même jour reçu avant (`sante_jour`) ; le poids devient la pesée du jour (`pesee.origine =
+  'sante'`), une seule par jour, sauf si une pesée manuelle existe ce jour-là (elle prime, et une pesée
+  manuelle notée après efface celle de Santé, comme un réglage refait qui change le poids, relecture v4, m5) ;
+  dernière réception gardée (`sante_reception`, avec les en-têtes `automation-period` et
+  `automation-aggregation` de Health Auto Export). Format simple : l'unité écrite est lue et convertie (kcal,
+  kJ ; kg, lb, g ; pas), une autre est écartée et comptée ; un entier géant est écarté, jamais une erreur
+  interne (relecture v4, m3 et m4).
+- Schéma : version 5 (`pesee.origine`, `journal.copie_de`, `sante_jour`, `sante_jeton`, `sante_reception`).
+- Écrans ajoutés : `copie` (copier vers…), `balance` (Poids ; `poids` reste la question du réglage),
+  `sante` (Apple Santé) ; bandeau `#toast` d'annulation d'une copie, posé dans l'écran sous le titre quand il
+  s'affiche (`montreToast`) : il ne couvre ni « ‹ Retour », ni le titre, ni une action du bas (relecture v4,
+  I3). À la fin de son délai (`cacheToast`), il s'efface en gardant sa place (classe `parti`, `visibility:hidden`)
+  tant que l'écran reste affiché, et « Copie annulée » garde la hauteur du bandeau qu'il remplace : les lignes ne
+  bougent pas sous le doigt ; bandeau et place partent au changement d'écran (`retireToast` ; relecture
+  `t_1a4091cb`, n3). Coquille hors ligne `merlin-coquille-v7` (lot web v4 réuni à la borne de l'historique de `retour-v3`).
+  Jusqu'à 960 px de haut, les repas du jour passent à 44 px ; jusqu'à 860 px (375 × 812), l'anneau à
+  180 px : le hub, les repas et la flèche vers le « + » tiennent sans défiler (test du lot `retour-v3`).
+
 ## Sécurité
 
 - Données de santé : chiffrement au repos et en transit, journal d'accès,
@@ -233,7 +309,7 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
 | 2 | Moteur de calcul : Mifflin-St Jeor × coefficient d'activité, consigne de Meddy du 26/11 ; dépense adaptative abandonnée sauf demande | première version dans le lot web (`web/merlin_web/calcul.py`) |
 | 3 | API + PostgreSQL + authentification | à faire |
 | 4 | Serveur MCP + OAuth 2.1 | à faire |
-| web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11 ; v2 (retour, sauvegarde, compte Google, export, effets) fusionnée ; correctifs de sa relecture (N1 à N3, m1 à m12, Q4) approuvés ; v3 en service (b0c2286) ; correctifs de sa relecture (branche `correctifs-v3`) puis retour partout, « C'est noté » qui invite et « Merlin a faim » (branche `retour-v3`, 27/11) en relecture |
+| web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11 ; v2 (retour, sauvegarde, compte Google, export, effets) fusionnée ; correctifs de sa relecture (N1 à N3, m1 à m12, Q4) approuvés ; v3 en service (b0c2286) ; correctifs de sa relecture (branche `correctifs-v3`) puis retour partout, « C'est noté » qui invite et « Merlin a faim » (branche `retour-v3`, 27/11) approuvés et fusionnés dans `main` (52ca668) ; v4 (reprendre un repas, hub du jour, Poids, pont Apple Santé ; branche `lot-web-v4`, 27/11) relu (`t_578495a7`, changements demandés), correctifs approuvés (`t_1a4091cb`, f85ad6a) ; report de `retour-v3` et mineurs n1 à n3 (branche `lot-web-v4-report`) en relecture |
 | 5 | Appli iPhone (maquette v3) | à faire, sur le Mac (Xcode) |
 | 6 | HealthKit, Apple Watch | à faire, sur le Mac |
 | 7 | Photo et voix | à faire |

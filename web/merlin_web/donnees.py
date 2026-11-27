@@ -8,7 +8,10 @@ Chaque pesée est gardée avec sa date et son heure ; le réglage en cours (brou
 côté serveur, pas seulement dans la page.
 
 Versions du schéma (PRAGMA user_version) : 3 = lot web v2 (pesées, brouillon, comptes, clé d'ajout) ;
-4 = la pesée du poids déjà au profil est créée pour une base d'avant les pesées (relecture v2, m6).
+4 = la pesée du poids déjà au profil est créée pour une base d'avant les pesées (relecture v2, m6) ;
+5 = lot web v4 : origine d'une pesée (« manuel » ou « sante »), ligne copiée (`copie_de`), données reçues
+d'Apple Santé par jour (`sante_jour`), jeton du pont Santé (`sante_jeton`, empreinte seulement) et dernière
+réception (`sante_reception`).
 Une base d'une version plus récente que ce code est refusée, jamais « remise » à la sienne (m12).
 """
 from __future__ import annotations
@@ -16,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import secrets
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
@@ -26,8 +30,9 @@ from zoneinfo import ZoneInfo
 from merlin_catalogue.modele import NUTRIMENTS_PRINCIPAUX
 
 from . import moments
+from . import repas as repas_mod
 
-from .calcul import Reglage
+from .calcul import Reglage, macros_cibles
 from .reserve import Reserve
 
 REPAS = ("matin", "midi", "soir", "collation")
@@ -35,6 +40,12 @@ QUANTITE_MAX = 5000.0
 DELAI_S = 30.0
 UTILISATEUR_DEFAUT = 1
 DUREE_SESSION = timedelta(days=90)
+COPIE_LIGNES_MAX = 40        # aliments d'un repas copié
+COPIE_DESTINATIONS_MAX = 14  # deux semaines d'un même repas (meal prep)
+RETRAIT_MAX = 600
+ID_MIN, ID_MAX = -(2 ** 63), 2 ** 63 - 1  # entiers de SQLite : un identifiant au-delà est refusé (400), jamais 500
+_LOT = re.compile(r"^[A-Za-z0-9-]{8,40}$")
+CHAMPS_SANTE = ("energie_active_kcal", "energie_repos_kcal", "pas")
 
 _COLS_100 = [f"{n}_100g" for n in NUTRIMENTS_PRINCIPAUX]
 
@@ -92,16 +103,40 @@ CREATE TABLE IF NOT EXISTS session (
   expire_le TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS session_user ON session(user_id);
+CREATE TABLE IF NOT EXISTS sante_jour (
+  user_id INTEGER NOT NULL REFERENCES utilisateur(id),
+  jour TEXT NOT NULL,
+  energie_active_kcal REAL,
+  energie_repos_kcal REAL,
+  pas REAL,
+  maj TEXT NOT NULL,
+  PRIMARY KEY (user_id, jour)
+);
+CREATE TABLE IF NOT EXISTS sante_jeton (
+  user_id INTEGER PRIMARY KEY REFERENCES utilisateur(id),
+  jeton_sha256 TEXT NOT NULL UNIQUE,
+  cree_le TEXT NOT NULL,
+  dernier_usage TEXT
+);
+CREATE TABLE IF NOT EXISTS sante_reception (
+  user_id INTEGER PRIMARY KEY REFERENCES utilisateur(id),
+  le TEXT NOT NULL,
+  jours INTEGER NOT NULL,
+  pesees INTEGER NOT NULL,
+  periode TEXT,
+  regroupement TEXT
+);
 """
 # colonnes ajoutées après le lot web : la base de Meddy existe déjà, on la complète
 _COLONNES_AJOUTEES = {"utilisateur": (("google_sub", "TEXT"), ("email", "TEXT")),
-                      "journal": (("id_client", "TEXT"),)}
+                      "journal": (("id_client", "TEXT"), ("copie_de", "INTEGER")),
+                      "pesee": (("origine", "TEXT NOT NULL DEFAULT 'manuel'"),)}
 _INDEX_AJOUTES = ("CREATE UNIQUE INDEX IF NOT EXISTS utilisateur_google ON utilisateur(google_sub) "
                   "WHERE google_sub IS NOT NULL",
                   # clé d'idempotence d'un ajout : un réessai après une réponse perdue ne double pas la ligne
                   "CREATE UNIQUE INDEX IF NOT EXISTS journal_id_client ON journal(user_id, id_client) "
                   "WHERE id_client IS NOT NULL")
-VERSION_SCHEMA = 4
+VERSION_SCHEMA = 5
 
 
 class EntreeInvalide(ValueError):
@@ -191,7 +226,8 @@ class Donnees:
     def ecrire_profil(self, user_id: int, reglage: Reglage, calcul: dict, *, jour: Optional[date] = None,
                       garder_brouillon: bool = False) -> dict:
         """Écrit le réglage et sa cible ; un poids différent de la dernière pesée devient une pesée
-        du jour ; le brouillon du réglage, devenu inutile, est effacé, sauf quand c'est une pesée qui
+        du jour, notée à la main (une pesée reçue de Santé ce jour-là part : la saisie manuelle prime, relecture v4,
+        m5) ; le brouillon du réglage, devenu inutile, est effacé, sauf quand c'est une pesée qui
         met le profil à jour (`garder_brouillon`) : un réglage refait et en cours reste (relecture v2, m7)."""
         jour = jour or date.today()
         with self.reserve.connexion() as cx, cx:
@@ -206,6 +242,10 @@ class Donnees:
                  calcul["proteines_g"], _maintenant()))
             derniere = self._derniere_pesee(cx, user_id)
             if derniere is None or not math.isclose(derniere["poids_kg"], reglage.poids_kg, abs_tol=1e-9):
+                # poids saisi au réglage : une pesée manuelle ; celle reçue de Santé le même jour part, comme pour
+                # une pesée notée à la main (relecture v4, m5 : une seule pesée ce jour-là)
+                cx.execute("DELETE FROM pesee WHERE user_id = ? AND jour = ? AND origine = 'sante'",
+                           (user_id, jour.isoformat()))
                 cx.execute("INSERT INTO pesee(user_id, jour, poids_kg, cree_le) VALUES (?, ?, ?, ?)",
                            (user_id, jour.isoformat(), reglage.poids_kg, _maintenant()))
             if not garder_brouillon:
@@ -244,11 +284,14 @@ class Donnees:
 
     def ajouter_pesee(self, user_id: int, poids_kg: float, jour: date, *, cree_le: Optional[str] = None,
                       avec_statut: bool = False):
-        """Note une pesée. Le même poids qu'à la dernière pesée du même jour (Entrée puis sortie du champ,
-        réessai) rend cette pesée-là, sans doublon. ``avec_statut`` : rend (pesée, nouvelle)."""
+        """Note une pesée à la main. Le même poids qu'à la dernière pesée du même jour (Entrée puis sortie du champ,
+        réessai) rend cette pesée-là, sans doublon. Une pesée reçue d'Apple Santé le même jour part : la saisie
+        manuelle prime (lot web v4). ``avec_statut`` : rend (pesée, nouvelle)."""
         with self.reserve.connexion() as cx:
             with cx:
                 self._utilisateur(cx, user_id)
+                cx.execute("DELETE FROM pesee WHERE user_id = ? AND jour = ? AND origine = 'sante'",
+                           (user_id, jour.isoformat()))
                 r = cx.execute("SELECT * FROM pesee WHERE user_id = ? AND jour = ? ORDER BY cree_le DESC, id DESC "
                                "LIMIT 1", (user_id, jour.isoformat())).fetchone()
                 nouvelle = r is None or not math.isclose(r["poids_kg"], float(poids_kg), abs_tol=1e-9)
@@ -265,7 +308,7 @@ class Donnees:
 
     def pesees(self, user_id: int, du: Optional[date], au: Optional[date]) -> list[dict]:
         """Pesées de la période (bornes comprises, absentes = sans limite), dans l'ordre chronologique."""
-        sql, args = "SELECT id, jour, poids_kg, cree_le FROM pesee WHERE user_id = ?", [user_id]
+        sql, args = "SELECT id, jour, poids_kg, cree_le, origine FROM pesee WHERE user_id = ?", [user_id]
         if du:
             sql, args = sql + " AND jour >= ?", args + [du.isoformat()]
         if au:
@@ -283,9 +326,10 @@ class Donnees:
         lève CleDejaPrise. ``avec_statut`` : rend (ligne, nouvelle)."""
         if not aliment or not aliment.get("cle"):
             raise EntreeInvalide("aliment inconnu")
-        if isinstance(quantite, bool) or not isinstance(quantite, (int, float)) or not math.isfinite(quantite):
+        if isinstance(quantite, bool) or not isinstance(quantite, (int, float)):
             raise EntreeInvalide("quantité : nombre attendu")
-        if not 0 < quantite <= QUANTITE_MAX:
+        # la borne d'abord : un entier géant se compare sans erreur, math.isfinite le refuserait par OverflowError
+        if not 0 < quantite <= QUANTITE_MAX or not math.isfinite(quantite):
             raise EntreeInvalide(f"quantité : entre 0 et {QUANTITE_MAX:g}")
         if repas not in REPAS:
             raise EntreeInvalide("repas : " + ", ".join(REPAS))
@@ -347,7 +391,7 @@ class Donnees:
     def _ligne(r: sqlite3.Row) -> dict:
         f = r["quantite"] / 100.0
         d = {k: r[k] for k in ("id", "jour", "repas", "cle", "nom", "marque", "source", "licence",
-                               "version_source", "unite", "quantite", "origine", "cree_le")}
+                               "version_source", "unite", "quantite", "origine", "cree_le", "copie_de")}
         for n in NUTRIMENTS_PRINCIPAUX:
             v = r[f"{n}_100g"]
             d[f"{n}_100g"] = v
@@ -378,6 +422,23 @@ class Donnees:
         }
         # état du jour (lot web v3) : anneau, badge des protéines et bandeau de l'appli en dépendent
         j.update(moments.resume_jour(j))
+        # hub du jour (lot web v4) : lipides et glucides consommés et visés, données d'Apple Santé, poids du jour
+        cibles = macros_cibles(cible, cible_p) if cible and cible_p is not None else {"lipides_g": None, "glucides_g": None}
+        j.update({"lipides_g": _somme(x["lipides_g"] for x in lignes), "glucides_g": _somme(x["glucides_g"] for x in lignes),
+                  "cible_lipides_g": cibles["lipides_g"], "cible_glucides_g": cibles["glucides_g"]})
+        j["macros"] = {"proteines": moments.etat_macro(cible_p, j["proteines_g"], minimum=True),
+                       "lipides": moments.etat_macro(j["cible_lipides_g"], j["lipides_g"]),
+                       "glucides": moments.etat_macro(j["cible_glucides_g"], j["glucides_g"])}
+        j["sante"] = self.sante_jour(user_id, jour)
+        j["sante_reliee"] = self.sante_reliee(user_id)
+        with self.reserve.connexion() as cx:
+            du_jour = cx.execute("SELECT poids_kg FROM pesee WHERE user_id = ? AND jour = ? ORDER BY cree_le DESC, "
+                                 "id DESC LIMIT 1", (user_id, jour.isoformat())).fetchone()
+            dernier = cx.execute("SELECT jour, poids_kg FROM pesee WHERE user_id = ? AND jour <= ? ORDER BY jour DESC, "
+                                 "cree_le DESC, id DESC LIMIT 1", (user_id, jour.isoformat())).fetchone()
+        j["poids"] = {"jour_kg": du_jour["poids_kg"] if du_jour else None,
+                      "dernier_kg": dernier["poids_kg"] if dernier else None,
+                      "dernier_jour": dernier["jour"] if dernier else None}
         return j
 
     def jours_notes(self, user_id: int, jusqu_a: date, n: int = 40) -> list[str]:
@@ -448,9 +509,197 @@ class Donnees:
                            (user_id, cle)).fetchone()
         return r[0] if r else None
 
+    # --- repas à reprendre (lot web v4) : hier, récents, habituels, « Comme d'habitude ? », copies
+    def _repas_autour(self, user_id: int, jour: date, aujourdhui: date) -> list[dict]:
+        du = min(jour - timedelta(days=1), aujourdhui - timedelta(days=repas_mod.JOURS_RECENTS - 1))
+        return repas_mod.grouper(self.journal_periode(user_id, du, max(jour, aujourdhui)))
+
+    def suggestions_repas(self, user_id: int, jour: date, repas: str, aujourdhui: date) -> dict:
+        if repas not in REPAS:
+            raise EntreeInvalide("repas : " + ", ".join(REPAS))
+        return repas_mod.suggestions(self._repas_autour(user_id, jour, aujourdhui), jour, repas, aujourdhui)
+
+    def comme_habitude(self, user_id: int, jour: date, repas: str, aujourdhui: date) -> Optional[dict]:
+        groupes = self._repas_autour(user_id, jour, aujourdhui)
+        lignes = next((m["lignes"] for m in groupes if (m["jour"], m["repas"]) == (jour.isoformat(), repas)), [])
+        return repas_mod.comme_habitude(groupes, lignes, aujourdhui, repas)
+
+    def copier(self, user_id: int, lignes: list, vers: list, *, lot: Optional[str] = None,
+               origine: str = "copie") -> tuple[list[dict], bool]:
+        """Copie des lignes du journal vers d'autres repas (``vers`` : [(jour, repas)]). Chaque copie recopie les
+        valeurs enregistrées de sa ligne source (nom, source, licence, version, valeurs pour 100 g), jamais celles du
+        catalogue du jour, avec la quantité donnée pour cette ligne. ``lot`` : clé tirée par le téléphone ; un
+        réessai du même lot rend les lignes déjà copiées, sans doublon. Rend (lignes, nouvelles)."""
+        if not isinstance(lignes, list) or not 1 <= len(lignes) <= COPIE_LIGNES_MAX:
+            raise EntreeInvalide(f"lignes : de 1 à {COPIE_LIGNES_MAX}")
+        if not isinstance(vers, list) or not 1 <= len(vers) <= COPIE_DESTINATIONS_MAX:
+            raise EntreeInvalide(f"vers : de 1 à {COPIE_DESTINATIONS_MAX} repas")
+        if lot is not None and not (isinstance(lot, str) and _LOT.match(lot)):
+            raise EntreeInvalide("lot : 8 à 40 lettres, chiffres ou tirets")
+        demandes = []
+        for x in lignes:
+            if not isinstance(x, dict) or isinstance(x.get("id"), bool) or not isinstance(x.get("id"), int):
+                raise EntreeInvalide("lignes : {id, quantite} attendus")
+            if not ID_MIN <= x["id"] <= ID_MAX:  # relecture v4, m3 : SQLite lèverait OverflowError
+                raise EntreeInvalide("lignes : identifiant hors bornes")
+            q = x.get("quantite")
+            # la borne avant math.isfinite : un entier géant le ferait lever (relecture v4, m3)
+            if isinstance(q, bool) or not isinstance(q, (int, float)) or not 0 < q <= QUANTITE_MAX or not math.isfinite(q):
+                raise EntreeInvalide(f"quantité : nombre entre 0 et {QUANTITE_MAX:g}")
+            demandes.append((x["id"], float(q)))
+        destinations = []
+        for d in vers:
+            if not (isinstance(d, tuple) and len(d) == 2 and isinstance(d[0], date) and d[1] in REPAS):
+                raise EntreeInvalide("vers : (jour, repas) ; repas : " + ", ".join(REPAS))
+            if d not in destinations:
+                destinations.append(d)
+        with self.reserve.connexion() as cx:
+            cx.execute("BEGIN IMMEDIATE")  # deux envois du même lot en même temps : un seul copie
+            try:
+                if lot is not None:
+                    # clés des lignes d'un lot : « <lot>.<rang> » (le point n'entre jamais dans la clé d'un ajout
+                    # simple) ; GLOB respecte la casse, et le lot n'a ni *, ni ?, ni crochet
+                    deja = cx.execute("SELECT * FROM journal WHERE user_id = ? AND id_client GLOB ? ORDER BY id",
+                                      (user_id, f"{lot}.*")).fetchall()
+                    if deja:
+                        cx.commit()
+                        return [self._ligne(r) for r in deja], False
+                sources = {}
+                for lid, _ in demandes:
+                    r = cx.execute("SELECT * FROM journal WHERE id = ? AND user_id = ?", (lid, user_id)).fetchone()
+                    if r is None:
+                        raise EntreeInvalide(f"ligne {lid} inconnue")
+                    sources[lid] = r
+                for jour, repas in destinations:
+                    if any((sources[lid]["jour"], sources[lid]["repas"]) == (jour.isoformat(), repas) for lid, _ in demandes):
+                        raise EntreeInvalide("un repas ne se copie pas sur lui-même")
+                self._utilisateur(cx, user_id)
+                cols = ["user_id", "jour", "repas", "cle", "nom", "marque", "source", "lot", "licence", "version_source",
+                        "unite", "quantite", *_COLS_100, "origine", "cree_le", "id_client", "copie_de"]
+                ids, k, quand = [], 0, _maintenant()
+                for jour, repas in destinations:
+                    for lid, q in demandes:
+                        s = sources[lid]
+                        vals = [user_id, jour.isoformat(), repas, s["cle"], s["nom"], s["marque"], s["source"], s["lot"],
+                                s["licence"], s["version_source"], s["unite"], q, *(s[c] for c in _COLS_100), origine,
+                                quand, f"{lot}.{k}" if lot else None, lid]
+                        ids.append(cx.execute(f"INSERT INTO journal({', '.join(cols)}) "
+                                              f"VALUES ({', '.join('?' * len(cols))})", vals).lastrowid)
+                        k += 1
+                cx.commit()
+            except BaseException:
+                cx.rollback()
+                raise
+            out = [self._ligne(cx.execute("SELECT * FROM journal WHERE id = ?", (i,)).fetchone()) for i in ids]
+        return out, True
+
+    def retirer_lignes(self, user_id: int, ids: list) -> int:
+        """Retire des lignes de cet utilisateur (annulation d'une copie) ; rend le nombre retiré."""
+        if not isinstance(ids, list) or len(ids) > RETRAIT_MAX or not all(
+                isinstance(i, int) and not isinstance(i, bool) and ID_MIN <= i <= ID_MAX for i in ids):
+            raise EntreeInvalide(f"ids : liste d'entiers ({RETRAIT_MAX} au plus, de −2^63 à 2^63 − 1)")
+        with self.reserve.connexion() as cx, cx:
+            return sum(cx.execute("DELETE FROM journal WHERE id = ? AND user_id = ?", (i, user_id)).rowcount for i in ids)
+
     def exporter(self, user_id: int) -> dict:
         return {"exporte_le": _maintenant(), "profil": self.lire_profil(user_id),
                 "journal": self.journal_periode(user_id, None, None), "pesees": self.pesees(user_id, None, None)}
+
+    # --- Apple Santé (lot web v4) : jeton du pont, jours reçus, poids reçu
+    def creer_jeton_sante(self, user_id: int) -> str:
+        """Nouveau jeton du pont Santé, rendu une seule fois ; la base n'en garde que l'empreinte SHA-256. Un jeton
+        précédent de cet utilisateur cesse de marcher."""
+        jeton = secrets.token_urlsafe(32)
+        with self.reserve.connexion() as cx, cx:
+            self._utilisateur(cx, user_id)
+            cx.execute("""INSERT INTO sante_jeton(user_id, jeton_sha256, cree_le, dernier_usage) VALUES (?, ?, ?, NULL)
+                          ON CONFLICT(user_id) DO UPDATE SET jeton_sha256 = excluded.jeton_sha256,
+                            cree_le = excluded.cree_le, dernier_usage = NULL""",
+                       (user_id, _empreinte(jeton), _maintenant()))
+        return jeton
+
+    def revoquer_jeton_sante(self, user_id: int) -> bool:
+        with self.reserve.connexion() as cx, cx:
+            return cx.execute("DELETE FROM sante_jeton WHERE user_id = ?", (user_id,)).rowcount == 1
+
+    def uid_jeton_sante(self, jeton: Optional[str]) -> Optional[int]:
+        if not jeton or not isinstance(jeton, str) or len(jeton) > 200:
+            return None
+        with self.reserve.connexion() as cx, cx:
+            r = cx.execute("SELECT user_id FROM sante_jeton WHERE jeton_sha256 = ?", (_empreinte(jeton),)).fetchone()
+            if r is None:
+                return None
+            cx.execute("UPDATE sante_jeton SET dernier_usage = ? WHERE user_id = ?", (_maintenant(), r["user_id"]))
+        return r["user_id"]
+
+    def etat_sante(self, user_id: int) -> dict:
+        """Ce que l'écran « Apple Santé » montre : jeton (dates seulement), dernière réception, données reçues."""
+        with self.reserve.connexion() as cx:
+            j = cx.execute("SELECT cree_le, dernier_usage FROM sante_jeton WHERE user_id = ?", (user_id,)).fetchone()
+            r = cx.execute("SELECT le, jours, pesees, periode, regroupement FROM sante_reception WHERE user_id = ?",
+                           (user_id,)).fetchone()
+        return {"jeton": dict(j) if j else None, "reception": dict(r) if r else None, "reliee": self.sante_reliee(user_id)}
+
+    def sante_reliee(self, user_id: int) -> bool:
+        """Des données de Santé sont déjà arrivées pour cet utilisateur (jours ou pesées)."""
+        with self.reserve.connexion() as cx:
+            return cx.execute("SELECT EXISTS (SELECT 1 FROM sante_jour WHERE user_id = ?) OR EXISTS "
+                              "(SELECT 1 FROM pesee WHERE user_id = ? AND origine = 'sante')",
+                              (user_id, user_id)).fetchone()[0] == 1
+
+    def sante_jour(self, user_id: int, jour: date) -> Optional[dict]:
+        with self.reserve.connexion() as cx:
+            r = cx.execute("SELECT energie_active_kcal, energie_repos_kcal, pas, maj FROM sante_jour WHERE user_id = ? "
+                           "AND jour = ?", (user_id, jour.isoformat())).fetchone()
+        return dict(r) if r else None
+
+    def ecrire_sante(self, user_id: int, jours: dict, *, periode: Optional[str] = None,
+                     regroupement: Optional[str] = None) -> dict:
+        """Jours reçus de Santé ({date: {champ: valeur}}). Un champ reçu remplace celui du même jour reçu avant (un
+        envoi porte le total du jour jusqu'à l'heure de l'envoi) ; un champ absent garde sa valeur. Le poids devient
+        la pesée du jour, origine « sante », sauf si une pesée a été notée à la main ce jour-là (elle prime) ; une
+        seule pesée de Santé par jour, mise à jour. Rend {jours, pesees} (jours écrits, pesées créées ou changées)."""
+        n_jours = n_pesees = 0
+        maintenant = _maintenant()
+        with self.reserve.connexion() as cx, cx:
+            self._utilisateur(cx, user_id)
+            for j in sorted(jours):
+                vals = jours[j]
+                champs = {c: vals[c] for c in CHAMPS_SANTE if vals.get(c) is not None}
+                if champs:
+                    cx.execute(f"""INSERT INTO sante_jour(user_id, jour, {', '.join(champs)}, maj)
+                                   VALUES (?, ?, {', '.join('?' * len(champs))}, ?)
+                                   ON CONFLICT(user_id, jour) DO UPDATE SET
+                                   {', '.join(f'{c} = excluded.{c}' for c in champs)}, maj = excluded.maj""",
+                               (user_id, j.isoformat(), *champs.values(), maintenant))
+                    n_jours += 1
+                poids = vals.get("poids_kg")
+                if poids is None:
+                    continue
+                if not champs:
+                    n_jours += 1
+                pesees = cx.execute("SELECT id, poids_kg, origine FROM pesee WHERE user_id = ? AND jour = ?",
+                                    (user_id, j.isoformat())).fetchall()
+                if any(p["origine"] != "sante" for p in pesees):
+                    continue  # saisie manuelle ce jour-là : elle prime
+                if pesees:
+                    if not math.isclose(pesees[-1]["poids_kg"], poids, abs_tol=1e-9):
+                        cx.execute("UPDATE pesee SET poids_kg = ?, cree_le = ? WHERE id = ?",
+                                   (float(poids), maintenant, pesees[-1]["id"]))
+                        n_pesees += 1
+                    for p in pesees[:-1]:
+                        cx.execute("DELETE FROM pesee WHERE id = ? AND origine = 'sante'", (p["id"],))
+                else:
+                    cx.execute("INSERT INTO pesee(user_id, jour, poids_kg, cree_le, origine) VALUES (?, ?, ?, ?, 'sante')",
+                               (user_id, j.isoformat(), float(poids), maintenant))
+                    n_pesees += 1
+            cx.execute("""INSERT INTO sante_reception(user_id, le, jours, pesees, periode, regroupement)
+                          VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET le = excluded.le,
+                          jours = excluded.jours, pesees = excluded.pesees, periode = excluded.periode,
+                          regroupement = excluded.regroupement""",
+                       (user_id, maintenant, n_jours, n_pesees, (periode or None) and periode[:40],
+                        (regroupement or None) and regroupement[:40]))
+        return {"jours": n_jours, "pesees": n_pesees}
 
     # --- comptes Google et sessions
     def utilisateur(self, user_id: int) -> Optional[dict]:

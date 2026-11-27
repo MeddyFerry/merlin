@@ -46,6 +46,21 @@ def proteines_atteintes(cible_g: Optional[float], proteines_g: float) -> bool:
     return bool(cible_g) and proteines_g >= cible_g - 1e-9  # type: ignore[operator]
 
 
+BANDE_MACROS = 0.10  # lipides et glucides : cible atteinte de 90 à 110 % (lot web v4)
+
+
+def etat_macro(cible: Optional[float], consomme: float, *, minimum: bool = False) -> str:
+    """État d'une pastille du hub : « sans_cible », « en_cours », « atteinte », ou « au_dela » (au-dessus de la
+    bande, dit sans reproche). ``minimum`` : une cible à atteindre au moins (les protéines), jamais « au_dela »."""
+    if not cible or cible <= 0:
+        return "sans_cible"
+    if minimum:
+        return "atteinte" if proteines_atteintes(cible, consomme) else "en_cours"
+    if consomme > cible * (1 + BANDE_MACROS) + 1e-9:
+        return "au_dela"
+    return "atteinte" if consomme >= cible * (1 - BANDE_MACROS) - 1e-9 else "en_cours"
+
+
 def serie(jours_notes: Iterable, jusqu_a: date) -> int:
     """Jours d'affilée avec au moins un aliment noté, en finissant par ``jusqu_a`` (dates ou AAAA-MM-JJ)."""
     jours = {j if isinstance(j, date) else date.fromisoformat(j) for j in jours_notes}

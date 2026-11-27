@@ -204,9 +204,12 @@
       <div class="centre"><b class="num" id="reste">—</b><span class="gris" id="reste-libelle">à manger</span></div>
     </div>
     <!-- moment 4 : cible atteinte à ± 5 % (anneau menthe) ; moment 3 : protéines atteintes (badge menthe) -->
-    <p class="puce succes etat-anneau" id="etat-anneau" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 L 10 17 L 19 7"/></svg>Cible atteinte</p>
-    <div class="macros num"><span id="macros-prot"><b id="prot">0</b> / <span id="prot-cible">—</span> g prot.</span>
-      <span class="puce succes" id="badge-proteines" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 L 10 17 L 19 7"/></svg>Protéines atteintes</span></div>
+    <div class="etats">
+      <p class="puce succes etat-anneau" id="etat-anneau" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 L 10 17 L 19 7"/></svg>Cible atteinte</p>
+      <span class="puce succes" id="badge-proteines" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 L 10 17 L 19 7"/></svg>Protéines atteintes</span>
+    </div>
+    <!-- hub du jour (lot web v4) : protéines, lipides, glucides, dépense active, pas, poids ; posé par app.js -->
+    <div class="hub" id="hub" aria-label="Ta journée en un coup d'œil"></div>
     <!-- moment 5 : dépassement, bandeau discret, sans reproche -->
     <div class="bandeau" id="bandeau-depassement" hidden>
       <svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15 C 6 11, 8 11, 10.5 13.5 C 13 16, 15 15.5 17 12 L 20.5 7.5 M15.8 7.2 L 20.7 7.3 L 20.4 12"/></svg>
@@ -237,6 +240,9 @@
     <p class="aide" id="aide-recherche">Un mot suffit : saumon, skyr, pain… ou scanne le code-barres.</p>
     <p class="detail etat-recherche" id="etat-recherche" aria-live="polite"></p>
     <p class="erreur" data-erreur="ajout" role="alert"></p>
+    <!-- repas vide (lot web v4) : reprendre le même repas d'hier, un repas récent, un habituel ; un toucher pour
+         l'aperçu (quantités modifiables), un second pour tout ajouter -->
+    <div class="raccourcis" id="raccourcis" hidden></div>
     <div class="resultats carte" id="resultats"></div>
     <div class="recents" id="recents-bloc" hidden><h2>Récents</h2><div id="recents"></div></div>
   </section>
@@ -293,6 +299,15 @@
       <ul class="resume-lignes" id="resume-lignes"></ul>
       <p class="resume-total"><span>Total</span><b class="num" id="resume-total">&nbsp;</b></p>
     </div>
+    <!-- premier aliment d'un repas qui ressemble à un habituel (lot web v4) : discrète, elle se déplie -->
+    <div class="carte habitude" id="habitude" hidden>
+      <button class="habitude-tete" aria-expanded="false" aria-controls="habitude-detail"><span class="habitude-titre">Comme d'habitude&nbsp;?</span><span class="habitude-resume" id="habitude-resume">&nbsp;</span><b class="num suggestion-kcal" id="habitude-kcal">&nbsp;</b></button>
+      <div class="habitude-detail" id="habitude-detail" hidden>
+        <ul class="lignes-copie" id="habitude-lignes"></ul>
+        <button class="bouton second" id="completer">Compléter</button>
+      </div>
+    </div>
+    <p class="erreur" data-erreur="ajoute" role="alert"></p>
     <div class="bas collant">
       <button class="bouton magie" id="encore"><span class="signe" aria-hidden="true">+</span><span id="encore-texte">Ajouter un autre aliment</span></button>
       <button class="bouton second" id="apres-ajout">Terminer</button>
@@ -313,7 +328,30 @@
     </div>
     <div id="repas-lignes" class="liste-repas carte"></div>
     <p class="erreur" data-erreur="repas" role="alert"></p>
-    <div class="bas collant" id="repas-bas"><button class="bouton plein" id="ajouter-au-repas">+ Ajouter à ce repas</button></div>
+    <div class="bas collant" id="repas-bas"><button class="bouton plein" id="ajouter-au-repas">+ Ajouter à ce repas</button>
+      <button class="bouton second" id="copier-repas">Copier ce repas vers…</button></div>
+  </section>
+
+  <!-- COPIER CE REPAS VERS… (lot web v4) : autre repas, demain, ou plusieurs jours d'un coup (meal prep) -->
+  <section class="screen" data-id="copie" aria-labelledby="t-copie">
+    <button class="retour" data-retour>‹ Retour</button>
+    <h1 class="titre titre-moyen" id="t-copie" tabindex="-1">&nbsp;</h1>
+    <p class="doux petit" id="copie-source">&nbsp;</p>
+    <h2 class="sous-titre" id="l-copie-repas">Vers quel repas</h2>
+    <div class="pastilles" role="group" aria-labelledby="l-copie-repas">
+      <button class="pastille" data-copie-repas="matin" aria-pressed="false">Matin</button><button class="pastille" data-copie-repas="midi" aria-pressed="false">Midi</button><button class="pastille" data-copie-repas="soir" aria-pressed="false">Soir</button><button class="pastille" data-copie-repas="collation" aria-pressed="false">Collation</button>
+    </div>
+    <h2 class="sous-titre" id="l-copie-jours">Quels jours</h2>
+    <div class="pastilles" role="group" aria-labelledby="l-copie-jours">
+      <button class="pastille" data-copie-rapide="aujourdhui" aria-pressed="false">Aujourd'hui</button><button class="pastille" data-copie-rapide="demain" aria-pressed="false">Demain</button>
+    </div>
+    <div class="copie-semaine"><button type="button" id="copie-semaine-avant" aria-label="Semaine d'avant">‹</button><span id="copie-semaine-titre">&nbsp;</span><button type="button" id="copie-semaine-apres" aria-label="Semaine suivante">›</button></div>
+    <div class="copie-jours" id="copie-jours" role="group" aria-labelledby="copie-semaine-titre"></div>
+    <p class="detail" id="copie-resume" aria-live="polite">&nbsp;</p>
+    <h2 class="sous-titre">Quantités</h2>
+    <ul class="carte lignes-copie copie-lignes" id="copie-lignes"></ul>
+    <p class="erreur" data-erreur="copie" role="alert"></p>
+    <div class="bas collant"><button class="bouton plein" id="copier" disabled>Copier</button></div>
   </section>
 
   <!-- 7 DERNIERS JOURS -->
@@ -337,6 +375,8 @@
     <div class="moi-liste carte">
       <button class="ligne" data-go="infos"><span>Mes infos</span><span class="gris num" id="moi-poids">—</span></button>
       <button class="ligne" data-go="calculdetail"><span>Objectif</span><span class="gris num" id="moi-objectif">—</span></button>
+      <button class="ligne" data-go="balance"><span>Poids</span><span class="gris num" id="moi-pesee">›</span></button>
+      <button class="ligne" data-go="sante"><span>Apple Santé</span><span class="gris" id="moi-sante">›</span></button>
       <button class="ligne" id="refaire"><span>Refaire le réglage</span><span class="gris">›</span></button>
       <button class="ligne" data-go="export"><span>Exporter (Excel, CSV)</span><span class="gris">›</span></button>
       <button class="ligne" data-info aria-haspopup="dialog"><span>Comment Merlin calcule</span><span class="gris">›</span></button>
@@ -373,6 +413,68 @@
     <h2 class="sous-titre">Pesées</h2>
     <p class="petit doux">Chaque nouveau poids est gardé avec sa date.</p>
     <ol class="pesees carte" id="pesees"></ol>
+  </section>
+
+  <!-- POIDS (lot web v4) : actuel, moyenne 7 jours, courbe 30/90 jours, progression, pesée du jour en un geste -->
+  <section class="screen" data-id="balance" aria-labelledby="t-balance">
+    <button class="retour" data-retour>‹ Retour</button>
+    <h1 class="titre titre-moyen" id="t-balance" tabindex="-1">Poids</h1>
+    <div class="poids-tete"><b class="num" id="poids-actuel">—</b><span>kg</span></div>
+    <p class="poids-date" id="poids-date">&nbsp;</p>
+    <div class="carte poids-infos">
+      <div id="poids-tendance"><span>Moyenne 7 jours<small id="poids-tendance-sous">&nbsp;</small></span><b class="num" id="poids-moyenne">—</b></div>
+      <div id="poids-progression"><span>Vers ton objectif<small id="poids-progression-sous">&nbsp;</small></span><b class="num" id="poids-progres">—</b></div>
+      <div class="progression-barre" id="poids-barre" aria-hidden="true"><i></i></div>
+    </div>
+    <div class="pastilles periodes" role="group" aria-label="Période de la courbe">
+      <button class="pastille" data-periode-poids="30" aria-pressed="true">30 jours</button><button class="pastille" data-periode-poids="90" aria-pressed="false">90 jours</button>
+    </div>
+    <svg class="courbe" id="courbe" viewBox="0 0 330 150" role="img" aria-label="Courbe du poids"></svg>
+    <p class="courbe-vide" id="courbe-vide" hidden>Pas encore de pesée sur cette période.</p>
+    <h2 class="sous-titre"><label for="pesee-jour">Pesée d'aujourd'hui</label></h2>
+    <div class="pesee-geste">
+      <button type="button" class="pas-pesee" id="pesee-moins" aria-label="100 grammes de moins">−</button>
+      <input id="pesee-jour" class="num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-describedby="aide-pesee"><span>kg</span>
+      <button type="button" class="pas-pesee" id="pesee-plus" aria-label="100 grammes de plus">+</button>
+    </div>
+    <p class="aide" id="aide-pesee">Part de ta dernière pesée : − et + changent de 100 g.</p>
+    <p class="petit doux" id="balance-etat" aria-live="polite"></p>
+    <p class="erreur" data-erreur="balance" role="alert"></p>
+    <div class="bas collant"><button class="bouton plein" id="pesee-noter">Noter ma pesée</button></div>
+  </section>
+
+  <!-- APPLE SANTÉ (lot web v4) : une web app ne lit pas HealthKit ; l'iPhone envoie ses données à POST /api/sante,
+       avec un jeton propre à l'utilisateur (montré une fois, gardé haché, révocable) -->
+  <section class="screen" data-id="sante" aria-labelledby="t-sante">
+    <button class="retour" data-retour>‹ Retour</button>
+    <h1 class="titre titre-moyen" id="t-sante" tabindex="-1">Apple Santé</h1>
+    <p class="doux">Merlin ne peut pas lire Apple Santé lui-même : c'est ton iPhone qui lui envoie ta dépense active, tes pas et ton poids, avec un jeton à toi.</p>
+    <p class="carte sante-etat" id="sante-etat">&nbsp;</p>
+    <div class="carte jeton-bloc" id="sante-jeton-bloc" hidden>
+      <p><b>Ton jeton</b>, montré une seule fois : copie-le maintenant.</p>
+      <code id="sante-jeton"></code>
+      <p>Adresse à donner à l'iPhone :</p>
+      <code id="sante-url"></code>
+      <button class="bouton second" id="sante-copier" type="button">Copier le jeton</button>
+    </div>
+    <h2 class="sous-titre">Avec Health Auto Export</h2>
+    <ol class="etapes">
+      <li>Automations → nouvelle automatisation <b>REST API</b>.</li>
+      <li>URL : l'adresse ci-dessus ; en-tête <code>Authorization</code> = <code>Bearer</code> + ton jeton.</li>
+      <li>Format JSON, données « Health Metrics » : Active Energy, Basal Energy Burned, Step Count, Weight &amp; Body Mass ; regroupement par jour.</li>
+    </ol>
+    <h2 class="sous-titre">Ou avec Raccourcis</h2>
+    <ol class="etapes">
+      <li>Rechercher des échantillons de santé (énergie active, pas, poids) d'aujourd'hui.</li>
+      <li>Obtenir le contenu de l'URL : méthode POST, en-tête <code>Authorization</code>, corps JSON <code>energie_active_kcal</code>, <code>pas</code>, <code>poids_kg</code>.</li>
+      <li>Une automatisation chaque soir, et c'est tout. Le détail est dans le README de Merlin.</li>
+    </ol>
+    <p class="erreur" data-erreur="sante" role="alert"></p>
+    <div class="bas collant">
+      <button class="bouton plein" id="sante-creer">Créer un jeton</button>
+      <button class="bouton second" id="sante-remplacer" hidden>Remplacer le jeton</button>
+      <button class="bouton lien" id="sante-revoquer" hidden>Révoquer le jeton</button>
+    </div>
   </section>
 
   <!-- EXPORTER : filtres, CSV pour Excel ou classeur Excel, feuille de partage sur iPhone -->
@@ -437,6 +539,9 @@
 <!-- moments (lot web v3) : cartes qui se posent, < 2 s, toucher pour passer ; décoratives pour les lecteurs
      d'écran, qui lisent la même phrase dans #annonce ; coupées si « réduire les animations » -->
 <div class="moments" id="moments" aria-hidden="true"></div>
+<!-- copie faite (lot web v4) : bandeau d'annulation, quelques secondes ; posé dans l'écran, sous le titre, quand il
+     s'affiche (relecture v4, I3) -->
+<div class="toast" id="toast" role="status" hidden><p id="toast-texte"></p><button class="bouton lien" id="toast-annuler" type="button">Annuler</button></div>
 <p class="sr" id="annonce" role="status" aria-live="polite"></p>
 
 <dialog class="feuille" id="infobulle" aria-labelledby="t-infobulle">

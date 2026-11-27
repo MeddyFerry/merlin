@@ -3,6 +3,40 @@
 ## [Non publié]
 
 ### Ajouté
+- 2026-11-27 — **Lot web v4** (demandes de Meddy du 27/11, carte `t_e2bdf0a5`, branche `lot-web-v4` partie de
+  `retour-v3`), tests rouges d'abord (`web/tests/test_v4_repas.py`, `test_v4_sante.py`, `test_v4_hub.py`,
+  `test_v4_couleurs.py`, et le parcours navigateur `test_parcours_v4.py` aux formats 430 × 932 et 375 × 812) :
+  - **Reprendre un repas** (« réduire au maximum la saisie manuelle ») : sur un repas vide, en tête de la
+    recherche, « Reprendre le midi d'hier », « Repas récents » (5 derniers repas distincts, contenu résumé,
+    total kcal) et « Tes habituels » (même ensemble d'aliments au moins 2 fois sur 30 jours, quantités
+    moyennes, « ×3 en 30 jours ») ; un toucher pour l'aperçu, quantités modifiables ligne par ligne, un
+    second pour tout ajouter ; « Comme d'habitude ? », discrète, sur « C'est noté » après le premier
+    aliment d'un repas qui ressemble à un habituel (« Annuler » retire alors le complément seul) ;
+    « Copier ce repas vers… » sur un repas rempli : autre repas d'aujourd'hui, demain, ou plusieurs jours
+    d'un coup (cases Lun → Dim, cette semaine et la suivante) pour le meal prep, bandeau « Annuler » juste
+    après. Les copies recopient les valeurs enregistrées dans le journal. Carte qui se dédouble et poussière
+    violette à la copie (0,7 s, une fois).
+  - **Hub du jour** : sous l'anneau, six pastilles arrondies à pictogramme dessiné (protéines, lipides,
+    glucides consommés / visés ; dépense active ; pas ; poids du jour) ; vides, discrètes (« — ») et elles
+    invitent (« relier Apple Santé », « touche pour peser ») ; doré pour la dépense, orangé doux
+    (`--orange` #f4a259, nouveau jeton) pour les pas, lavande (`--lavande` #ddd7fb) pour les macros,
+    menthe à l'atteinte ; texte nuit seulement, contrastes vérifiés par test, règles v3 inchangées.
+    Chiffres qui montent, pastilles qui se remplissent, scintillement à l'atteinte : < 1 s, une fois,
+    coupés par « réduire les animations ». Cibles des lipides (35 % de la cible, Anses) et des glucides
+    (le reste) : hypothèse à confirmer par Meddy.
+  - **Écran Poids** (depuis la pastille, ou Moi → Poids) : poids actuel, moyenne 7 jours et tendance,
+    courbe à main levée sur 30 ou 90 jours, progression vers l'objectif (« −3,4 kg sur −10 »), pesée du
+    jour en un geste ; le jalon doré de chaque kilo (v3) est repris.
+  - **Pont Apple Santé** : `POST /api/sante` (format « REST API » de Health Auto Export, JSON v2, ou corps
+    simple d'un raccourci iOS), jeton propre à l'utilisateur créé dans Moi → Apple Santé (montré une fois,
+    gardé haché, remplaçable, révocable ; jamais le cookie de session) ; le poids reçu devient la pesée du
+    jour, sans doublon, la saisie manuelle prime. Procédure pas à pas dans le README.
+  - Schéma de la base : version 5 (ajouts seulement : `pesee.origine`, `journal.copie_de`, tables
+    `sante_jour`, `sante_jeton`, `sante_reception`). Service worker : coquille `merlin-coquille-v5`.
+  - Pour que le hub tienne avec l'invitation et sa flèche vers le « + » : jusqu'à 960 px de haut (430 × 932
+    compris), les lignes des repas du jour passent de 52 à 44 px ; jusqu'à 860 px (375 × 812, 390 × 844),
+    l'anneau du jour passe de 220 à 180 px. La ligne « 0 / 139 g prot. » sous l'anneau devient la pastille
+    des protéines (mêmes `#prot` et `#prot-cible`).
 - 2026-11-27 — Demandes de Meddy du 27/11 (carte `t_2bfb73d1`), un test rouge d'abord pour chacune
   (`web/tests/test_parcours_retour.py`, aux formats 430 × 932 et 375 × 812) :
   - **Retour en arrière partout** (« j'aimerai pouvoir revenir en arrière à chaque fois ») : un bouton
@@ -44,6 +78,67 @@
     rouge d'abord).
 
 ### Corrigé
+- 2026-11-27 — Report de `retour-v3` (`main` à `52ca668` : borne de l'historique, brouillon d'un réglage fini)
+  dans le lot web v4 (carte `t_d4dd7ad8`, branche `lot-web-v4-report` partie de `lot-web-v4` à `f85ad6a`) :
+  les deux branches réunies ; l'écran « Copier vers… » s'empile par la borne comme les autres (`pousse`,
+  `remplace`, ancre de pile). Coquille hors ligne `merlin-coquille-v7`, au-dessus des deux (v6 du lot web v4,
+  v5 de la borne). Dans la même carte, les mineurs n1 à n3 de la relecture en aveugle `t_1a4091cb` (bloc de la
+  copie et du bandeau), un test rouge d'abord pour chacun (`web/tests/test_parcours_v4_report.py`, aux formats
+  430 × 932 et 375 × 812) :
+  - **n1, « Copier » touchable avant le changement d'écran** : le bouton redevenait touchable dès la réponse,
+    quelques ms avant le retour au repas (popstate) ; un second toucher à cet instant copiait une seconde fois.
+    Après une copie réussie qui quitte l'écran, le verrou et le bouton coupé tiennent jusqu'au changement d'écran.
+  - **n2, « ‹ Retour » pendant une copie en route** : la copie se faisait, l'appli reculait d'un écran de plus
+    et le bandeau « Annuler » disparaissait. Plus de retour de plus : on reste sur l'écran choisi (repas, ou
+    jour), le bandeau s'y pose, le jour se relit. Reste, sur ce chemin seulement : le bandeau arrive sur un
+    écran déjà affiché et pousse ses lignes de sa hauteur (72 px, mesuré aux deux formats,
+    `sonde_arrivee_n2`) ; sur le chemin ordinaire, il est posé avant que le repas s'affiche.
+  - **n3, lignes qui remontaient au départ du bandeau** (72 px, 8 s après une copie ; et quand « Copie
+    annulée », moins haut, le remplaçait) : un doigt qui visait « Retirer » d'une ligne retirait la suivante.
+    Le bandeau s'efface en gardant sa place tant que l'écran reste affiché ; « Copie annulée » garde la hauteur
+    du bandeau qu'il remplace ; tout part au changement d'écran.
+  - **Écran Poids, pesée notée qui disparaissait** (vu en jouant la suite sur le correctif : `PoidsUnJourPasse`
+    rouge une fois à 375 × 812, verte seule) : la lecture partie à l'arrivée sur l'écran, servie avant « Noter »
+    et livrée après la relecture qui le suit, remettait l'ancien poids. Seule la réponse de la dernière lecture
+    partie s'affiche (test rouge d'abord, `LectureDuPoidsEnRetard`).
+- 2026-11-27 — Relecture en aveugle `t_578495a7` du lot web v4 (3 importants, 9 mineurs ; carte de correction
+  `t_9ad0a9e6`), un test rouge d'abord pour chacun (`web/tests/test_parcours_v4_relecture.py` aux formats
+  430 × 932 et 375 × 812, `web/tests/test_v4_relecture.py`) :
+  - **I1, un double toucher copiait deux fois** (« Ajouter au midi » d'un repas repris, second toucher de sa
+    carte, « Compléter », « Copier sur 4 jours » : 4 lignes au lieu de 2, et sur plusieurs jours deux retours
+    qui effaçaient le bandeau « Annuler »). Un geste = une copie : le bouton touché est coupé pendant l'appel
+    et tout autre geste de copie est ignoré tant qu'il dure.
+  - **I2, réponse perdue** : « Pas de réseau : rien n'est copié » alors que la copie était arrivée, puis un
+    nouvel essai qui doublait (clé de lot neuve). La clé de lot reste celle de la copie en cours (mêmes lignes,
+    mêmes repas visés) jusqu'à sa réussite : le serveur rend les lignes déjà copiées ; le message dit « la
+    copie est peut-être faite […] rien ne sera copié deux fois ».
+  - **I3, bandeau sur « ‹ Retour »** pendant 8 s (et sur le titre ; toucher refusé). Le bandeau se pose dans
+    l'écran, sous le titre : il ne couvre ni le « ‹ », ni le titre, ni une action du bas.
+  - **m1** : à 375 px, « 201 / 139… » et la coche des protéines coupée. Jusqu'à 400 px de large, pastilles
+    resserrées : trois chiffres de chaque côté et la coche tiennent.
+  - **m2** : « Comme d'habitude ? » dépliée montrait deux actions principales ; « Compléter le soir » devient
+    secondaire (bordure, texte nuit sur la carte crème).
+  - **m3** : un entier géant (400 chiffres, identifiant ≥ 2^63) rendait 500 avec une trace, sur
+    `/api/sante`, `/api/repas/copier`, `/api/journal/retirer`, et (vu en corrigeant) `/api/journal`,
+    `/api/pesees`, `/api/profil` : 400, ou valeur écartée et comptée (Santé).
+  - **m4** : format simple du raccourci, l'unité écrite était ignorée (« 185 lb » lu 185 kg, « 2000 kJ »
+    lu 2000 kcal, « 8,432 » lu 8 pas) : unité connue convertie, autre unité écartée et comptée, milliers à
+    l'anglaise lus pour les pas, énergie ambiguë écartée ; README et en-tête de `sante.py` accordés.
+  - **m5** : un réglage refait le jour d'une pesée reçue de Santé laissait deux pesées : la pesée du réglage
+    remplace celle de Santé.
+  - **m6** : sur un jour passé, la pastille vide du poids disait « touche pour peser » et la pesée partait sur
+    aujourd'hui : elle dit « voir mon poids », et l'écran Poids « Pesée d'aujourd'hui ». Vu en corrigeant :
+    une pesée tapée pendant le chargement de l'écran Poids était remplacée à l'arrivée des données ; elle
+    reste.
+  - **m7** : résumé « 4 jours : du sam. 28 nov. au mer. 2 déc. » avec un dimanche non coché : les jours
+    cochés sont nommés, « du … au … » seulement pour trois jours ou plus qui se suivent ; « Demain », coché
+    par défaut, laisse la place au premier jour coché à la main.
+  - **m8** : « Resting Energy » → « Basal Energy Burned », nom de la doc officielle de Health Auto Export
+    (« Supported Data and Metrics »), dans le README et l'écran Apple Santé.
+  - **m9** : « Annuler » de « C'est noté » retirait l'entrée à annuler avant l'appel : après un échec, le
+    second « Annuler » retirait le premier aliment au lieu du complément, ou une seule ligne d'un repas
+    repris. L'entrée ne part qu'une fois retirée ; le bouton est coupé pendant l'appel.
+  - Coquille hors ligne `merlin-coquille-v6`.
 - 2026-11-27 — Relecture en aveugle `t_b8039a3d` du retour partout ci-dessus (1 important, 1 mineur ; carte
   `t_5c9986a8`), un test rouge d'abord pour chacun (`web/tests/test_parcours_retour_borne.py`) :
   - **I1, historique sans borne** : chaque onglet empilait une entrée, sans limite ; Chromium en garde 50

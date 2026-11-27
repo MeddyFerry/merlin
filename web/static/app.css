@@ -24,6 +24,8 @@
   --info:#90e0ef;          /* information (bleu clair) */
   --info-txt:#025a8a;      /* information écrite sur crème (6,3:1) */
   --brume:#bdb7e0;         /* texte secondaire sur nuit (9,3:1) */
+  --orange:#f4a259;        /* lot v4 : pas (orangé doux, à côté du doré de la dépense) ; texte nuit dessus (8,6:1) */
+  --lavande:#ddd7fb;       /* lot v4 : remplissage des pastilles de macros (famille du violet) ; texte nuit dessus */
   --encre-douce:#5c5470;   /* texte secondaire sur crème (6,0:1) */
   --voile:rgba(3, 4, 94, .62);
   --ombre:rgba(1, 1, 30, .45);
@@ -452,3 +454,156 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appea
 .faim-texte{font-family:var(--titre);font-size:24px;line-height:1.15;color:var(--creme);margin-top:10px}
 .faim-sous{font-size:14px;color:var(--brume);margin-top:4px}
 .faim .bouton{margin-top:20px}
+
+/* ===================== lot web v4 (Meddy, 27/11) =====================
+   Hub du jour, repas à reprendre, copie vers d'autres jours, écran Poids, pont Apple Santé.
+   Texte posé sur un aplat teinté (doré, orangé, lavande, bleu clair, menthe) : nuit seulement (≥ 4,5:1, vérifié
+   par tests/test_v4_couleurs.py) ; jamais de blanc ; une couleur de signal a toujours son mot. Effets < 1 s, jamais
+   en boucle ; coupés si « réduire les animations » (règle générale plus haut). */
+
+/* ---- hub : pastilles arrondies sous l'anneau ---- */
+.etats{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin:2px 0 4px}
+.etats .etat-anneau{margin:0}
+.hub{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.pastille-hub{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;
+  gap:2px;min-height:46px;padding:6px 9px;border-radius:18px 16px 19px 15px;background-color:var(--creme);color:var(--nuit);text-align:left;
+  font-size:11.5px;line-height:1.2;border:1.5px solid var(--creme)}
+.pastille-hub::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--lavande);transform-origin:left center;
+  transform:scaleX(var(--part,0));transition:transform .7s cubic-bezier(.25,.8,.3,1)}
+.pastille-hub[data-metrique="energie"]::before{background:var(--dore)}
+.pastille-hub[data-metrique="pas"]::before{background:var(--orange)}
+.pastille-hub[data-metrique="poids"]::before{background:var(--info)}
+.pastille-hub[data-etat="atteinte"]::before{background:var(--menthe)}
+.pastille-hub .pastille-valeur{font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;color:var(--nuit)}
+.pastille-hub .pastille-nom{display:flex;align-items:center;gap:4px;font-weight:600;color:var(--nuit);white-space:nowrap}
+.pastille-hub .pastille-invite{font-weight:600;color:var(--brume)}
+.pastille-hub .picto-hub{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.pastille-hub .coche-hub{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+/* pastille vide : discrète (« — »), sur la nuit, et elle invite à la remplir */
+.pastille-hub[data-etat="vide"]{background-color:transparent;color:var(--brume);border:1.5px dashed var(--brume)}
+.pastille-hub[data-etat="vide"] .pastille-valeur,.pastille-hub[data-etat="vide"] .pastille-nom{color:var(--brume)}
+/* vide : « — dépense » tient sur une ligne dans le tiers d'un écran de 375 px */
+.pastille-hub[data-etat="vide"]{padding:6px 7px}
+.pastille-hub[data-etat="vide"] .pastille-nom{gap:3px;font-size:11px}
+.pastille-hub[data-etat="vide"] .pastille-valeur{font-size:13px}
+.pastille-hub[data-etat="vide"] .picto-hub{width:13px;height:13px}
+button.pastille-hub{cursor:pointer;width:100%}
+/* jusqu'à 400 px de large (375 × 812, 390 × 844) : trois chiffres de chaque côté (« 201 / 139 g ») et la coche d'une
+   cible atteinte tiennent dans le tiers de l'écran, sans « … » (relecture v4, m1) ; une pastille vide garde ses
+   réglages plus haut */
+@media (max-width:400px){
+  .pastille-hub{padding:6px 6px}
+  .pastille-hub .pastille-valeur{font-size:13.5px}
+  .pastille-hub .pastille-nom{gap:3px;font-size:10.5px}
+  .pastille-hub .picto-hub{width:13px;height:13px}
+  .pastille-hub .coche-hub{width:11px;height:11px}
+}
+/* scintillement à l'atteinte d'une cible : une fois, 0,8 s */
+.pastille-hub::after{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:radial-gradient(circle at 30% 40%,var(--lueur),transparent 60%);opacity:0;pointer-events:none}
+.pastille-hub.scintille::after{animation:scintille-pastille .8s ease-out 1}
+@keyframes scintille-pastille{0%{opacity:0;transform:scale(.6)}40%{opacity:1;transform:scale(1.05)}100%{opacity:0;transform:scale(1.1)}}
+
+/* ---- repas à reprendre (recherche d'un repas vide) ---- */
+.raccourcis{margin-top:14px;display:flex;flex-direction:column;gap:10px}
+.raccourcis h2{font-size:12.5px;font-weight:600;color:var(--brume);letter-spacing:1px;text-transform:uppercase;margin:6px 0 0}
+.suggestion{padding:0;overflow:hidden;border-radius:20px}
+.suggestion-tete,.habitude-tete{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px;width:100%;padding:12px 16px;text-align:left;min-height:56px;color:var(--nuit)}
+.suggestion-titre,.habitude-titre{font-weight:700;font-size:15px}
+.suggestion-resume,.habitude-resume{grid-column:1;font-size:13px;color:var(--encre-douce);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.suggestion-kcal{grid-column:2;grid-row:1 / span 2;font-size:15px;white-space:nowrap}
+.suggestion-fois{display:inline-block;margin-left:6px;font-size:12px;font-weight:700;color:var(--violet-txt)}
+.suggestion-tete[aria-expanded="true"]{border-bottom:1px dashed var(--creme-2)}
+.suggestion-detail,.habitude-detail{padding:4px 16px 14px}
+.lignes-copie{list-style:none}
+.lignes-copie li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--creme-2);font-size:15px}
+.lignes-copie li:last-child{border-bottom:0}
+.lignes-copie .nom{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lignes-copie .unite-ligne{color:var(--encre-douce);font-size:13px;min-width:1.2em}
+.lignes-copie .kcal-ligne{color:var(--encre-douce);font-size:13px;min-width:62px;text-align:right;white-space:nowrap}
+.quantite-ligne{width:68px;height:40px;border-radius:12px;border:1.5px solid var(--encre-douce);background:transparent;text-align:right;padding:0 8px;font-weight:700;font-size:16px;color:var(--nuit)}
+.suggestion-ajouter,#completer{margin-top:10px}
+/* « Comme d'habitude ? » sur « C'est noté » : discrète, une carte qui se déplie */
+.habitude{margin-top:12px;padding:0;text-align:left;border:1.5px dashed var(--violet-txt);border-radius:20px}
+.habitude-titre{color:var(--violet-txt)}
+/* « Compléter le soir » : action secondaire sur la carte crème ; « + Ajouter un autre aliment » reste la seule action
+   principale de « C'est noté », carte dépliée ou non (relecture v4, m2) */
+.habitude .bouton.second{color:var(--nuit);border-color:var(--encre-douce);height:48px}
+
+/* ---- copier ce repas vers… ---- */
+.copie-semaine{display:flex;align-items:center;justify-content:space-between;margin-top:6px}
+.copie-semaine span{font-weight:700;color:var(--creme)}
+.copie-semaine button{min-width:44px;min-height:44px;font-size:22px;color:var(--brume)}
+.copie-semaine button:disabled{opacity:.35}
+.copie-jours{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-top:4px}
+.copie-jours button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;border-radius:16px;
+  border:1.5px solid var(--brume);color:var(--creme);font-size:12px}
+.copie-jours button b{font-size:16px}
+.copie-jours button[aria-pressed="true"]{background:var(--creme);border-color:var(--creme);color:var(--nuit)}
+.copie-jours button:disabled{opacity:.35;border-style:dashed}
+.copie-lignes{margin-top:4px}
+#repas-bas .bouton.second{height:48px}
+
+/* ---- bandeau d'annulation (copie faite) : dans l'écran, sous le titre (relecture v4, I3) ; il ne couvre ni
+   « ‹ Retour », ni le titre, ni une action du bas ---- */
+.toast{position:relative;margin:0 0 12px;display:flex;align-items:center;
+  gap:10px;padding:8px 8px 8px 16px;border-radius:18px;background-color:var(--creme);background-image:var(--papier);color:var(--nuit);
+  box-shadow:0 14px 30px -14px var(--ombre);font-size:15px;font-weight:600}
+.toast p{flex:1}
+.toast .bouton.lien{width:auto;padding:0 12px;color:var(--violet-txt);font-weight:700}
+.toast.arrive{animation:pose .45s cubic-bezier(.2,1.25,.4,1) both}
+/* parti : effacé, sa place gardée tant que l'écran reste affiché (les lignes ne remontent pas sous le doigt ;
+   relecture t_1a4091cb, n3) ; rien n'y est touchable */
+.toast.parti{visibility:hidden}
+
+/* ---- cartes qui se dédoublent à la copie : 0,7 s, une fois ---- */
+.effet.dedouble{border-radius:20px;border:2px solid var(--violet-nuit);background:var(--lavande);opacity:0;animation:dedouble .7s ease-out 1 forwards}
+@keyframes dedouble{0%{opacity:.85;transform:translate(0,0) rotate(0)}100%{opacity:0;transform:translate(14px,-18px) rotate(3deg) scale(.96)}}
+
+/* ---- écran Poids ---- */
+.poids-tete{display:flex;align-items:baseline;justify-content:center;gap:8px;margin-top:6px}
+.poids-tete b{font-family:var(--titre);font-size:64px;line-height:1;color:var(--creme)}
+.poids-tete span{font-family:var(--titre);font-size:24px;color:var(--creme)}
+.poids-date{text-align:center;color:var(--brume);font-size:13px;margin-top:4px}
+.poids-infos{margin-top:14px;padding:6px 18px}
+.poids-infos > div{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:10px 0;border-bottom:1px solid var(--creme-2)}
+.poids-infos > div > span{flex:1;min-width:0}
+.poids-infos > div > b{white-space:nowrap;text-align:right}
+.poids-infos small{display:block;color:var(--encre-douce);font-size:13px}
+/* barre de progression : pas une ligne du tableau au-dessus (ni flex, ni marge intérieure) */
+.poids-infos > .progression-barre{display:block;height:10px;padding:0;border:0;border-radius:5px;background:var(--creme-2);margin:2px 0 12px;overflow:hidden}
+.progression-barre i{display:block;width:100%;height:100%;border-radius:5px;background:var(--violet-txt);transform-origin:left;transform:scaleX(var(--part,0));transition:transform .8s ease-out}
+.periodes{justify-content:center;margin-top:14px}
+.courbe{display:block;width:100%;height:auto;margin-top:4px;overflow:visible}
+.courbe .courbe-poids{fill:none;stroke:var(--violet-nuit);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.courbe .courbe-moyenne{fill:none;stroke:var(--dore);stroke-width:2;stroke-dasharray:2 6;stroke-linecap:round}
+.courbe .courbe-vise{fill:none;stroke:var(--menthe);stroke-width:1.5;stroke-dasharray:6 6}
+.courbe .courbe-point{fill:var(--creme);stroke:var(--violet-nuit);stroke-width:2}
+.courbe text{fill:var(--brume);font-size:11px}
+.courbe-vide{text-align:center;color:var(--brume);font-size:14px;margin-top:20px}
+.pesee-geste{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:6px}
+.pesee-geste input{font-family:var(--titre);font-weight:700;font-size:44px;width:4ch;text-align:center;border:0;border-bottom:2px solid var(--brume);background:transparent;color:var(--creme)}
+.pesee-geste span{font-family:var(--titre);font-size:20px;color:var(--creme)}
+.pas-pesee{width:52px;height:52px;border-radius:26px;border:2px solid var(--brume);color:var(--creme);font-size:28px;line-height:1;flex:none}
+
+/* ---- Apple Santé ---- */
+.sante-etat{padding:12px 18px;margin-top:14px;font-size:15px}
+.jeton-bloc{padding:12px 18px;margin-top:12px;font-size:14px}
+.jeton-bloc code{display:block;margin:6px 0 10px;padding:10px 12px;border-radius:12px;background:var(--creme-2);color:var(--nuit);
+  font-family:ui-monospace,Menlo,monospace;font-size:13px;word-break:break-all;user-select:all}
+.jeton-bloc .bouton.second{color:var(--nuit);border-color:var(--encre-douce);height:48px}
+.etapes{margin:0 0 0 20px;color:var(--creme);font-size:14px;line-height:1.45}
+.etapes li{margin-bottom:6px}
+.etapes code{font-family:ui-monospace,Menlo,monospace;font-size:13px;color:var(--info)}
+.moi-liste .ligne .gris{white-space:nowrap}
+
+/* petits écrans (375 × 812, 390 × 844) : l'anneau, le hub, les repas et l'invitation tiennent sans défiler */
+@media (max-height:960px){
+  .screen[data-id="jour"] .repas .ligne{min-height:44px;padding:10px 0}
+}
+@media (max-height:860px){
+  .screen[data-id="jour"] .anneau{width:180px;height:180px;margin:6px auto 0}
+  .screen[data-id="jour"] .anneau .centre b{font-size:50px}
+  .screen[data-id="jour"] .hub{margin-top:8px;gap:6px}
+  .screen[data-id="jour"] .repas{margin-top:10px}
+  .screen[data-id="jour"] .invitation{margin-top:6px}
+}

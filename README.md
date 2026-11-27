@@ -147,6 +147,93 @@ python3 -m merlin_web \
   Google Identity Services). Sans identifiant, l'appli reste sans compte (utilisateur 1, réseau privé).
 - Base de données d'une version plus récente que le code (retour arrière après une mise à jour) : le
   serveur refuse de l'ouvrir (code 2) au lieu de la remettre à sa version.
+- Lot web v4 (Meddy, 27/11) :
+  - **Reprendre un repas** : sur un repas vide, en tête de la recherche, « Reprendre le midi d'hier », les
+    5 derniers repas distincts (contenu résumé, total kcal) et « Tes habituels » (même ensemble d'aliments au
+    moins 2 fois sur 30 jours, quantités moyennes). Un toucher : l'aperçu, quantités modifiables ligne par
+    ligne ; un second : tout le repas ajouté. Après le premier aliment d'un repas qui ressemble à un habituel,
+    « Comme d'habitude ? » le complète. Sur un repas rempli, « Copier ce repas vers… » : un autre repas,
+    demain, ou plusieurs jours d'un coup (cases Lun → Dim, cette semaine et la suivante) pour le meal prep.
+    Les copies recopient les valeurs enregistrées dans le journal ; « Annuler » juste après (sur « C'est
+    noté », ou dans le bandeau d'une copie, posé sous le titre de l'écran : il ne couvre jamais « ‹ Retour » ;
+    quand il s'en va, sa place reste jusqu'au changement d'écran, les lignes ne bougent pas sous le doigt).
+    « ‹ Retour » touché pendant qu'une copie est en route : on reste sur l'écran choisi, le bandeau s'y pose.
+    Un geste = une copie : un double toucher ne copie pas deux fois, « Copier » reste coupé jusqu'à ce que
+    l'écran change ; si le réseau coupe pendant une copie,
+    l'écran dit qu'elle est peut-être faite, et toucher à nouveau ne la double pas. Le résumé de « Copier
+    vers… » nomme les jours cochés (« du … au … » seulement pour des jours qui se suivent) ; « Demain »,
+    coché par défaut, laisse la place au premier jour coché à la main.
+  - **Hub du jour** : sous l'anneau, six pastilles (protéines, lipides, glucides consommés / visés, dépense
+    active, pas, poids du jour). Cibles des lipides (35 % de la cible du jour) et des glucides (le reste) :
+    hypothèse à confirmer par Meddy, comme les protéines (voir ARCHITECTURE.md).
+  - **Écran Poids** (pastille du poids, ou Moi → Poids) : poids actuel, moyenne 7 jours, courbe 30 ou
+    90 jours, progression vers l'objectif, pesée d'aujourd'hui en un geste (− et + de 100 g, « Noter ma
+    pesée ») ; une valeur tapée pendant le chargement reste. Sur un jour passé, la pastille vide du poids dit
+    « voir mon poids » : la pesée se note toujours pour aujourd'hui.
+  - **Apple Santé** (Moi → Apple Santé) : voir la procédure ci-dessous.
+
+## Apple Santé : dépense, pas et poids
+
+Une web app ne peut pas lire HealthKit : c'est l'iPhone qui envoie ses données à Merlin, sur
+`POST /api/sante`, avec un jeton à toi. Tant que rien n'est arrivé, les pastilles « dépense » et « pas » du
+jour disent « relier Apple Santé ».
+
+1. **Le jeton** : Moi → Apple Santé → « Créer un jeton ». Il s'affiche **une seule fois** (copie-le tout de
+   suite) ; Merlin n'en garde que l'empreinte SHA-256. « Remplacer le jeton » en crée un autre (l'ancien
+   cesse de marcher), « Révoquer le jeton » coupe la réception. Le cookie de session n'ouvre jamais cette
+   adresse : seul le jeton compte.
+2. **L'adresse** : `https://merlin-vps.tailcb3ca1.ts.net/api/sante` (celle qu'affiche l'écran). Elle n'est
+   joignable que par Tailscale : l'iPhone doit avoir Tailscale connecté au moment de l'envoi.
+3. **Avec Health Auto Export** (appli que Meddy possède). Source : documentation officielle de HealthyApps,
+   « Sync Apple Health Data to REST API » et « JSON Export Format – Health Metrics »
+   (help.healthyapps.dev, mises à jour le 31/10/2026) :
+   - Export → Automated → New Automation ; Automation Type : **REST API** ;
+   - URL : l'adresse ci-dessus ; HTTP Headers : clé `Authorization`, valeur `Bearer <ton jeton>` ;
+   - Data Type : **Health Metrics** ; Select Health Metrics : Active Energy, Basal Energy Burned
+     (`basal_energy_burned`, nom de la liste « Supported Data and Metrics » de la doc), Step Count, Weight & Body
+     Mass ;
+   - Export Format **JSON**, Export Version **Version 2**, Date Range **Default** (hier et aujourd'hui) ou
+     **Today**, **Summarize Data** activé, Time Grouping **Day** ; Sync Frequency : par exemple toutes les
+     heures ; Enabled, puis Update ;
+   - pour reprendre l'historique : Manual Upload, dates de début et de fin, Begin Export.
+   La doc rappelle que l'iPhone doit être déverrouillé pour lire Santé et qu'iOS ne garantit pas la
+   cadence des envois en arrière-plan.
+4. **Ou avec un raccourci iOS** (app Raccourcis ; actions « Rechercher des échantillons de Santé » et
+   « Obtenir le contenu de l'URL », guide Apple « Demander une première API dans Raccourcis ») :
+   - Rechercher des échantillons de Santé : type « Énergie active », date de début aujourd'hui, regroupés
+     par jour ; puis la somme des valeurs (action « Calculer les statistiques », Somme, si ta version
+     d'iOS ne regroupe pas). Même chose pour « Pas » ; pour « Poids », le plus récent, une seule valeur ;
+   - Obtenir le contenu de l'URL : l'adresse ci-dessus ; « En afficher plus » → méthode **POST** ; en-tête
+     `Authorization` = `Bearer <ton jeton>` ; Demander le corps : **JSON**, champs
+     `energie_active_kcal`, `pas`, `poids_kg`, et `date` (AAAA-MM-JJ, facultatif : aujourd'hui par défaut).
+     Un nombre peut venir en texte : virgule ou point décimal (« 512,5 »), espaces de milliers (« 8 432 »), et
+     son unité, lue et convertie : kcal ou kJ pour l'énergie (« 2000 kJ » → 478 kcal), kg, lb ou g pour le
+     poids (« 185 lb » → 83,9 kg), rien ou « pas » pour les pas. Une autre unité (« 13 st », « 300 W ») : la
+     valeur est écartée et comptée (« unité inconnue » dans `detail_ignores`). Les pas sont un nombre entier :
+     « 8,432 » et « 8.432 » s'y lisent 8 432 ; une énergie écrite ainsi (« 2,000 kcal ») est ambiguë, donc
+     écartée et comptée ; un poids garde sa virgule (« 84,215 ») ;
+   - Automatisation personnelle (onglet Automatisation) : chaque jour à 21 h, exécuter ce raccourci.
+5. **Vérifier** depuis le VPS (le jeton n'est jamais écrit dans un fichier ni dans une note) :
+
+   ```bash
+   read -rs J   # colle le jeton, rien ne s'affiche
+   curl -sS -X POST https://merlin-vps.tailcb3ca1.ts.net/api/sante -H "Authorization: Bearer $J" \
+     -H 'Content-Type: application/json' --data '{"pas": 1234}'; unset J
+   # → {"jours": 1, "pesees": 0, "ignores": 0, "detail_ignores": []}
+   ```
+
+Ce que Merlin fait de ce qu'il reçoit (`merlin_web/sante.py`, `donnees.ecrire_sante`) :
+
+- un jour reçu remplace le même jour reçu avant (chaque envoi porte le total du jour jusqu'à l'heure de
+  l'envoi) ; un champ absent garde sa valeur ; les points d'un même jour s'additionnent (dépense, pas) ;
+- le poids reçu devient la pesée du jour (origine « sante »), une seule par jour ; une pesée notée à la main
+  le même jour prime toujours, avant comme après ; la pesée reçue la plus récente met le profil à jour ;
+- unités converties (kJ → kcal, lb → kg, g → kg), dans les deux formats ; une valeur hors bornes (un entier
+  géant compris), une date impossible ou à plus d'un jour devant, une mesure ou une unité inconnue sont
+  écartées et comptées dans `ignores` ; un corps illisible : 400 ; sans jeton valable : 401 ; plus de 1 Mio :
+  413, refusé sur l'en-tête avant toute lecture.
+- un réglage refait le jour d'une pesée reçue de Santé, avec un autre poids : la pesée du réglage remplace celle
+  de Santé (une seule pesée ce jour-là, la manuelle).
 
 Tests :
 
