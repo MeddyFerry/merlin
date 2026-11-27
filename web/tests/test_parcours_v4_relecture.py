@@ -93,6 +93,21 @@ class ReponsePerdue:
             route.continue_()
 
 
+class Retenue:
+    """Les réponses restent en route jusqu'à `lache()` : le test agit pendant le chargement."""
+
+    def __init__(self, page, chemin):
+        self.routes = []
+        page.route(chemin, self.retient)
+
+    def retient(self, route):
+        self.routes.append(route)
+
+    def lache(self):
+        while self.routes:
+            self.routes.pop(0).continue_()
+
+
 class Relecture(v4.V4):
     def ouvrir_ajout_midi(self, fmt):
         """Midi d'aujourd'hui vide, midi d'hier rempli : écran de recherche du midi, aperçu d'hier ouvert."""
@@ -243,7 +258,7 @@ class ReponsePerdueSansDoublon(Relecture):
                 page.locator("#toast-annuler").tap()  # l'annulation retire les lignes rendues par le serveur
                 expect(page.locator("#toast")).to_contain_text("Copie annulée")
                 self.assertEqual(self.lignes(demain, "midi"), [])
-                self.assertEqual(erreurs, [])
+                self.assertEqual([e for e in erreurs if "ERR_CONNECTION_RESET" not in e], [])
                 ctx.close()
 
     def test_2_reprendre_le_midi_d_hier(self):
@@ -262,7 +277,7 @@ class ReponsePerdueSansDoublon(Relecture):
                 expect(page.locator("#ajoute-resume li")).to_have_count(2)
                 self.assertEqual(len(self.lignes(aujourdhui(), "midi")), 2)
                 self.assertEqual(perdue.lots[0], perdue.lots[1])
-                self.assertEqual(erreurs, [])
+                self.assertEqual([e for e in erreurs if "ERR_CONNECTION_RESET" not in e], [])
                 ctx.close()
 
 
@@ -409,6 +424,39 @@ class PoidsUnJourPasse(Relecture):
 
 
 @unittest.skipIf(sync_playwright is None, SANS_NAVIGATEUR)
+class PeseeTapeePendantLeChargement(Relecture):
+    """Vu en corrigeant m6 : une pesée tapée pendant que l'écran Poids se charge était remplacée par la dernière pesée
+    à l'arrivée des données (saisie perdue, règle « aucune saisie perdue » du lot retour-v3)."""
+
+    def test_1_la_valeur_tapee_reste(self):
+        for fmt in FORMATS:
+            with self.subTest(format=fmt):
+                self.remise()
+                ctx, page, erreurs = self.ouvrir_v4(fmt)
+                page.goto(self.base + "/")
+                self.ecran(page, "jour")
+                retenue = Retenue(page, "**/api/poids*")
+                page.locator('.pastille-hub[data-metrique="poids"]').tap()
+                self.ecran(page, "balance")
+                for _ in range(50):
+                    if retenue.routes:
+                        break
+                    page.wait_for_timeout(50)
+                self.assertTrue(retenue.routes, "l'écran Poids n'a pas demandé ses données")
+                page.fill("#pesee-jour", "85,2")  # avant l'arrivée des données
+                retenue.lache()
+                attendre(page, "document.querySelector('#poids-actuel').textContent !== '—'")
+                page.wait_for_timeout(300)
+                expect(page.locator("#pesee-jour")).to_have_value("85,2")
+                page.locator("#pesee-noter").tap()
+                attendre(page, "document.querySelector('#poids-actuel').textContent.includes('85,2')")
+                self.assertEqual(self.db.derniere_pesee(1)["poids_kg"], 85.2)
+                expect(page.locator("#pesee-jour")).to_have_value("85,2")  # repartie de la pesée notée
+                self.assertEqual(erreurs, [])
+                ctx.close()
+
+
+@unittest.skipIf(sync_playwright is None, SANS_NAVIGATEUR)
 class ResumeDeLaCopie(Relecture):
     """m7 : le résumé ne dit que les jours cochés ; « Demain », coché par défaut, cède la place au premier jour coché."""
 
@@ -462,7 +510,7 @@ class AnnulerApresUnEchec(Relecture):
                 expect(page.locator("#ajoute-resume li")).to_have_count(1)
                 self.ecran(page, "ajoute")
                 self.assertEqual([c for c, _, _ in self.lignes(aujourdhui(), "soir")], [SAUMON])
-                self.assertEqual(erreurs, [])
+                self.assertEqual([e for e in erreurs if "503" not in e], [])
                 ctx.close()
 
     def test_2_repas_repris(self):
@@ -480,7 +528,7 @@ class AnnulerApresUnEchec(Relecture):
                 page.locator("#annuler-ajout").tap()  # tout le repas repris part
                 self.ecran(page, "repas")
                 self.assertEqual(self.lignes(aujourdhui(), "midi"), [])
-                self.assertEqual(erreurs, [])
+                self.assertEqual([e for e in erreurs if "503" not in e], [])
                 ctx.close()
 
 
