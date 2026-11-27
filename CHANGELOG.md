@@ -18,7 +18,8 @@
   - **Repas prévus** : un aliment ou une copie pour un jour à venir est prévu (`journal.prevu`) : trait pointillé
     et « prévu », « C'est prévu. » au lieu de « C'est noté. », aucun moment fêté, rien dans la série, les récents
     ni les habituels. Le jour venu, il compte (c'est le journal du jour) et une carte demande doucement « Tu as
-    bien mangé ça ? » : « Oui », ou « Modifier » (quantités corrigées dans le repas, « C'est bien ça »).
+    bien mangé ça ? » : « Oui », ou « Modifier » (quantités corrigées dans le repas, « C'est bien ça »). « Oui »
+    s'annule juste après (« Annuler » du bandeau, comme une copie) : les lignes redeviennent prévues.
   - **Vue Semaine refaite** : du lundi au dimanche, ‹ › ou balayage pour la semaine d'avant et d'après (jusqu'à
     la fin de la semaine prochaine) ; barres (pointillées pour un jour prévu), moyenne des jours passés notés,
     puis sept cartes avec les repas de chaque jour et « Copier… » pour en reprendre un un autre jour (le bandeau
@@ -38,6 +39,12 @@
     `POST /api/journal` accepte un jour jusqu'à 13 jours devant (avant : demain au plus). Schéma de la base :
     version 6 (`journal.prevu`, `profil.macros` ; les lignes déjà notées pour un jour à venir deviennent prévues).
     Service worker : coquille `merlin-coquille-v8`.
+  - Règle de Meddy du 27/11 (« ne jamais s'éloigner de la maquette ») : captures 430 × 932 de chaque nouvel écran
+    posées à côté de l'écran de la maquette v3 (`preuves/lot-web-v5/captures/maquette/`) ; écarts corrigés (texte
+    des repas prévus aligné, moyenne de la Semaine centrée, une seule action principale quand « Tu as bien mangé
+    ça ? » est posée). Cibles de 44 px au moins sur les écrans touchés : onglets, pastilles, « i » et « Retirer »
+    gardent leur dessin et gagnent une zone de toucher ; champs des quantités et des dates, case de l'export à
+    44 px ; jours du bandeau et du calendrier à 45 px en 375 de large.
   - Place : la tête du jour (date et bandeau, 92 px) tient avec l'invitation et sa flèche vers le « + » :
     l'anneau du jour passe de 250 à 224 px jusqu'à 960 px de haut et de 180 à 156 px jusqu'à 860 px ; les puces
     d'état vides ne gardent plus leur marge.

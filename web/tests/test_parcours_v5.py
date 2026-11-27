@@ -402,6 +402,16 @@ class Planifier(V5):
                 carte.locator('[data-confirmer="midi"]').tap()
                 attendre(page, "!document.querySelector('[data-confirmer=\"midi\"]')")
                 self.assertEqual([x[3] for x in self.ligne_prevue(auj) if x[2] == "midi"], [False])
+                # annulation possible : « Annuler » juste après « Oui », comme après une copie
+                expect(page.locator("#toast")).to_be_visible()
+                expect(page.locator("#toast-texte")).to_contain_text("midi")
+                page.locator("#toast-annuler").tap()
+                expect(page.locator('[data-confirmer="midi"]')).to_be_visible()
+                expect(page.locator("#toast-texte")).to_have_text("Confirmation annulée")
+                self.assertEqual([x[3] for x in self.ligne_prevue(auj) if x[2] == "midi"], [True])
+                carte.locator('[data-confirmer="midi"]').tap()
+                expect(page.locator('[data-confirmer="midi"]')).to_have_count(0)
+                self.assertEqual([x[3] for x in self.ligne_prevue(auj) if x[2] == "midi"], [False])
                 carte.locator('[data-modifier="soir"]').tap()
                 self.ecran(page, "repas")
                 champ = page.locator("#confirmer-lignes input").first

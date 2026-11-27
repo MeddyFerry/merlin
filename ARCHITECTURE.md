@@ -307,7 +307,9 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   venir) ; chaque ligne et chaque repas portent `prevu`. Confirmer : `POST /api/journal/confirmer {ids, jour}`
   (seules les lignes prévues d'aujourd'hui ou d'avant, de cet utilisateur ; 600 au plus) ; corriger la quantité :
   `PATCH /api/journal/<id> {quantite}` (corriger, c'est répondre : la ligne d'un jour venu est confirmée, celle d'un
-  jour à venir reste prévue). `POST /api/journal` accepte un jour jusqu'à 13 jours devant (`JOURS_DEVANT`, le même
+  jour à venir reste prévue). « Oui » s'annule juste après : `POST /api/journal/confirmer {ids, jour, annuler:
+  true}` remet ces lignes (d'aujourd'hui ou d'avant, de cet utilisateur) en prévues (`annulees`) ; côté appli, le
+  bandeau `#toast` porte l'« Annuler » d'une copie ou d'un « Oui » (`montreToast(…, defaire)`, une seule fois). `POST /api/journal` accepte un jour jusqu'à 13 jours devant (`JOURS_DEVANT`, le même
   horizon que les copies) ; au-delà : 400.
 - **Point d'un jour** (`moments.point_jour`) : `vide`, `prevu` (jour à venir, ou seulement des lignes pas encore
   confirmées), `atteinte` (cible à ± 5 %, règle de l'anneau), `rempli`. L'appli le dessine par la forme autant
@@ -348,6 +350,13 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   et « ‹ » sur une ligne, bandeau) ; les flèches ‹ › sont de part et d'autre de l'anneau (aucune hauteur) ;
   l'anneau passe à 224 px jusqu'à 960 px de haut et à 156 px jusqu'à 860 px, son nombre au même rapport ; les
   puces d'état vides ne gardent plus de marge (`:has`). Mesures : `preuves/lot-web-v5/essais/mesure_jour.py`.
+- **Cibles et principes** (même règle) : 44 px au moins, mesurés par la zone réellement touchée
+  (`elementFromPoint` à 21 px du centre, `preuves/lot-web-v5/essais/audit_ux.py`) ; un dessin qui doit rester petit
+  (onglets, pastilles, « i », « Retirer ») reçoit un pseudo-élément transparent qui agrandit sa zone de toucher sans
+  bouger la mise en page (posé sur la boîte de remplissage : le trait de bordure est compté) ; pastilles à 10 px
+  d'une rangée à l'autre pour que deux zones ne se chevauchent pas. Une seule action principale visible par écran
+  (le « + » du jour s'efface devant « C'est bien ça » dans le repas). États de chaque vue (vide, chargement,
+  erreur) : `preuves/lot-web-v5/essais/etats_vues.py`.
 - Écran ajouté : `calendrier`. Coquille hors ligne `merlin-coquille-v8`.
 
 ## Sécurité

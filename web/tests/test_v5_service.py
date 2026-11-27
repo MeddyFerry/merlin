@@ -242,6 +242,25 @@ class Confirmer(Base):
         for ids in ("x", [True], [2 ** 63], list(range(601))):
             with self.subTest(ids=str(ids)[:20]), self.assertRaises(EntreeInvalide):
                 self.db.confirmer(1, ids, auj())
+        self.assertEqual(self.db.confirmer(1, [a["id"]], auj(), annuler=True), 0)
+
+    def test_5_oui_s_annule(self):
+        """« Annuler » juste après « Oui » (principe : annulation possible) : les lignes redeviennent prévues, et la
+        carte « Tu as bien mangé ça ? » revient ; rien d'autre ne bouge (quantités, autres lignes)."""
+        lignes = self.note(auj(), "midi", (SAUMON, 150), (RIZ, 200), prevu=True)
+        (deja,) = self.note(auj(), "matin", (SKYR, 100))
+        ids = [x["id"] for x in lignes]
+        self.assertEqual(self.json("POST", "/api/journal/confirmer", {"ids": ids})[1]["confirmees"], 2)
+        code, r = self.json("POST", "/api/journal/confirmer", {"ids": ids, "annuler": True})
+        self.assertEqual(code, 200, r)
+        self.assertEqual(r["annulees"], 2)
+        self.assertEqual([a["repas"] for a in r["jour"]["a_confirmer"]], ["midi"])
+        self.assertAlmostEqual(r["jour"]["mange_kcal"], 1.5 * 205 + 2 * 130.4 + deja["energie_kcal"])  # il compte
+        self.assertEqual([x["prevu"] for x in self.db.journal_periode(1, auj(), auj()) if x["repas"] == "matin"], [False])
+        for corps in ({"ids": ids, "annuler": "oui"}, {"ids": ids, "annuler": 1}):
+            with self.subTest(corps=corps):
+                self.assertEqual(self.json("POST", "/api/journal/confirmer", corps)[0], 400)
+        self.assertEqual(self.db.confirmer(1, [deja["id"]], auj() - timedelta(days=1), annuler=True), 0)  # pas d'un autre jour
 
 
 class Journal(Base):

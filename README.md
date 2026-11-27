@@ -179,7 +179,8 @@ python3 -m merlin_web \
     semaine prochaine (13 jours devant).
   - **Repas prévus** : ce qu'on ajoute ou copie pour un jour à venir est prévu (pointillé, « prévu », « C'est
     prévu. ») et ne compte nulle part dans le passé (série, récents, habituels, moments). Le jour venu, il compte
-    dans la journée, et la carte « Tu as bien mangé ça ? » demande « Oui » ou « Modifier » (quantités).
+    dans la journée, et la carte « Tu as bien mangé ça ? » demande « Oui » ou « Modifier » (quantités) ; « Oui »
+    s'annule juste après (« Annuler »).
   - **Semaine** : du lundi au dimanche, ‹ › ou balayage pour la semaine d'avant et d'après ; la moyenne des
     jours passés notés ; sept cartes avec les repas de chaque jour, « Copier… » pour en reprendre un un autre
     jour ; toucher le nom d'un jour l'ouvre.

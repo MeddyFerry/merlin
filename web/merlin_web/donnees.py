@@ -488,15 +488,17 @@ class Donnees:
             for nom, r in repas.items() if any(x["prevu"] for x in r["lignes"])]
         return j
 
-    def confirmer(self, user_id: int, ids, aujourdhui: date) -> int:
+    def confirmer(self, user_id: int, ids, aujourdhui: date, *, annuler: bool = False) -> int:
         """« Tu as bien mangé ça ? » — oui (lot web v5) : les lignes prévues d'aujourd'hui ou d'avant deviennent
-        notées ; un jour à venir ne se confirme pas. Rend le nombre de lignes confirmées."""
+        notées ; un jour à venir ne se confirme pas. ``annuler`` : « Annuler » juste après « Oui », les mêmes lignes
+        (d'aujourd'hui ou d'avant, de cet utilisateur) redeviennent prévues. Rend le nombre de lignes changées."""
         if not isinstance(ids, list) or len(ids) > RETRAIT_MAX or not all(
                 isinstance(i, int) and not isinstance(i, bool) and ID_MIN <= i <= ID_MAX for i in ids):
             raise EntreeInvalide(f"ids : liste d'entiers ({RETRAIT_MAX} au plus, de −2^63 à 2^63 − 1)")
+        avant, apres = (0, 1) if annuler else (1, 0)
         with self.reserve.connexion() as cx, cx:
-            return sum(cx.execute("UPDATE journal SET prevu = 0 WHERE id = ? AND user_id = ? AND prevu = 1 AND jour <= ?",
-                                  (i, user_id, aujourdhui.isoformat())).rowcount for i in ids)
+            return sum(cx.execute("UPDATE journal SET prevu = ? WHERE id = ? AND user_id = ? AND prevu = ? AND jour <= ?",
+                                  (apres, i, user_id, avant, aujourdhui.isoformat())).rowcount for i in ids)
 
     def modifier_quantite(self, user_id: int, ligne_id: int, quantite, aujourdhui: date) -> Optional[dict]:
         """Corrige la quantité d'une ligne (lot web v5 : « Modifier » d'un repas prévu, le jour venu) ; corriger,

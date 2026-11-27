@@ -1121,6 +1121,12 @@
             ev.currentTarget.disabled = true;
             const r = await api("POST", "/api/journal/confirmer", { ids: a.ids, jour: j.date });
             if (etat.ecran === "jour" && etat.date === j.date) rendJour(r.jour);
+            // annulation possible : « Annuler » juste après « Oui », comme après une copie ; les lignes redeviennent prévues
+            montreToast(`Oui pour ${LE_REPAS[a.repas]} : c'est noté.`, null, "jour", async () => {
+              const x = await api("POST", "/api/journal/confirmer", { ids: a.ids, jour: j.date, annuler: true });
+              montreToast("Confirmation annulée", null, etat.ecran);
+              if (etat.ecran === "jour" && etat.date === j.date) rendJour(x.jour);
+            });
           }, "jour"), texte: "Oui" }),
         el("button", { class: "pastille", type: "button", "data-modifier": a.repas, "aria-label": `Modifier ${LE_REPAS[a.repas]}`,
           onclick: () => { etat.repasOuvert = a.repas; montre("repas"); }, texte: "Modifier" })));
@@ -1850,7 +1856,8 @@
   // haut, garde la hauteur du bandeau qu'il remplace ; bandeau et place partent au changement d'écran (relecture
   // t_1a4091cb, n3)
   let minuteToast = null;
-  function montreToast(texte, ids, ecran) {
+  // ids : lignes d'une copie, retirées par « Annuler » ; defaire : autre geste à défaire (« Oui » d'un repas prévu)
+  function montreToast(texte, ids, ecran, defaire) {
     const t = $("#toast");
     const memePlace = !t.hidden && t.dataset.ecran === ecran;
     const haut = memePlace ? t.offsetHeight : 0; // hauteur de mise en page (sans la transformation de l'arrivée)
@@ -1861,8 +1868,8 @@
       if (ancre.nextElementSibling !== t) ancre.after(t);
     }
     $("#toast-texte").textContent = texte;
-    $("#toast-annuler").hidden = !ids;
-    etat.toast = ids ? { ids } : null;
+    $("#toast-annuler").hidden = !ids && !defaire;
+    etat.toast = defaire ? { defaire } : ids ? { ids } : null;
     t.dataset.ecran = ecran;
     t.style.minHeight = haut ? `${haut}px` : "";
     t.classList.remove("parti");
@@ -1871,7 +1878,7 @@
     void t.offsetWidth;
     t.classList.toggle("arrive", !reduit());
     clearTimeout(minuteToast);
-    minuteToast = setTimeout(cacheToast, ids ? 8000 : 2500);
+    minuteToast = setTimeout(cacheToast, ids || defaire ? 8000 : 2500);
   }
   // fin du délai : le bandeau s'efface ; sur l'écran affiché, sa place reste (n3)
   function cacheToast() {
@@ -1891,7 +1898,13 @@
     t.style.minHeight = "";
     etat.toast = null;
   }
-  $("#toast-annuler").addEventListener("click", action(async () => {
+  $("#toast-annuler").addEventListener("click", async (ev) => {
+    const x = etat.toast;
+    if (!x) return;
+    if (x.defaire) { etat.toast = null; return action(x.defaire, etat.ecran)(ev); } // une seule fois
+    return annuleCopie(ev);
+  });
+  const annuleCopie = action(async () => {
     const x = etat.toast;
     if (!x) return;
     await api("POST", "/api/journal/retirer", { ids: x.ids });
@@ -1900,7 +1913,7 @@
     if (etat.ecran === "repas") await ENTREES.repas();
     else if (etat.ecran === "jour") await ENTREES.jour();
     else if (etat.ecran === "semaine") await ENTREES.semaine();
-  }, "repas"));
+  }, "repas");
 
   // ---------- quantité et ajout
   // un ajout commence (« + » du jour, ou depuis un repas) : on note d'où il part, pour y revenir après « C'est noté »

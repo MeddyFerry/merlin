@@ -492,11 +492,15 @@ class Gestionnaire(BaseHTTPRequestHandler):
             # « Tu as bien mangé ça ? » — oui (lot web v5) : les repas prévus du jour venu deviennent notés
             corps, auj = self._corps(), srv.aujourdhui()
             j = _jour(corps.get("jour"), srv.fuseau) if corps.get("jour") not in (None, "") else auj
+            annuler = corps.get("annuler", False)
+            if not isinstance(annuler, bool):
+                raise ErreurHttp(400, "annuler : true ou false")
             try:
-                n = srv.donnees.confirmer(uid, corps.get("ids"), auj)
+                n = srv.donnees.confirmer(uid, corps.get("ids"), auj, annuler=annuler)
             except EntreeInvalide as e:
                 raise ErreurHttp(400, str(e)) from None
-            return self._json(200, {"confirmees": n, "jour": srv.donnees.jour(uid, j, auj)})
+            # « Annuler » juste après « Oui » (annulation possible) : les lignes redeviennent prévues
+            return self._json(200, {"annulees" if annuler else "confirmees": n, "jour": srv.donnees.jour(uid, j, auj)})
         if chemin == "/api/journal" and m == "GET":
             # lot web v5 : toutes les données d'une période, jour par jour (calendrier, export, MCP au lot 4)
             if q.get("du") in (None, "") or q.get("au") in (None, ""):
