@@ -217,6 +217,44 @@ class UnRetourPartout(Retour):
                 self.assertEqual(erreurs, [])
                 ctx.close()
 
+    def test_3_le_retour_du_jour_laisse_voir_l_invitation(self):
+        """Jour vide atteint par l'onglet (donc avec « ‹ ») : la flèche dessinée vers le « + » reste entière et
+        visible, le « + » et les onglets aussi ; « ‹ » ne touche pas la date (vu à 375 × 812 : la flèche passait
+        sous le bas de l'écran)."""
+        for fmt in FORMATS:
+            with self.subTest(format=fmt):
+                self.remise()
+                ctx, page, erreurs = self.ouvrir_f(fmt)
+                page.goto(self.base + "/")
+                self.ecran(page, "jour")
+                self.onglet(page, "Semaine")
+                self.ecran(page, "semaine")
+                self.onglet(page, "Jour")
+                self.retour_affiche(page, "jour")
+                expect(page.locator("#invitation")).to_be_visible()
+                attendre(page, "/[0-9]/.test(document.querySelector('#t-jour').textContent)")
+                page.wait_for_timeout(450)  # fondu d'arrivée de l'écran
+                m = page.evaluate("""() => {
+                  const r = (s) => document.querySelector(s).getBoundingClientRect();
+                  const f = r('#invitation .fleche-plus');
+                  // points de la flèche (haut, milieu, pointe) : rien ne passe par-dessus
+                  const libre = [0.1, 0.5, 0.92].every((k) => {
+                    const e = document.elementFromPoint(f.left + f.width / 2, f.top + f.height * k);
+                    return !!e && !!e.closest('#invitation');
+                  });
+                  const b = document.querySelector('.screen.on > .retour');
+                  const t = document.createRange(); t.selectNodeContents(document.querySelector('#t-jour'));
+                  const d = t.getBoundingClientRect(), g = b.getBoundingClientRect();
+                  const plus = r('.screen.on .plus'), onglets = r('.screen.on .onglets');
+                  return { libre, touche: g.right > d.left && g.left < d.right && g.bottom > d.top && g.top < d.bottom,
+                           plus: plus.bottom <= innerHeight, onglets: onglets.bottom <= innerHeight + 0.5 };
+                }""")
+                self.assertTrue(m["libre"], f"{fmt} : la flèche vers le « + » est cachée")
+                self.assertFalse(m["touche"], f"{fmt} : « ‹ » touche la date")
+                self.assertTrue(m["plus"] and m["onglets"], f"{fmt} : « + » ou onglets hors de l'écran")
+                self.assertEqual(erreurs, [])
+                ctx.close()
+
     def test_2_premiers_ecrans_sans_retour(self):
         """L'ouverture (avant le réglage) et l'écran hors ligne au lancement : rien derrière eux, pas de « ‹ »."""
         for fmt in FORMATS:
