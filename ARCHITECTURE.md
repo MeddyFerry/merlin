@@ -264,7 +264,9 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   dernière) ; moyenne des 7 derniers jours et tendance contre les 7 d'avant (rien sans pesée dans l'une des
   deux) ; progression depuis la première pesée vers le poids visé (« −3,4 kg sur −10 »), sauf pour
   « garder ». La pesée passe par `POST /api/pesees` : le jalon doré de chaque kilo est celui de la v3. Une
-  pesée tapée pendant le chargement de l'écran n'est pas remplacée par les données qui arrivent ensuite.
+  pesée tapée pendant le chargement de l'écran n'est pas remplacée par les données qui arrivent ensuite ; seule la
+  réponse de la dernière lecture partie s'affiche (`lecturePoids`) : une lecture plus ancienne, livrée après la
+  relecture qui suit « Noter », ne remet pas l'ancien poids.
 - **Pont Apple Santé** (`merlin_web/sante.py`, module pur ; `POST /api/sante`) : une web app ne lit pas
   HealthKit, l'iPhone envoie (Health Auto Export, export « REST API », JSON v2, ou un raccourci iOS ;
   formats et sources dans le README). Authentification par `Authorization: Bearer <jeton>` seulement :

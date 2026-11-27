@@ -95,6 +95,10 @@
     annulée », moins haut, le remplaçait) : un doigt qui visait « Retirer » d'une ligne retirait la suivante.
     Le bandeau s'efface en gardant sa place tant que l'écran reste affiché ; « Copie annulée » garde la hauteur
     du bandeau qu'il remplace ; tout part au changement d'écran.
+  - **Écran Poids, pesée notée qui disparaissait** (vu en jouant la suite sur le correctif : `PoidsUnJourPasse`
+    rouge une fois à 375 × 812, verte seule) : la lecture partie à l'arrivée sur l'écran, servie avant « Noter »
+    et livrée après la relecture qui le suit, remettait l'ancien poids. Seule la réponse de la dernière lecture
+    partie s'affiche (test rouge d'abord, `LectureDuPoidsEnRetard`).
 - 2026-11-27 — Relecture en aveugle `t_578495a7` du lot web v4 (3 importants, 9 mineurs ; carte de correction
   `t_9ad0a9e6`), un test rouge d'abord pour chacun (`web/tests/test_parcours_v4_relecture.py` aux formats
   430 × 932 et 375 × 812, `web/tests/test_v4_relecture.py`) :

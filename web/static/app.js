@@ -1936,12 +1936,15 @@
   const kgSigne = (v) => `${signe(v)}${dec(Math.abs(v))}`;
   // pesée tapée (ou changée par − et +) depuis l'arrivée sur l'écran : les données qui arrivent ensuite ne la
   // remplacent pas (saisie perdue, vue en corrigeant la relecture v4, m6) ; « garder » : relecture sur place (période)
-  let peseeTouchee = false;
+  // lecturePoids : numéro de la dernière lecture partie ; seule sa réponse s'affiche (une lecture plus ancienne, servie
+  // avant « Noter » et arrivée après la relecture, remettait l'ancien poids ; vu en jouant la suite, carte t_d4dd7ad8)
+  let peseeTouchee = false, lecturePoids = 0;
   ENTREES.balance = async (garder = false) => {
     if (garder !== true) peseeTouchee = false;
     for (const b of $$("[data-periode-poids]")) b.setAttribute("aria-pressed", String(Number(b.dataset.periodePoids) === etat.poidsPeriode));
+    const n = ++lecturePoids;
     const r = await api("GET", `/api/poids?jours=${etat.poidsPeriode}`);
-    if (etat.ecran === "balance") rendPoids(r);
+    if (etat.ecran === "balance" && n === lecturePoids) rendPoids(r);
   };
   function rendPoids(r) {
     const a = r.actuel;
