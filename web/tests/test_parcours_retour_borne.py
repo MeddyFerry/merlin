@@ -212,6 +212,56 @@ class BorneDeLHistorique(Retour):
         self.assertEqual(erreurs, [])
         ctx.close()
 
+    # Gardes ajoutées après le correctif (commit à part), pour ses deux chemins neufs.
+    def test_7_entree_hors_de_l_historique_au_rechargement(self):
+        """Une entrée qui annonce une profondeur que l'historique n'a pas (version d'avant, sans ancre) :
+        le rechargement affiche le jour, sans « ‹ », et le retour reste dans l'appli."""
+        self.remise()
+        ctx, page, erreurs = self.ouvrir_f(FMT)
+        self.ouvre(page)
+        page.evaluate("history.replaceState({merlin: 1, pos: 30, ecran: 'semaine', date: null, repas: null}, '')")
+        page.reload()
+        self.ecran(page, "jour")
+        self.sans_retour(page, "jour")
+        for _ in range(3):
+            self.retour_js(page)
+            page.wait_for_timeout(250)
+        self.dans_l_appli(page, "jour")
+        self.onglet(page, "Moi")
+        self.toucher_retour(page, "moi")
+        self.sans_retour(page, "jour")
+        self.assertEqual(erreurs, [])
+        ctx.close()
+
+    def test_8_entree_laissee_derriere_par_la_liste_de_l_historique(self):
+        """Pile refaite à la borne, puis une vieille entrée choisie dans la liste de l'historique du navigateur
+        (sous la nouvelle garde) : un écran s'affiche, chaque « ‹ » affiché mène quelque part jusqu'au jour, le
+        retour reste dans l'appli et un rechargement affiche le jour."""
+        self.remise()
+        ctx, page, erreurs = self.ouvrir_f(FMT)
+        self.ouvre(page)
+        self.onglets(page, 45)
+        cdp = page.context.new_cdp_session(page)
+        h = cdp.send("Page.getNavigationHistory")
+        vieille = h["entries"][h["currentIndex"] - 30]  # sous la garde de la pile vivante (25 écrans)
+        cdp.send("Page.navigateToHistoryEntry", {"entryId": vieille["id"]})
+        cdp.detach()
+        page.wait_for_timeout(500)
+        e = self.etat(page)
+        self.assertEqual(len(e["ecrans"]), 1, e)
+        self.assertEqual(e["pos"], 0, f"la vieille entrée n'est pas repartie comme une page neuve : {e}")
+        self.descend_par_le_retour(page)
+        self.sans_retour(page, "jour")
+        for _ in range(3):
+            self.retour_js(page)
+            page.wait_for_timeout(250)
+        self.dans_l_appli(page, "jour")
+        page.reload()
+        self.ecran(page, "jour")
+        self.sans_retour(page, "jour")
+        self.assertEqual(erreurs, [])
+        ctx.close()
+
 
 @unittest.skipIf(sync_playwright is None, SANS_NAVIGATEUR)
 class ReglageFiniRetraverse(Retour):
