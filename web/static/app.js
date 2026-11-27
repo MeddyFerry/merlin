@@ -1357,6 +1357,9 @@
     const aConfirmer = j.futur ? [] : lignes.filter((l) => l.prevu);
     const carte = $("#repas-confirmer");
     carte.hidden = !aConfirmer.length;
+    // une seule action principale par écran : tant que la question est posée, c'est « C'est bien ça »
+    $("#ajouter-au-repas").classList.toggle("plein", !aConfirmer.length);
+    $("#ajouter-au-repas").classList.toggle("second", !!aConfirmer.length);
     etat.confirmation = aConfirmer.length ? { jour: j.date, lignes: aConfirmer,
       champs: lignesModifiables($("#confirmer-lignes"), aConfirmer, () => {}) } : null;
     // repas vide : Merlin a faim, et un seul bouton, sous lui (ajout de Meddy du 27/11)
