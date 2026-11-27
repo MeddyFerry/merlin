@@ -38,6 +38,10 @@
   - Détail d'un repas non vide : « + Ajouter à ce repas » reste visible en bas, même quand la liste défile
     (bas collé à l'écran). Le « + » et les onglets du jour, de la semaine et de Moi aussi : à 375 × 812, les
     onglets du jour sortaient déjà de l'écran avant cette carte.
+  - Jour : « ‹ » se place sur la ligne de la date. Sur les écrans de 860 px de haut au plus (375 × 812,
+    390 × 844), l'anneau passe de 250 à 220 px (nombre de 68 à 60 px) : la journée vide tient sans défiler
+    et la flèche dessinée vers le « + » n'est plus cachée par le bas de l'écran (vu à 375 × 812, test
+    rouge d'abord).
 
 ### Corrigé
 - 2026-11-27 — Relecture en aveugle `t_51495c29` des correctifs ci-dessous (1 important, 2 mineurs), un

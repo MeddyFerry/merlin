@@ -425,6 +425,21 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appea
 .resume-lignes .num{color:var(--encre-douce);white-space:nowrap;font-size:14px}
 .resume-total{display:flex;justify-content:space-between;padding:10px 0 6px;font-weight:700;font-size:16px}
 .faim{display:flex;flex-direction:column;align-items:center;text-align:center;margin-top:10px}
+/* jour : « ‹ » sur la ligne de la date, pour garder la place de l'invitation et de sa flèche vers le « + »
+   (à 375 × 812, sur sa propre ligne, il poussait la flèche sous le bas collé) ; la date reste centrée et passe sur
+   deux lignes plutôt que de toucher « ‹ » */
+.screen[data-id="jour"] > .retour{position:absolute;left:26px;top:calc(9px + env(safe-area-inset-top));margin:0}
+.screen[data-id="jour"] .date{padding:0 78px;min-height:26px;display:flex;align-items:center;justify-content:center}
+/* écrans de 860 px de haut au plus (375 × 812, 390 × 844) : la journée vide tient sans défiler, la flèche n'est
+   plus sous le bas collé (857 px de page pour 812 avant) ; l'anneau passe de 250 à 220 px, son nombre de 68 à
+   60 px */
+@media (max-height:860px){
+  .screen[data-id="jour"] .anneau{width:220px;height:220px;margin:10px auto 2px}
+  .screen[data-id="jour"] .anneau svg{width:100%;height:100%}
+  .screen[data-id="jour"] .anneau .centre b{font-size:60px} /* même rapport à l'anneau que 68 px pour 250 */
+  .screen[data-id="jour"] .repas{margin-top:12px}
+  .screen[data-id="jour"] .invitation{margin-top:10px}
+}
 .dessin-faim{height:132px;color:var(--creme)}
 .dessin-faim svg{display:block;height:100%;width:auto;overflow:visible}
 .dessin-faim .a-violet{stroke:var(--violet-nuit)}
