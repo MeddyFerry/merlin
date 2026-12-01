@@ -546,6 +546,9 @@ class Rattrapage(V6):
                 expect(page.locator("#puce-ajuste")).to_be_hidden()
                 expect(page.locator("#reste")).to_have_text(re.compile("^" + num(2530) + "$"))
                 expect(carte).to_be_hidden()  # annulé : pas reproposé
+                # fermer la feuille retire son entrée d'historique (history.go(-1), asynchrone) : un rechargement
+                # lancé avant est annulé par ce retour (net::ERR_ABORTED, vu une fois sur la suite complète)
+                page.wait_for_function("() => !(history.state && history.state.couche)")
                 page.reload()
                 self.jour_affiche(page, auj)
                 expect(page.locator("#reste")).to_have_text(re.compile("^" + num(2530) + "$"))
