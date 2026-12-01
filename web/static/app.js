@@ -292,6 +292,8 @@
     if (id === "ajoute" && !etat.derniere) return "jour";
     if (id === "repas" && !etat.repasOuvert) return "jour";
     if (id === "copie" && !etat.copie) return "jour"; // après un rechargement, la copie en cours est perdue
+    if (id === "aliment" && !etat.fiche) return etat.repasOuvert ? "repas" : "jour"; // lot web v6
+    if (id === "photo" && !etat.photo) return "jour"; // la photo n'est jamais gardée : rien à reprendre
     return id;
   }
   // « ‹ » : partout où un écran est derrière ; au fond de la pile, sur un écran qui n'ouvre pas une session (Semaine,
@@ -324,6 +326,11 @@
     if (!bandeau.hidden && bandeau.dataset.ecran !== id) retireToast();
     if (id !== "sante") cacheJeton();
     finCopieQuitte(id);
+    // lot web v6 : le menu d'un aliment et la recherche du scan ne restent pas sur un autre écran ; la photo quitte
+    // la page quand on quitte son écran
+    for (const d of [$("#menu-aliment"), $("#photo-cherche")]) if (d && d.open) d.close();
+    if (id !== "photo") oubliePhoto();
+    if (id !== "aliment" && etat.ecran === "aliment" && id !== "repas") etat.fiche = null;
     for (const s of $$(".screen")) {
       const on = s.dataset.id === id;
       s.classList.toggle("on", on);
@@ -647,10 +654,12 @@
   }, { passive: true });
   // Le chiffre du reste redescend en comptant (désactivé si « réduire les animations »).
   function compte(elt, de, a) {
+    const n = (elt.compteEnCours = (elt.compteEnCours || 0) + 1); // le dernier compte parti gagne (lot web v6)
     if (a == null) { elt.textContent = "—"; return; }
     if (reduit() || de == null || de === a) { elt.textContent = ent(Math.abs(a)); return; }
     const t0 = performance.now();
     const pas = (t) => {
+      if (elt.compteEnCours !== n) return;
       const p = Math.min(1, (t - t0) / 1100);
       elt.textContent = ent(Math.abs(de + (a - de) * (1 - Math.pow(1 - p, 3))));
       if (p < 1) requestAnimationFrame(pas);
@@ -976,6 +985,7 @@
     }
     await points;
     await bilanDuLundi();
+    if (n === lectureJour) await chargeRattrapage(); // lot web v6 : « Rattraper sur les prochains jours ? »
     setTimeout(montreBulle, 450); // première utilisation : trois bulles, une fois
   };
   // tête du jour : date, « Aujourd'hui », flèches, bandeau ; posée avant l'arrivée des données
@@ -1142,7 +1152,10 @@
   function jourEnPanne() {
     etat.jour = null;
     $("#jour-contenu").classList.add("panne");
+    $("#reste").compteEnCours = ($("#reste").compteEnCours || 0) + 1;
     $("#reste").textContent = "—";
+    $("#puce-ajuste").hidden = true;
+    $("#rattrapage").hidden = true;
     $("#arc").style.strokeDashoffset = String(CIRC);
     $("#anneau").classList.remove("atteinte", "depasse");
     delete $('.screen[data-id="jour"]').dataset.date;
@@ -1170,8 +1183,11 @@
     const arc = $("#arc");
     const pose = () => { arc.style.strokeDashoffset = String(CIRC * (1 - frac)); };
     if (de != null && !reduit()) setTimeout(pose, 250); else pose();
-    if (de != null) setTimeout(() => compte($("#reste"), de, reste), reduit() ? 0 : 250);
-    else $("#reste").textContent = reste == null ? "—" : ent(Math.abs(reste));
+    if (anneauJour !== j.date) { anneauJour = j.date; niveauAnneau = 0; } // un autre jour : l'anneau revient à l'écart
+    if (niveauAnneau === 0 && de != null) setTimeout(() => { if (niveauAnneau === 0) compte($("#reste"), de, reste); }, reduit() ? 0 : 250);
+    else if (niveauAnneau === 0) compte($("#reste"), null, reste);
+    poseNiveauAnneau(j);
+    rendAjuste(j);
     if (!futur) scintilleAnneau(j, de != null ? 1100 : 150); // après le remplissage de l'arc
     rendHub(j, de != null);
     // lignes visiblement touchables (test d'interface du 26/11) : chevron, et « + ajouter » sur un repas vide ; un
@@ -1198,6 +1214,55 @@
     $("#invitation").hidden = !!j.nb_lignes;
     $('.screen[data-id="jour"]').dataset.date = j.date; // jour rendu (les essais l'attendent)
   }
+  // Anneau, dévoilement progressif (lot web v6, demande de Meddy du 01/12) : l'écart à l'objectif d'abord (« à manger »,
+  // « au-dessus »), puis, à chaque toucher, ce qui est mangé, l'objectif du jour, et l'écart de nouveau. Trois points
+  // disent le niveau ; le nom du bouton et la zone vivante le disent à VoiceOver ; un fondu court, coupé avec « réduire
+  // les animations ». Le niveau reste tant que le jour affiché ne change pas.
+  let niveauAnneau = 0, anneauJour = null;
+  function niveauxAnneau(j) {
+    const reste = j.reste_kcal, dessus = reste != null && reste < 0, futur = !!j.futur;
+    const ajuste = j.ajustement_kcal != null && j.ajustement_kcal < -0.5;
+    const ecart = reste == null ? null : Math.abs(reste);
+    return [
+      { n: ecart, libelle: futur && !dessus ? "à prévoir" : dessus ? "au-dessus" : "à manger",
+        dit: ecart == null ? "Pas d'objectif" : dessus ? `${ent(ecart)} kcal au-dessus de ton objectif` : `${ent(ecart)} kcal ${futur ? "à prévoir" : "à manger"}` },
+      { n: j.mange_kcal, libelle: futur ? "prévues" : "mangées",
+        dit: `${ent(j.mange_kcal)} kcal ${futur ? "prévues" : "mangées"}${j.cible_kcal ? ` sur ${ent(j.cible_kcal)}` : ""}` },
+      { n: j.cible_kcal, libelle: ajuste ? "objectif ajusté" : "objectif du jour",
+        dit: `Ton objectif du jour : ${ent(j.cible_kcal)} kcal${ajuste ? `, ajusté de −${ent(-j.ajustement_kcal)}` : ""}` },
+    ];
+  }
+  function poseNiveauAnneau(j, change = false) {
+    const b = $("#anneau"), v = niveauxAnneau(j)[niveauAnneau];
+    if (niveauAnneau !== 0 || change) {
+      const r = $("#reste");
+      r.compteEnCours = (r.compteEnCours || 0) + 1; // un compte en route s'arrête
+      r.textContent = v.n == null ? "—" : ent(v.n);
+    }
+    $("#reste-libelle").textContent = v.libelle;
+    b.dataset.niveau = String(niveauAnneau);
+    $$(".niveaux i", b).forEach((i, k) => i.classList.toggle("on", k === niveauAnneau));
+    const suite = ["Touche pour voir ce que tu as mangé.", "Touche pour voir ton objectif du jour.", "Touche pour revenir à ce qu'il reste."][niveauAnneau];
+    b.setAttribute("aria-label", `${v.dit}. ${suite}`);
+    return v;
+  }
+  $("#anneau").addEventListener("click", () => {
+    const j = etat.jour;
+    if (!j || etat.ecran !== "jour" || $("#jour-contenu").classList.contains("panne")) return;
+    niveauAnneau = (niveauAnneau + 1) % 3;
+    const c = $("#anneau .centre");
+    c.classList.remove("change");
+    if (!reduit()) { void c.offsetWidth; c.classList.add("change"); }
+    const v = poseNiveauAnneau(j, true);
+    $("#annonce").textContent = `${v.dit}.`;
+  });
+  // Objectif ajusté par un rattrapage accepté (lot web v6) : visible sous l'anneau ; il ouvre « Comment Merlin calcule »
+  function rendAjuste(j) {
+    const b = $("#puce-ajuste"), a = j.ajustement_kcal || 0;
+    b.hidden = !(a < -0.5);
+    if (!b.hidden) $("#puce-ajuste-texte").textContent = `Objectif ajusté −${ent(-a)}`;
+  }
+
   // « Tu as bien mangé ça ? » (lot web v5) : le jour venu, chaque repas prévu demande sa confirmation ; « Oui » la
   // donne, « Modifier » ouvre le repas (quantités modifiables). Le repas compte déjà : c'est le journal du jour.
   function rendAConfirmer(j) {
@@ -1456,6 +1521,7 @@
 
   // ---------- détail d'un repas
   ENTREES.repas = async () => {
+    lirePhotoActive().catch(() => {});
     const j = etat.jour && etat.jour.date === etat.date ? etat.jour : await api("GET", `/api/jour?date=${etat.date}`);
     etat.jour = j;
     const r = etat.repasOuvert;
@@ -1477,16 +1543,289 @@
     $("#repas-faim").hidden = !vide;
     z.hidden = vide;
     $("#repas-bas").hidden = vide;
+    $("#aide-gestes").hidden = vide;
     if (vide) dessineFaim();
-    for (const l of lignes) {
-      const sous = `${dec(l.quantite)} ${l.unite}${l.marque ? ` · ${l.marque}` : ""}${l.prevu ? " · prévu" : ""}`;
-      z.append(el("div", { class: l.prevu ? "ligne prevu" : "ligne" },
-        el("span", { class: "nom" }, l.nom, el("small", { texte: sous })),
-        el("span", { class: "gris num", texte: ent(l.energie_kcal) }),
-        el("button", { class: "retirer", "aria-label": `Retirer ${l.nom}`, texte: "Retirer",
-          onclick: action(async () => { const x = await api("DELETE", `/api/journal/${l.id}`); etat.jour = x.jour; await ENTREES.repas(); }, "repas") })));
-    }
+    ligneOuverte = null;
+    for (const l of lignes) z.append(ligneAliment(l, j));
   };
+
+  // ---------- un aliment d'un repas (lot web v6, demande de Meddy du 01/12) : conventions établies, rien d'inventé
+  // (Apple HIG : Gestures, Lists and tables, Swipe actions, menus contextuels ; WWDC 2018 « Designing Fluid
+  // Interfaces » : le contenu suit le doigt, on peut changer d'avis en cours de geste ; Material 3 : Gestures, Swipe to
+  // dismiss). Toucher → la fiche. Balayer vers la gauche → « Supprimer » révélé en rouge, comme Mail et Rappels ; un
+  // balayage complet supprime. Appui long → menu (Modifier, Dupliquer, Déplacer vers…, Supprimer). Chaque geste a son
+  // alternative visible : la ligne se touche (fiche, qui fait tout ce que fait le menu) et « Supprimer » est sur chaque
+  // ligne (VoiceOver). Un geste commencé sur une ligne appartient à la ligne : il ne change pas de jour. Glisser-déposer
+  // vers un autre repas : non (un seul repas par écran sur un téléphone, rien de fiable où déposer) ; « Déplacer
+  // vers… » le fait.
+  const REVELE = 92, APPUI_LONG = 500, BOUGE = 10;
+  let ligneOuverte = null;
+  function fermeLigne(ligne, anime = true) {
+    if (!ligne) return;
+    const g = $(".ligne-glisse", ligne);
+    g.style.transition = anime && !reduit() ? "" : "none";
+    g.style.transform = "";
+    ligne.classList.remove("ouverte");
+    $(".supprimer-revele", ligne).hidden = true;
+    if (ligneOuverte === ligne) ligneOuverte = null;
+  }
+  document.addEventListener("touchstart", (e) => {
+    if (ligneOuverte && !(e.target.closest && e.target.closest(".ligne.aliment") === ligneOuverte)) fermeLigne(ligneOuverte);
+  }, { passive: true, capture: true });
+  function ligneAliment(l, j) {
+    const sous = `${dec(l.quantite)} ${l.unite}${l.marque ? ` · ${l.marque}` : ""}${l.prevu ? " · prévu" : ""}`;
+    const revele = el("button", { type: "button", class: "supprimer-revele", tabindex: "-1", "aria-hidden": "true", texte: "Supprimer",
+      onclick: action(() => supprimeLigne(l), "repas") });
+    revele.hidden = true;
+    const ouvre = el("button", { type: "button", class: "ouvre-aliment", "aria-label": `${l.nom}, ${dec(l.quantite)} ${l.unite}, ${ent(l.energie_kcal)} kcal. Ouvrir la fiche`,
+      onclick: () => {
+        if (ligne.dataset.sansClic === "1") { delete ligne.dataset.sansClic; return; } // l'appui long a ouvert le menu
+        if (ligne.classList.contains("ouverte")) return fermeLigne(ligne); // « Supprimer » révélé : toucher le referme
+        ouvreFiche(l);
+      } },
+    el("span", { class: "nom" }, l.nom, el("small", { texte: sous })),
+    el("span", { class: "gris num", texte: ent(l.energie_kcal) }));
+    const glisse = el("div", { class: "ligne-glisse" }, ouvre,
+      el("button", { type: "button", class: "retirer", "aria-label": `Supprimer ${l.nom}`, texte: "Supprimer",
+        onclick: action(() => supprimeLigne(l), "repas") }));
+    const ligne = el("div", { class: l.prevu ? "ligne aliment prevu" : "ligne aliment", "data-ligne": String(l.id) }, revele, glisse);
+    gesteLigne(ligne, glisse, revele, l);
+    ligne.addEventListener("contextmenu", (e) => { e.preventDefault(); if (!$("#menu-aliment").open) ouvreMenu(l); });
+    return ligne;
+  }
+  // geste sur une ligne : décidé après 10 px (horizontal : balayage ; vertical : la liste défile) ; immobile 500 ms :
+  // appui long. La suite du toucher s'écoute sur l'élément touché (MDN, Touch.target), comme `balayable`.
+  function gesteLigne(ligne, glisse, revele, l) {
+    let g = null;
+    const pose = (x) => { glisse.style.transform = x ? `translateX(${x}px)` : ""; };
+    const lache = () => {
+      const x = g;
+      g = null;
+      if (x) {
+        clearTimeout(x.minute);
+        x.cible.removeEventListener("touchmove", bouge);
+        x.cible.removeEventListener("touchend", finit);
+        x.cible.removeEventListener("touchcancel", annule);
+        ligne.classList.remove("touchee");
+      }
+      return x;
+    };
+    const bouge = (e) => {
+      if (!g) return;
+      const t = e.touches[0];
+      if (!t) return;
+      const dx = t.clientX - g.x, dy = t.clientY - g.y;
+      if (!g.mode) {
+        if (Math.abs(dx) < BOUGE && Math.abs(dy) < BOUGE) return;
+        clearTimeout(g.minute);
+        ligne.classList.remove("touchee");
+        if (Math.abs(dy) >= Math.abs(dx)) { lache(); return; } // la liste défile
+        g.mode = "glisse";
+        glisse.style.transition = "none";
+        revele.hidden = false;
+      }
+      if (e.cancelable) e.preventDefault(); // la page ne défile pas pendant le balayage
+      g.dx = dx;
+      const x = Math.min(0, g.depart + dx);
+      pose(reduit() ? Math.min(0, Math.max(-REVELE, x)) : x > -REVELE ? x : -REVELE + (x + REVELE) * 0.9);
+    };
+    const finit = (e) => {
+      const x = lache();
+      if (!x) return;
+      if (x.long) { // pas de « clic » après l'appui long : le menu est ouvert, la fiche ne s'ouvre pas
+        if (e.cancelable) e.preventDefault();
+        ligne.dataset.sansClic = "1";
+        setTimeout(() => { delete ligne.dataset.sansClic; }, 600);
+        return;
+      }
+      if (x.mode !== "glisse") return;
+      const fin = x.depart + x.dx, largeur = ligne.getBoundingClientRect().width;
+      glisse.style.transition = reduit() ? "none" : "";
+      if (fin < -largeur * 0.55) { // balayage complet : supprimé (comme Mail)
+        pose(-largeur);
+        action(() => supprimeLigne(l), "repas")();
+      } else if (fin < -REVELE / 2) {
+        pose(-REVELE);
+        ligne.classList.add("ouverte");
+        if (ligneOuverte && ligneOuverte !== ligne) fermeLigne(ligneOuverte);
+        ligneOuverte = ligne;
+      } else fermeLigne(ligne);
+    };
+    const annule = () => { const x = lache(); if (x && x.mode === "glisse") fermeLigne(ligne); };
+    ligne.addEventListener("touchstart", (e) => {
+      lache();
+      const t = e.touches[0];
+      if (e.touches.length !== 1 || t.clientX <= BORD || !e.target) return; // le bord gauche reste au retour
+      const ouverte = ligne.classList.contains("ouverte");
+      g = { x: t.clientX, y: t.clientY, dx: 0, mode: null, long: false, cible: e.target, depart: ouverte ? -REVELE : 0 };
+      ligne.classList.add("touchee"); // retour visible tout de suite (< 100 ms)
+      g.minute = ouverte ? null : setTimeout(() => {
+        if (!g || g.mode) return;
+        g.long = true;
+        ligne.classList.remove("touchee");
+        ouvreMenu(l);
+      }, APPUI_LONG);
+      e.target.addEventListener("touchmove", bouge, { passive: false });
+      e.target.addEventListener("touchend", finit, { passive: false });
+      e.target.addEventListener("touchcancel", annule, { passive: true });
+    }, { passive: true });
+  }
+  // supprimer : la ligne passe par la corbeille du serveur ; « Supprimé · Annuler » 5 s la remet telle quelle
+  async function supprimeLigne(l, ecran = "repas") {
+    let r;
+    try {
+      r = await api("DELETE", `/api/journal/${l.id}`);
+    } catch (e) {
+      if (e.statut !== 404) { if (etat.ecran === "repas") await ENTREES.repas(); throw e; }
+      r = { jour: null }; // déjà supprimée (réponse perdue puis réessai)
+    }
+    etat.jour = r.jour && r.jour.date === etat.date ? r.jour : null;
+    if (etat.ecran === "repas") await ENTREES.repas();
+    montreToast(`Supprimé : ${l.nom}`, null, ecran, async () => {
+      const x = await api("POST", "/api/journal/restaurer", { ids: [l.id] });
+      etat.jour = x.jour && x.jour.date === etat.date ? x.jour : null;
+      montreToast(x.lignes.length ? `${l.nom} est revenu.` : "Trop tard pour annuler.", null, etat.ecran);
+      if (etat.ecran === "repas") await ENTREES.repas();
+    }, 5000);
+  }
+  // modifier (fiche, déplacer) : « Annuler » remet la ligne comme avant
+  async function modifieLigne(l, champs, texte, ecran = "repas") {
+    const r = await api("PATCH", `/api/journal/${l.id}`, champs);
+    etat.jour = r.jour.date === etat.date ? r.jour : null;
+    if (etat.ecran === "repas") await ENTREES.repas();
+    const avant = r.avant;
+    montreToast(texte, null, ecran, async () => {
+      const x = await api("PATCH", `/api/journal/${l.id}`, { quantite: avant.quantite, repas: avant.repas, jour: avant.jour });
+      etat.jour = x.jour.date === etat.date ? x.jour : null;
+      montreToast("Modification annulée", null, etat.ecran);
+      if (etat.ecran === "repas") await ENTREES.repas();
+    }, 5000);
+  }
+  async function dupliqueLigne(l, ecran = "repas") {
+    const r = await api("POST", `/api/journal/${l.id}/dupliquer`, { id_client: nouvelId() });
+    etat.jour = r.jour.date === etat.date ? r.jour : null;
+    if (etat.ecran === "repas") await ENTREES.repas();
+    montreToast(`Dupliqué : ${l.nom}`, [r.ligne.id], ecran, null, 5000);
+  }
+
+  // menu d'un aliment (appui long) : une feuille du bas, comme les autres couches de Merlin
+  const menu = $("#menu-aliment");
+  let menuLigne = null;
+  function ouvreMenu(l) {
+    menuLigne = l;
+    $("#t-menu-aliment").textContent = l.nom;
+    $("#menu-principal").hidden = false;
+    $("#menu-deplacer").hidden = true;
+    if (!menu.open) { if (typeof menu.showModal === "function") menu.showModal(); else menu.setAttribute("open", ""); }
+    $("#t-menu-aliment").focus({ preventScroll: true });
+  }
+  function fermeMenu() {
+    if (menu.open) { if (typeof menu.close === "function") menu.close(); else menu.removeAttribute("open"); }
+  }
+  menu.addEventListener("click", (e) => { if (e.target === menu) fermeMenu(); }); // toucher le voile ferme
+  $("#fermer-menu").addEventListener("click", fermeMenu);
+  menu.addEventListener("close", () => { const x = ligneDe(menuLigne); if (x) $(".ouvre-aliment", x).focus({ preventScroll: true }); });
+  const ligneDe = (l) => (l ? $(`#repas-lignes [data-ligne="${l.id}"]`) : null);
+  $("[data-menu=\"modifier\"]", menu).addEventListener("click", () => { const l = menuLigne; fermeMenu(); if (l) ouvreFiche(l); });
+  $("[data-menu=\"dupliquer\"]", menu).addEventListener("click", action(async () => { const l = menuLigne; fermeMenu(); if (l) await dupliqueLigne(l); }, "repas"));
+  $("[data-menu=\"supprimer\"]", menu).addEventListener("click", action(async () => { const l = menuLigne; fermeMenu(); if (l) await supprimeLigne(l); }, "repas"));
+  $("[data-menu=\"deplacer\"]", menu).addEventListener("click", () => {
+    const l = menuLigne;
+    if (!l) return;
+    const z = $("#menu-deplacer");
+    z.textContent = "";
+    for (const r of REPAS) {
+      if (r === l.repas) continue;
+      z.append(el("button", { type: "button", class: "menu-ligne", "data-deplacer": r, texte: `Vers ${LE_REPAS[r]}`,
+        onclick: action(async () => {
+          fermeMenu();
+          await modifieLigne(l, { repas: r }, `Déplacé vers ${LE_REPAS[r]}`);
+        }, "repas") }));
+    }
+    z.append(el("button", { type: "button", class: "menu-ligne", texte: "Un autre jour…",
+      onclick: () => { fermeMenu(); ouvreFiche(l, true); } }));
+    $("#menu-principal").hidden = true;
+    z.hidden = false;
+    $("button", z).focus({ preventScroll: true });
+  });
+
+  // ---------- fiche d'un aliment (lot web v6) : quantité, kcal, P/L/G et source enregistrés ; quantité, repas et jour
+  // modifiables ; « Enregistrer » met à jour le repas et l'anneau ; « Annuler » sur le bandeau qui suit
+  function ouvreFiche(l, jourDabord = false) {
+    etat.fiche = { ligne: l, repas: l.repas, jourDabord };
+    montre("aliment");
+  }
+  const parCent = (l, n) => (l[`${n}_100g`] == null ? null : (l[`${n}_100g`] * lire($("#aliment-quantite"))) / 100);
+  function majFiche() {
+    const f = etat.fiche;
+    if (!f) return;
+    const q = lire($("#aliment-quantite"));
+    const ok = q > 0 && q <= 5000;
+    for (const [id, n, fmt] of [["#aliment-kcal", "energie_kcal", ent], ["#aliment-prot", "proteines_g", dec],
+      ["#aliment-lip", "lipides_g", dec], ["#aliment-gluc", "glucides_g", dec]]) {
+      const v = ok ? parCent(f.ligne, n) : null;
+      $(id).textContent = v == null ? "—" : fmt(v);
+    }
+  }
+  const SOURCES = { ciqual: "Ciqual (Anses)", usda: "USDA FoodData Central", off: "Open Food Facts" };
+  ENTREES.aliment = () => {
+    const f = etat.fiche;
+    if (!f) return;
+    const l = f.ligne;
+    $("#t-aliment").textContent = l.nom;
+    $("#aliment-marque").textContent = l.marque || "";
+    $("#aliment-unite").textContent = l.unite || "g";
+    ecrit($("#aliment-quantite"), l.quantite);
+    $("#aliment-source").textContent = ["source " + (SOURCES[l.source] || l.source), l.licence, l.version_source].filter(Boolean).join(" · ");
+    for (const b of $$("[data-aliment-repas]")) b.setAttribute("aria-pressed", String(b.dataset.alimentRepas === f.repas));
+    const jour = $("#aliment-jour");
+    jour.max = dernierJour();
+    jour.min = "2000-01-01";
+    jour.value = l.jour;
+    majFiche();
+    if (f.jourDabord) jour.focus();
+  };
+  $("#aliment-quantite").addEventListener("input", majFiche);
+  $("#aliment-quantite").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#aliment-enregistrer").click(); } });
+  for (const b of $$("[data-aliment-repas]")) b.addEventListener("click", () => {
+    if (!etat.fiche) return;
+    etat.fiche.repas = b.dataset.alimentRepas;
+    for (const x of $$("[data-aliment-repas]")) x.setAttribute("aria-pressed", String(x === b));
+  });
+  $("#aliment-enregistrer").addEventListener("click", action(async () => {
+    const f = etat.fiche;
+    if (!f) return;
+    const l = f.ligne, q = lire($("#aliment-quantite")), jour = $("#aliment-jour").value;
+    if (!(q > 0 && q <= 5000)) throw new Error("Quantité : entre 1 et 5 000.");
+    if (!jour || jour < "2000-01-01" || jour > dernierJour()) throw new Error("Jour : jusqu'à la fin de la semaine prochaine.");
+    const champs = {};
+    if (Math.abs(q - l.quantite) > 1e-9) champs.quantite = q;
+    if (f.repas !== l.repas) champs.repas = f.repas;
+    if (jour !== l.jour) champs.jour = jour;
+    const b = $("#aliment-enregistrer");
+    if (!Object.keys(champs).length) { etat.fiche = null; return retour(); } // rien n'a changé
+    b.disabled = true; // un seul envoi par toucher
+    try {
+      const deplace = champs.repas || champs.jour;
+      const ou = deplace ? `${champs.repas ? LE_REPAS[f.repas] : LE_REPAS[l.repas]}${champs.jour ? `, ${dateLongue(jour)}` : ""}` : "";
+      await modifieLigne(l, champs, deplace ? `Déplacé vers ${ou}` : `Enregistré : ${l.nom}`);
+    } finally {
+      b.disabled = false;
+    }
+    etat.fiche = null;
+    retour(); // le repas, à jour, avec « Annuler »
+  }, "aliment"));
+  // depuis la fiche : l'action se fait, puis le repas revient, avec son bandeau « Annuler »
+  for (const [sel, fn] of [["#aliment-dupliquer", dupliqueLigne], ["#aliment-supprimer", supprimeLigne]]) {
+    $(sel).addEventListener("click", action(async () => {
+      const f = etat.fiche;
+      if (!f) return;
+      $(sel).disabled = true;
+      try { await fn(f.ligne); } finally { $(sel).disabled = false; }
+      etat.fiche = null;
+      retour();
+    }, "aliment"));
+  }
 
   // « C'est bien ça » : une quantité corrigée s'écrit (et confirme sa ligne), les autres se confirment telles quelles
   $("#confirmer-repas").addEventListener("click", action(async () => {
@@ -1596,6 +1935,7 @@
   const quantiteHabituelle = (cle) => { const r = recents.find((x) => x.cle === cle); return r ? r.quantite : 100; };
   const repasVise = () => etat.repasForce || repasParDefaut();
   ENTREES.ajout = async () => {
+    lirePhotoActive().catch(() => {});
     const repas = repasVise();
     // raccourcis du repas (lot web v4) : en option, leur échec ne bloque pas la recherche
     const sugg = api("GET", `/api/repas/suggestions?jour=${etat.date}&repas=${repas}`).catch((e) => {
@@ -1961,7 +2301,7 @@
   // t_1a4091cb, n3)
   let minuteToast = null;
   // ids : lignes d'une copie, retirées par « Annuler » ; defaire : autre geste à défaire (« Oui » d'un repas prévu)
-  function montreToast(texte, ids, ecran, defaire) {
+  function montreToast(texte, ids, ecran, defaire, duree) {
     const t = $("#toast");
     const memePlace = !t.hidden && t.dataset.ecran === ecran;
     const haut = memePlace ? t.offsetHeight : 0; // hauteur de mise en page (sans la transformation de l'arrivée)
@@ -1983,7 +2323,7 @@
     void t.offsetWidth;
     t.classList.toggle("arrive", !reduit());
     clearTimeout(minuteToast);
-    minuteToast = setTimeout(cacheToast, ids || defaire ? 8000 : 2500);
+    minuteToast = setTimeout(cacheToast, duree || (ids || defaire ? 8000 : 2500));
   }
   // fin du délai : le bandeau s'efface ; sur l'écran affiché, sa place reste (n3)
   function cacheToast() {
@@ -2973,12 +3313,444 @@
       logo_alignment: "left", locale: "fr", width: Math.min(320, Math.max(220, zone.clientWidth || 300)) });
   };
 
+  // ---------- tirer pour actualiser (lot web v6 ; Apple HIG « Refresh content controls », Material 3 « pull to
+  // refresh ») : en haut du jour, tirer vers le bas relit le jour et sa semaine ; l'indicateur suit le doigt (rien ne
+  // bouge avec « réduire les animations ») ; au-delà de 80 px, relâcher actualise. Un geste plus large que haut reste
+  // au balayage du jour ; le bord gauche reste au retour. Alternative visible : l'onglet « Jour », touché sur le jour.
+  const TIRER = 80;
+  let tir = null;
+  function finTir() {
+    const t = $("#tirer");
+    t.classList.remove("tire", "pret");
+    t.style.transform = "";
+  }
+  async function actualiseJour() {
+    const t = $("#tirer");
+    t.classList.add("charge");
+    $("#tirer-texte").textContent = "Actualisation…";
+    try {
+      etat.jour = null;
+      etat.animerDe = null;
+      await action(ENTREES.jour, "jour")();
+      $("#annonce").textContent = "Jour actualisé.";
+    } finally {
+      t.classList.remove("charge");
+      finTir();
+      $("#tirer-texte").textContent = "Tire pour actualiser";
+    }
+  }
+  {
+    const bouge = (e) => {
+      if (!tir) return;
+      const t = e.touches[0];
+      if (!t) return;
+      const dx = t.clientX - tir.x, dy = t.clientY - tir.y;
+      if (!tir.parti) {
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { lacheTir(); return; } // balayage du jour
+        if (dy < -6 || window.scrollY > 0) { lacheTir(); return; }
+        if (dy > 10) tir.parti = true; else return;
+      }
+      tir.dy = dy;
+      const ind = $("#tirer");
+      ind.classList.add("tire");
+      ind.classList.toggle("pret", dy >= TIRER);
+      $("#tirer-texte").textContent = dy >= TIRER ? "Relâche pour actualiser" : "Tire pour actualiser";
+      if (!reduit()) ind.style.transform = `translateY(${Math.min(70, dy * 0.45)}px)`;
+    };
+    const finit = () => {
+      const x = lacheTir();
+      if (!x || !x.parti) return;
+      if (x.dy >= TIRER && etat.ecran === "jour") actualiseJour(); else finTir();
+    };
+    function lacheTir() {
+      const x = tir;
+      tir = null;
+      if (x) {
+        x.cible.removeEventListener("touchmove", bouge);
+        x.cible.removeEventListener("touchend", finit);
+        x.cible.removeEventListener("touchcancel", annuleTir);
+        if (!x.parti) finTir();
+      }
+      return x;
+    }
+    const annuleTir = () => { lacheTir(); finTir(); };
+    $('.screen[data-id="jour"]').addEventListener("touchstart", (e) => {
+      lacheTir();
+      const t = e.touches[0];
+      if (e.touches.length !== 1 || t.clientX <= BORD || window.scrollY > 0 || etat.ecran !== "jour" || !e.target) return;
+      if (e.target.closest && e.target.closest("input, .bas, [data-ligne]")) return;
+      if ($("#tirer").classList.contains("charge")) return;
+      tir = { x: t.clientX, y: t.clientY, dy: 0, parti: false, cible: e.target };
+      e.target.addEventListener("touchmove", bouge, { passive: true });
+      e.target.addEventListener("touchend", finit, { passive: true });
+      e.target.addEventListener("touchcancel", annuleTir, { passive: true });
+    }, { passive: true });
+  }
+
+  // ---------- rattraper un excès (lot web v6, demande de Meddy du 01/12) : un jour passé au-delà de son objectif,
+  // Merlin propose une fois, sans reproche, d'étaler l'excès sur les jours suivants (calcul.plan_rattrapage : 2 à 4
+  // jours, 300 kcal de moins par jour au plus, jamais sous le métabolisme de base, 1 % du poids par semaine). Accepter
+  // ajuste les objectifs (« Objectif ajusté −150 », expliqué dans « Comment Merlin calcule ») ; « Annuler » défait.
+  const RAISONS_RATTRAPAGE = { jour: "retirer plus de 300 kcal par jour", metabolisme: "descendre sous ton métabolisme de base",
+    semaine: "dépasser 1 % de ton poids sur la semaine" };
+  const joursEntre = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 86400000);
+  const nomDuJour = (iso) => {
+    const n = joursEntre(aujourdhui(), iso);
+    return n === 0 ? "Aujourd'hui" : n === 1 ? "Demain" : majuscule(dateFr(iso, { weekday: "long", day: "numeric" }));
+  };
+  const listeRaisons = (l) => l.map((x) => RAISONS_RATTRAPAGE[x]).filter(Boolean).join(", ou ");
+  async function chargeRattrapage() {
+    if (etat.date !== aujourdhui()) { rendRattrapage(null); return; }
+    let r;
+    try {
+      r = await api("GET", "/api/rattrapage");
+    } catch (e) {
+      if (e instanceof HorsLigne || e instanceof NonConnecte) throw e;
+      rendRattrapage(null); // une proposition en plus : son échec ne gêne pas le jour
+      return;
+    }
+    rendRattrapage(r.proposition);
+  }
+  function rendRattrapage(p) {
+    const carte = $("#rattrapage");
+    etat.rattrapage = p;
+    if (!p || etat.ecran !== "jour" || etat.date !== aujourdhui()) { carte.hidden = true; return; }
+    const quand = joursEntre(p.jour_exces, aujourdhui()) === 1 ? "Hier" : "Avant-hier";
+    const possible = p.jours.length > 0;
+    $("#rattrapage-quand").textContent = quand;
+    const tete = `${quand}, ${ent(p.exces_kcal)} kcal de plus que ton objectif.`;
+    $("#rattrapage-texte").textContent = possible
+      ? `${tete} Merlin peut les étaler en douceur sur ${p.jours.length} jours :`
+      : `${tete} Les rattraper voudrait dire ${listeRaisons(p.limites) || "aller au-delà de ce qui est raisonnable"} : Merlin laisse filer. Une journée ne fait pas la semaine.`;
+    const z = $("#rattrapage-plan");
+    z.textContent = "";
+    for (const j of p.jours) z.append(el("li", {}, el("span", { texte: nomDuJour(j.date) }), el("b", { class: "num", texte: `−${ent(j.kcal)} kcal` })));
+    z.hidden = !possible;
+    const abandon = $("#rattrapage-abandon");
+    abandon.hidden = !(possible && p.abandonne_kcal > 0.5);
+    if (!abandon.hidden) {
+      abandon.textContent = `Au-delà, il faudrait ${listeRaisons(p.limites)} : les ${ent(p.abandonne_kcal)} kcal qui restent sont laissées de côté, sans souci.`;
+    }
+    $('[data-rattrapage="accepte"]').hidden = !possible;
+    $('[data-rattrapage="refuse"]').hidden = !possible;
+    $('[data-rattrapage="vu"]').hidden = possible;
+    const etaitCache = carte.hidden;
+    carte.hidden = false;
+    carte.classList.toggle("arrive", etaitCache && !reduit());
+  }
+  for (const b of $$("[data-rattrapage]")) b.addEventListener("click", action(async () => {
+    const p = etat.rattrapage;
+    if (!p) return;
+    const decision = b.dataset.rattrapage;
+    let r;
+    b.disabled = true; // un seul envoi par toucher
+    try {
+      r = await api("POST", "/api/rattrapage", { jour_exces: p.jour_exces, decision });
+    } finally {
+      b.disabled = false;
+    }
+    rendRattrapage(null);
+    if (etat.ecran === "jour" && etat.date === r.jour.date) { etat.jour = r.jour; rendJour(r.jour); }
+    $("#t-jour").focus({ preventScroll: true });
+    if (decision === "vu") return;
+    montreToast(decision === "accepte" ? "Objectifs ajustés" : "D'accord : rien ne change.", null, "jour", async () => {
+      const x = await api("POST", "/api/rattrapage/annuler", { jour_exces: p.jour_exces, defaire: true });
+      if (etat.ecran === "jour" && etat.date === x.jour.date) { etat.jour = x.jour; rendJour(x.jour); }
+      rendRattrapage(x.proposition);
+      montreToast(decision === "accepte" ? "Objectifs remis comme avant." : "La proposition est revenue.", null, "jour");
+    }, 5000);
+  }, "jour"));
+  // dans « Comment Merlin calcule » : les rattrapages en cours, chacun annulable
+  async function majInfoRattrapage() {
+    const z = $("#infobulle-rattrapage");
+    let r;
+    try {
+      r = await api("GET", "/api/rattrapage");
+    } catch {
+      z.hidden = true;
+      return;
+    }
+    z.textContent = "";
+    z.hidden = !r.actifs.length;
+    if (!r.actifs.length) return;
+    z.append(el("h3", { texte: "Tes rattrapages en cours" }));
+    for (const a of r.actifs) {
+      const jours = a.jours.map((j) => `${nomDuJour(j.date).toLowerCase()} −${ent(j.kcal)} kcal`).join(", ");
+      const de = dateFr(a.jour_exces, { weekday: "long", day: "numeric", month: "long" });
+      z.append(el("p", { class: "petit", texte: `Excès du ${de} : ${jours || "plus rien à rattraper"}.` }),
+        el("button", { type: "button", class: "bouton-carte", "aria-label": `Annuler ce rattrapage, excès du ${de}`, texte: "Annuler ce rattrapage",
+          onclick: action(async () => {
+            const x = await api("POST", "/api/rattrapage/annuler", { jour_exces: a.jour_exces });
+            if (etat.ecran === "jour" && etat.date === x.jour.date) { etat.jour = x.jour; rendJour(x.jour); }
+            await majInfoRattrapage();
+            $("#annonce").textContent = "Rattrapage annulé : tes objectifs sont revenus.";
+          }) }));
+    }
+  }
+
+  // ---------- photo d'un plat (lot web v6, maquette v3 écran 14) : l'IA reconnaît, le moteur calcule. Bouton appareil
+  // photo dans l'ajout et dans le repas : l'appareil photo s'ouvre tout de suite (capture=environment) ; la galerie
+  // reste possible. La photo est réduite ici (1 600 px, JPEG) avant l'envoi, analysée une fois, jamais gardée. Écran de
+  // vérification : quantité modifiable, aliment remplaçable, retiré, ajouté, total en direct ; rien n'est écrit avant
+  // « Enregistrer au … » ; « Annuler » ensuite. Sans fournisseur : « Scan photo pas encore activé » et la recherche.
+  let photoActive = null; // lu à l'avance : le toucher ouvre l'appareil photo dans son geste (Safari l'exige)
+  async function lirePhotoActive() {
+    try {
+      photoActive = !!(await api("GET", "/api/photo")).active;
+    } catch (e) {
+      if (e instanceof HorsLigne || e instanceof NonConnecte) throw e;
+    }
+    $("#ouvre-galerie").hidden = photoActive !== true;
+    return photoActive;
+  }
+  let photoEnAttente = null; // d'où part la photo qu'on prend : { depart, repas }
+  function lancePhoto(depart, repas, galerie = false) {
+    photoEnAttente = { depart, repas, jour: etat.date };
+    if (photoActive === true) {
+      const i = galerie ? $("#photo-fichier") : $("#photo-camera");
+      i.value = "";
+      i.click();
+      return;
+    }
+    // pas encore activé (ou pas encore su) : l'écran le dit, et propose la recherche
+    etat.photo = { ...photoEnAttente, elements: null, lot: nouvelId() };
+    montre("photo");
+    etatPhoto(photoActive === false ? "inactif" : "attente");
+    if (photoActive == null) lirePhotoActive().then((a) => { if (etat.ecran === "photo" && !etat.photo.elements) etatPhoto(a ? "pret" : "inactif"); }).catch(() => etatPhoto("inactif"));
+  }
+  $("#ouvre-photo").addEventListener("click", () => lancePhoto(etat.avantAjout, etat.repasForce));
+  $("#ouvre-galerie").addEventListener("click", () => lancePhoto(etat.avantAjout, etat.repasForce, true));
+  for (const sel of ["#photo-repas", "#faim-photo"]) $(sel).addEventListener("click", () => lancePhoto(nav.pos, etat.repasOuvert));
+  $("#photo-galerie").addEventListener("click", () => { $("#photo-fichier").value = ""; $("#photo-fichier").click(); });
+  $("#photo-reprendre").addEventListener("click", () => { $("#photo-camera").value = ""; $("#photo-camera").click(); });
+  $("#photo-chercher").addEventListener("click", () => {
+    const p = etat.photo;
+    etat.photo = null;
+    debutAjout(p ? p.repas : null);
+    if (p && p.depart != null) etat.avantAjout = p.depart;
+    etat.repasForce = p ? p.repas : null;
+    montre("ajout");
+    $("#recherche").focus();
+  });
+  for (const i of [$("#photo-camera"), $("#photo-fichier")]) {
+    i.addEventListener("change", action(async () => {
+      const f = i.files && i.files[0];
+      i.value = "";
+      if (!f) return;
+      const d = photoEnAttente || { depart: etat.photo ? etat.photo.depart : nav.pos, repas: etat.photo ? etat.photo.repas : null, jour: etat.date };
+      etat.photo = { ...d, elements: null, lot: nouvelId() };
+      if (etat.ecran !== "photo") montre("photo");
+      await analysePhoto(f);
+    }, "photo"));
+  }
+  function etatPhoto(nom) {
+    const p = etat.photo;
+    $("#photo-attente").hidden = nom !== "attente";
+    $("#photo-inactif").hidden = nom !== "inactif";
+    $("#photo-panne").hidden = nom !== "panne";
+    $("#photo-verif").hidden = nom !== "verif";
+    $("#photo-enregistrer").hidden = nom !== "verif";
+    $("#photo-chercher").hidden = !["inactif", "panne"].includes(nom);
+    $("#photo-galerie").hidden = !["panne", "pret", "verif"].includes(nom);
+    $("#photo-galerie").textContent = nom === "verif" ? "Prendre une autre photo (galerie)" : "Choisir une photo de la galerie";
+    $("#photo-cadre").hidden = !(p && p.url);
+    if (nom === "pret") { // activé, su trop tard pour ouvrir l'appareil dans le geste : un toucher de plus
+      $("#photo-panne").hidden = false;
+      $("#photo-panne-texte").textContent = "Prends ton plat en photo : Merlin reconnaît les aliments, le catalogue compte.";
+      $("#photo-reprendre").textContent = "Prendre une photo";
+    } else $("#photo-reprendre").textContent = "Reprendre une photo";
+  }
+  function oubliePhoto() {
+    const p = etat.photo;
+    if (p && p.url) { URL.revokeObjectURL(p.url); p.url = null; }
+    $("#photo-image").removeAttribute("src");
+  }
+  // réduite ici : 1 600 px de côté au plus, JPEG ; l'orientation de l'appareil est appliquée par createImageBitmap
+  async function reduitPhoto(fichier) {
+    let bmp = null;
+    try { bmp = await createImageBitmap(fichier); } catch { bmp = null; }
+    if (!bmp) {
+      if (["image/jpeg", "image/png", "image/webp"].includes(fichier.type) && fichier.size <= 4 * 1024 * 1024) return fichier;
+      throw new Error("Cette photo ne se lit pas ici. Prends-la avec l'appareil photo, ou cherche l'aliment.");
+    }
+    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(bmp.width * k));
+    c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    if (bmp.close) bmp.close();
+    const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.82));
+    if (!blob) throw new Error("Cette photo ne se lit pas ici. Prends-la avec l'appareil photo, ou cherche l'aliment.");
+    return blob;
+  }
+  async function analysePhoto(fichier) {
+    const p = etat.photo;
+    oubliePhoto();
+    etatPhoto("attente");
+    let image;
+    try {
+      image = await reduitPhoto(fichier);
+    } catch (e) {
+      etatPhoto("panne");
+      $("#photo-panne-texte").textContent = e.message;
+      return;
+    }
+    if (etat.photo !== p) return;
+    p.url = URL.createObjectURL(image);
+    $("#photo-image").src = p.url;
+    $("#photo-cadre").hidden = false;
+    let r, data = null;
+    try {
+      r = await fetch("/api/photo", { method: "POST", headers: { Accept: "application/json", "Content-Type": image.type || "image/jpeg" },
+        body: image, cache: "no-store" });
+    } catch {
+      throw new HorsLigne("réseau");
+    }
+    if (r.status === 401) { etat.session.connecte = false; throw new NonConnecte("connexion requise"); }
+    try { data = await r.json(); } catch { /* corps vide */ }
+    if (etat.photo !== p || etat.ecran !== "photo") return;
+    if (r.status === 503 && data && data.active === false) { photoActive = false; etatPhoto("inactif"); return; }
+    if (!r.ok) {
+      etatPhoto("panne");
+      $("#photo-panne-texte").textContent = (data && data.erreur && r.status !== 500) ? data.erreur : "Merlin n'a pas pu analyser la photo. Réessaie, ou cherche l'aliment.";
+      return;
+    }
+    p.elements = data.elements.map((x) => ({ reconnu: x.reconnu, aliment: x.aliment, quantite: x.quantite, unite: x.unite }));
+    if (!p.repas) p.repas = repasParDefaut();
+    if (!p.elements.length) {
+      etatPhoto("panne");
+      $("#photo-panne-texte").textContent = "Merlin ne reconnaît pas d'aliment sur cette photo. Reprends-la, ou cherche l'aliment.";
+      return;
+    }
+    etatPhoto("verif");
+    rendPhoto();
+    $("#annonce").textContent = `${p.elements.length} ${p.elements.length > 1 ? "aliments reconnus" : "aliment reconnu"} : vérifie, puis enregistre.`;
+  }
+  const kcalElement = (x) => (x.aliment && x.aliment.energie_kcal != null && x.quantite > 0 && x.quantite <= 5000
+    ? (x.aliment.energie_kcal * x.quantite) / 100 : null);
+  function majPhoto() {
+    const p = etat.photo;
+    if (!p || !p.elements) return;
+    const ok = p.elements.length > 0 && p.elements.every((x) => kcalElement(x) != null);
+    const total = p.elements.reduce((t, x) => t + (kcalElement(x) || 0), 0);
+    const b = $("#photo-enregistrer");
+    b.textContent = `Enregistrer ${AU_REPAS[p.repas]} · ${ent(total)} kcal`;
+    b.disabled = !ok;
+    for (const x of $$("[data-photo-repas]")) x.setAttribute("aria-pressed", String(x.dataset.photoRepas === p.repas));
+  }
+  function rendPhoto() {
+    const p = etat.photo, z = $("#photo-lignes");
+    z.textContent = "";
+    p.elements.forEach((x, i) => {
+      const a = x.aliment, nom = a ? a.nom : x.reconnu ? x.reconnu.nom : "aliment";
+      const kcal = el("b", { class: "kcal-ligne num" });
+      const champ = el("input", { class: "quantite-photo num", type: "text", inputmode: "decimal", autocomplete: "off", enterkeyhint: "done",
+        "aria-label": `Quantité de ${nom}, en ${(a && a.unite) || x.unite || "g"}` });
+      champ.value = versTexte(x.quantite);
+      const majLigne = () => { const k = kcalElement(x); kcal.textContent = k == null ? "—" : `${ent(k)} kcal`; };
+      champ.addEventListener("input", () => { const q = lire(champ); x.quantite = Number.isFinite(q) ? q : NaN; majLigne(); majPhoto(); });
+      majLigne();
+      const vu = x.reconnu ? `vu : ${x.reconnu.nom}` : "ajouté";
+      z.append(el("li", { class: a ? "photo-ligne" : "photo-ligne a-choisir", "data-element": String(i) },
+        el("span", { class: "nom" }, a ? a.nom : "À choisir", el("small", { texte: vu })),
+        el("span", { class: "saisie-ligne" }, champ, el("span", { class: "unite-ligne", texte: (a && a.unite) || x.unite || "g" })),
+        kcal,
+        el("button", { type: "button", class: "pastille", "aria-label": `Remplacer ${nom}`, texte: a ? "Remplacer" : "Choisir",
+          onclick: () => ouvreChoix(i) }),
+        el("button", { type: "button", class: "retirer-element", "aria-label": `Retirer ${nom}`, texte: "×",
+          onclick: () => { p.elements.splice(i, 1); rendPhoto(); $("#annonce").textContent = `${nom} retiré du plat.`; } })));
+    });
+    majPhoto();
+  }
+  for (const b of $$("[data-photo-repas]")) b.addEventListener("click", () => {
+    if (!etat.photo) return;
+    etat.photo.repas = b.dataset.photoRepas;
+    majPhoto();
+  });
+  $("#photo-ajouter").addEventListener("click", () => ouvreChoix(null));
+  // choisir ou remplacer un aliment : une feuille de recherche (le catalogue, comme l'ajout)
+  const choix = $("#photo-cherche");
+  let choixPour = null, minuteChoix = null, rechercheChoix = null;
+  function ouvreChoix(i) {
+    choixPour = i;
+    $("#photo-recherche").value = i != null && etat.photo.elements[i].reconnu ? etat.photo.elements[i].reconnu.nom : "";
+    $("#photo-resultats").textContent = "";
+    $("#photo-recherche-etat").textContent = "";
+    if (typeof choix.showModal === "function") choix.showModal(); else choix.setAttribute("open", "");
+    $("#photo-recherche").focus();
+    if ($("#photo-recherche").value) action(chercheChoix, "photo")();
+  }
+  async function chercheChoix() {
+    const q = $("#photo-recherche").value.trim();
+    if (rechercheChoix) rechercheChoix.abort();
+    if (q.length < 2) { $("#photo-resultats").textContent = ""; return; }
+    rechercheChoix = new AbortController();
+    $("#photo-recherche-etat").textContent = "Recherche…";
+    const r = await api("GET", `/api/chercher?q=${encodeURIComponent(q)}`, undefined, rechercheChoix.signal);
+    const z = $("#photo-resultats");
+    z.textContent = "";
+    for (const a of r.resultats.filter((x) => x.energie_kcal != null)) {
+      z.append(el("button", { type: "button", class: "ligne", "data-cle": a.cle, onclick: () => choisitPourPhoto(a) },
+        el("span", { class: "nom" }, a.nom || a.cle, el("small", { texte: [a.marque, a.source_libelle].filter(Boolean).join(" · ") })),
+        el("span", { class: "gris num", texte: `${ent(a.energie_kcal)} / 100 ${a.unite}` })));
+    }
+    $("#photo-recherche-etat").textContent = z.children.length ? "" : "Aucun aliment trouvé.";
+  }
+  $("#photo-recherche").addEventListener("input", () => { clearTimeout(minuteChoix); minuteChoix = setTimeout(action(chercheChoix, "photo"), 180); });
+  $("#fermer-photo-cherche").addEventListener("click", () => choix.close());
+  choix.addEventListener("click", (e) => { if (e.target === choix) choix.close(); });
+  function choisitPourPhoto(a) {
+    const p = etat.photo;
+    if (!p || !p.elements) return;
+    if (choixPour != null && p.elements[choixPour]) p.elements[choixPour].aliment = a; // la quantité reste
+    else p.elements.push({ reconnu: null, aliment: a, quantite: 100, unite: a.unite || "g" });
+    choix.close();
+    rendPhoto();
+    $("#annonce").textContent = `${a.nom} : dans le plat.`;
+  }
+  // « Enregistrer au … » : le plat entier d'un coup, puis retour d'où la photo est partie, avec « Annuler »
+  $("#photo-enregistrer").addEventListener("click", action(async () => {
+    const p = etat.photo;
+    if (!p || !p.elements || !p.elements.length) return;
+    const b = $("#photo-enregistrer");
+    b.disabled = true;
+    let r;
+    try {
+      r = await api("POST", "/api/journal/lot", { lignes: p.elements.map((x) => ({ cle: x.aliment.cle, quantite: x.quantite })),
+        repas: p.repas, jour: p.jour || etat.date, lot: p.lot, origine: "photo" });
+    } catch (e) {
+      majPhoto();
+      throw e;
+    }
+    const ids = r.lignes.map((x) => x.id);
+    const depart = p.depart != null && p.depart < nav.pos ? p.depart : null;
+    const cible = depart != null && nav.pile[depart] ? nav.pile[depart].ecran : "jour";
+    etat.jour = r.jour.date === etat.date ? r.jour : null;
+    etat.photo = null;
+    const n = ids.length;
+    montreToast(`${NOMS_REPAS[r.lignes[0].repas]} : ${n} ${n > 1 ? "aliments notés" : "aliment noté"}`, null, cible, async () => {
+      await api("POST", "/api/journal/retirer", { ids });
+      etat.jour = null;
+      montreToast("Plat retiré.", null, etat.ecran);
+      if (etat.ecran === "repas") await ENTREES.repas();
+      else if (etat.ecran === "jour") await ENTREES.jour();
+    }, 8000);
+    joueMoments(r.moments || []);
+    if (depart != null) va(depart - nav.pos); else versRacine("jour");
+  }, "photo"));
+  ENTREES.photo = () => {
+    const p = etat.photo;
+    if (!p) return;
+    if (p.elements) { etatPhoto("verif"); rendPhoto(); }
+  };
+
   // ---------- infobulle « Comment Merlin calcule » (fermée par défaut)
   // Elle a son entrée d'historique (27/11) : le retour du système, le balayage et history.back la ferment sans
   // quitter l'écran ; « Fermer », le voile et Échap retirent cette entrée.
   let ouvreur = null;
   const dlg = $("#infobulle");
   function montreFeuille() {
+    action(majInfoRattrapage)(); // lot web v6 : rattrapages en cours, annulables
     if (!dlg.open) { if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", ""); }
     dlg.scrollTop = 0;
     $("#t-infobulle").focus({ preventScroll: true }); // lecture depuis le haut
@@ -3336,6 +4108,7 @@
         return;
       }
       const [p, b] = await Promise.all([api("GET", "/api/profil"), api("GET", "/api/brouillon")]);
+      lirePhotoActive().catch(() => {}); // lot web v6 : l'appareil photo s'ouvre dans le geste
       etat.profil = p.profil;
       const brouillon = b.brouillon;
       if (p.profil) Object.assign(etat.reglage, p.profil.reglage);

@@ -110,9 +110,11 @@ class V6(v5.V5):
         cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         cdp.detach()
 
-    def balaie(self, page, loc, dx, pas=8):
+    def balaie(self, page, loc, part, pas=8):
+        """Balayage vers la gauche de ``part`` de la largeur de la ligne, parti de son bord droit (90 %)."""
         b = loc.bounding_box()
-        x0, y = b["x"] + b["width"] * 0.7, b["y"] + b["height"] / 2
+        x0, y = b["x"] + b["width"] * 0.9, b["y"] + b["height"] / 2
+        dx = -b["width"] * part
         self.doigt(page, [(x0 + dx * i / pas, y + i * 0.3) for i in range(pas + 1)])
 
     def appui_long(self, page, loc, ms=700):
@@ -120,9 +122,13 @@ class V6(v5.V5):
         self.doigt(page, [(b["x"] + b["width"] * 0.4, b["y"] + b["height"] / 2)], tenir=ms)
 
     def cibles(self, page, sel, quoi):
-        for c in page.evaluate(CIBLE_44, sel):
-            self.assertGreaterEqual(min(c["l"], c["h"]), 44, f"{quoi} : {c['nom']} trop petit ({c['l']:.0f}×{c['h']:.0f})")
-            self.assertTrue(c["touche"], f"{quoi} : {c['nom']} ne se touche pas sur 44 px")
+        """Zone réellement touchée de 44 px (règle du dépôt, preuves lot-web-v5/essais/audit_ux.py) : le doigt à ±21 px
+        du centre tombe encore sur la cible ; une petite pastille s'agrandit par un pseudo-élément, sans que le dessin
+        bouge."""
+        mesures = page.evaluate(CIBLE_44, sel)
+        self.assertTrue(mesures, f"{quoi} : aucune cible trouvée ({sel})")
+        for c in mesures:
+            self.assertTrue(c["touche"], f"{quoi} : {c['nom']} ne se touche pas sur 44 px ({c['l']:.0f}×{c['h']:.0f})")
 
     def toast(self, page, texte):
         expect(page.locator("#toast")).to_be_visible()
@@ -224,7 +230,7 @@ class AlimentDuRepas(V6):
                 self.assertEqual(sorted(x[0] for x in self.notees()), ["Riz basmati, cuit, sans sel ajouté",
                                                                        "Saumon, cuit au four"])
                 # balayage complet : supprimé d'un geste ; le bandeau part après 5 s, la suppression reste
-                self.balaie(page, self.ligne(page, "Riz"), -fmt[0] * 0.8)
+                self.balaie(page, self.ligne(page, "Riz"), 0.8)
                 expect(self.ligne(page, "Riz")).to_have_count(0)
                 self.toast(page, "Supprimé")
                 page.wait_for_timeout(5600)

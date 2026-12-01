@@ -771,7 +771,7 @@ class DetailDUnRepas(Retour):
                 expect(s.locator("#repas-faim")).to_be_hidden()
                 expect(s.locator("#repas-lignes .ligne")).to_have_count(1)
                 # la dernière ligne retirée : Merlin a de nouveau faim
-                s.get_by_role("button", name=re.compile("^Retirer")).tap()
+                s.get_by_role("button", name=re.compile("^Supprimer")).tap()  # « Retirer » jusqu'au lot web v6
                 expect(s.locator("#repas-faim")).to_be_visible()
                 self.assertEqual(erreurs, [])
                 ctx.close()
