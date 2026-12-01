@@ -177,3 +177,42 @@ CONTROLE_2 = (
     ("gnocchis", "cuit", r"^gnocchi a la pomme de terre, cuit"),
     ("boulgour", "cuit", r"^boulgour de ble, cuit"),
 )
+
+# Troisième jeu de contrôle : CONTROLE_2 a fait 26/30 à sa mesure unique (86,7 %) ; ses échecs ont mené à quatre
+# règles générales (exemples entre parenthèses de la tête seulement, formes hors parenthèses, féminins irréguliers,
+# pas d'Open Food Facts pour un aliment dit cru) : il a servi au réglage à son tour. CONTROLE_3 : 32 noms courants
+# absents des trois jeux, vérités écrites le 01/12 avant toute mesure ; mesuré une fois, rien n'est réglé dessus.
+CONTROLE_3 = (
+    ("figues", "cru", r"^figue, crue"),
+    ("prunes", "cru", r"^prune\b.*\bcrue"),
+    ("framboises", "cru", r"^framboise, crue"),
+    ("groseilles", "cru", r"^groseille, crue"),
+    ("choux de Bruxelles", "cuit", r"^chou de bruxelles, bouilli"),
+    ("navets", "cuit", r"^navet, (cuit|bouilli)"),
+    ("panais", "cuit", r"^panais, cuit"),
+    ("potiron", "cuit", r"^potiron, (cuit|roti)"),
+    ("fèves", "cuit", r"^feve\b.*\bbouillie"),
+    ("feta", "autre", r"^feta\b"),
+    ("gruyère", "autre", r"^gruyere\b"),
+    ("jus de tomate", "boisson", r"^jus de tomate"),
+    ("eau de coco", "boisson", r"^eau de coco$"),
+    ("cidre", "boisson", r"^cidre\b"),
+    ("vin blanc", "boisson", r"^vin blanc sec"),
+    ("champagne", "boisson", r"^champagne$"),
+    ("whisky", "boisson", r"^whisky$"),
+    ("rôti de porc", "cuit", r"^porc, roti cuit"),
+    ("lapin", "cuit", r"^lapin, viande (cuite|braisee)"),
+    ("cabillaud", "cuit", r"^cabillaud, (cuit|roti)"),
+    ("sole", "cuit", r"^sole, (frite|grillee|cuite|rotie|bouillie)"),
+    ("dorade", "cuit", r"^dorade\b.*\brotie"),
+    ("crabe", "cuit", r"^crabe ou tourteau, bouilli|^crabe, miettes"),
+    ("polenta", "cuit", r"^polenta ou semoule de mais, cuite"),
+    ("galette de riz", "autre", r"^galette de riz (complet )?souffle$"),
+    ("pain d'épices", "autre", r"^pain d'epices, preemballe"),
+    ("madeleine", "autre", r"^madeleine (ordinaire|, pur beurre)"),
+    ("brioche", "autre", r"^brioche (nature|, sans precision)"),
+    ("riz au lait", "autre", r"^riz au lait vanille"),
+    ("falafels", "cuit", r"^falafel"),
+    ("tempeh", "autre", r"^tempeh$"),
+    ("seitan", "autre", r"^seitan"),
+)
