@@ -3,6 +3,65 @@
 ## [Non publié]
 
 ### Ajouté
+- 2026-12-01 — **Lot web v6** (demandes de Meddy du 01/12 sur Telegram, carte `t_c85a5502`, branche `lot-web-v6`
+  partie de `5dd215a`). Tests d'abord (`web/tests/test_v6_calcul.py`, `test_v6_serveur.py`, parcours navigateur
+  `test_parcours_v6.py` à 430 × 932 et 375 × 812), rouges sur `5dd215a` (preuves `preuves/lot-web-v6/`) :
+  - **Gestes sur un aliment d'un repas**, d'après les conventions établies (Apple HIG : Gestures, Lists and tables,
+    Swipe actions, menus contextuels ; WWDC 2018 « Designing Fluid Interfaces » ; Material 3 : Gestures, Swipe to
+    dismiss) : **toucher** → la fiche de l'aliment (quantité, kcal, protéines, lipides, glucides, source ; quantité,
+    repas et jour modifiables ; « Enregistrer » met à jour le repas et l'anneau, « Annuler » sur le bandeau) ;
+    **balayer vers la gauche** → « Supprimer » révélé en rouge (balayage complet : supprimé) ; **appui long** → menu
+    Modifier, Dupliquer, Déplacer vers…, Supprimer ; **tirer vers le bas** sur le jour → actualisé. Après une
+    suppression, « Supprimé · Annuler » 5 s : la ligne revient telle quelle (même identifiant, mêmes valeurs
+    enregistrées ; corbeille côté serveur, 10 minutes, puis vidée). Chaque geste a son alternative visible : la ligne
+    se touche (la fiche fait tout ce que fait le menu), « Supprimer » est sur chaque ligne (« Retirer » jusqu'ici),
+    l'onglet « Jour » touché sur le jour l'actualise. Le geste commencé sur une ligne appartient à la ligne (le
+    balayage du jour l'ignore). Glisser-déposer vers un autre repas : écarté (un repas par écran, rien de fiable où
+    déposer sur un téléphone) ; « Déplacer vers… » le fait. Pas de double toucher (zoom de Safari, rien de standard).
+  - **Anneau en trois niveaux** : l'écart d'abord (« à manger », « au-dessus » ; maquette v3), puis à chaque toucher
+    ce qui est mangé, l'objectif du jour (« objectif ajusté » s'il l'est), et l'écart de nouveau ; trois points
+    disent le niveau, le nom du bouton et la zone vivante le disent à VoiceOver ; fondu de 0,22 s, aucun avec
+    « réduire les animations » ; le niveau revient à l'écart quand le jour change.
+  - **Photo d'un plat** : bouton appareil photo dans l'ajout (maquette v3, écran 12) et dans le repas (à côté de
+    « + Ajouter à ce repas », et sous Merlin qui a faim) : l'appareil photo s'ouvre tout de suite
+    (`capture=environment`), la galerie reste possible. La photo est réduite sur le téléphone (1 600 px, JPEG) et
+    envoyée une fois au module `reconnaissance`, qui ne rend que {nom, quantité en g ou ml, confiance} ; chaque nom
+    est rapproché du catalogue (Ciqual, puis USDA, puis OFF ; cuit d'abord sauf fruits et légumes) et les kcal et
+    macros viennent du catalogue, jamais du modèle (décision du 26/11). Écran de vérification (maquette v3,
+    écran 14) : quantité modifiable, aliment remplaçable ou à choisir, retiré, ajouté, total en direct, une action
+    principale « Enregistrer au midi · 542 kcal » ; rien n'est écrit avant ; « Annuler » ensuite. Quand tout est
+    juste, 3 touchers : le bouton, le déclencheur de l'appareil photo, « Enregistrer au … » (mesuré par le parcours). Sans fournisseur : le bouton reste, l'écran dit
+    « Scan photo pas encore activé » et propose la recherche. La photo n'est gardée nulle part (ni fichier, ni base,
+    `store: false` chez le fournisseur) ; JPEG, PNG ou WEBP seulement (contenu vérifié), 4 Mio au plus.
+  - **Fournisseur de vision : OpenAI** (décision de Meddy du 01/12, transmise sur la carte) : Responses API, image
+    en entrée (data URL), sortie structurée JSON Schema `strict` ({nom, quantite, unite g|ml, confiance} seulement),
+    une seule requête par photo, 25 s au plus, aucune nouvelle tentative automatique, bibliothèque standard (urllib),
+    aucune dépendance ajoutée. Modèle par défaut **`gpt-6-luna`** : d'après la page officielle du modèle (consultée
+    le 01/12/2026), « le plus efficace, pour des tâches ciblées en volume », texte et image en entrée, sorties
+    structurées, 0,10 $ et 0,50 $ le million de jetons en entrée et en sortie : un modèle multimodal économique pour
+    une tâche courte et cadrée ; effort de raisonnement `low` (valeurs admises par la même page). Ce choix ne compare
+    pas toute la gamme : le modèle se change par `MERLIN_VISION_MODELE`. Réglages : `MERLIN_VISION_CLE_FICHIER`
+    (chemin du fichier de la clé, prévu `/opt/data/.config/merlin/openai_api_key`, droits 600, posé par Meddy ; la clé
+    n'est lue qu'au moment d'un appel, jamais affichée ni journalisée), `MERLIN_VISION_MODELE`,
+    `MERLIN_VISION_FOURNISSEUR` (`openai` ou `aucun`). Aucun appel réel pendant le lot : tests sur un faux
+    fournisseur et sur une fausse ouverture d'URL.
+  - **Rattraper un excès** : quand hier ou avant-hier dépasse son objectif (+ 5 %, comme l'anneau), une carte
+    propose une fois, sans reproche, « Rattraper sur les prochains jours ? » avec le plan ; `calcul.plan_rattrapage`
+    (fonction pure) répartit l'excès sur 2 à 4 jours, au plus 300 kcal de moins par jour, jamais sous le métabolisme
+    de base (Mifflin-St Jeor), le déficit de chaque semaine (lundi → dimanche) sous 1 % du poids (7 700 kcal/kg) ; ce
+    qui ne tient pas est laissé de côté, et la carte le dit. Accepter : objectifs ajustés (« Objectif ajusté −273 »
+    sous l'anneau, dans l'anneau, la Semaine, le journal et l'export), expliqués dans « Comment Merlin calcule », d'où
+    chaque rattrapage s'annule ; « Annuler » du bandeau défait la décision ; refuser ne change rien. Le plan suit le
+    jour en excès (recalculé à chaque lecture). Aucune dépense adaptative. Quand la cible est déjà sous le
+    métabolisme de base (profil « perdre » des tests : cible 1 812 kcal, métabolisme 1 840), rien ne peut se
+    rattraper : la carte le dit (« Compris »).
+  - API : `PATCH /api/journal/<id>` accepte `repas` et `jour` (et rend `avant`), `DELETE /api/journal/<id>` rend la
+    ligne, `POST /api/journal/restaurer`, `POST /api/journal/<id>/dupliquer`, `POST /api/journal/lot`, `GET` et
+    `POST /api/photo`, `GET` et `POST /api/rattrapage`, `POST /api/rattrapage/annuler` ; `GET /api/jour` rend
+    `cible_base_kcal`, `ajustement_kcal` et `rattrapages`. Schéma de la base : version 7 (`journal_corbeille`,
+    `rattrapage`). Coquille hors ligne `merlin-coquille-v10`.
+  - Deux anciens tests suivent le nouveau nom du bouton (« Supprimer ») : `test_parcours_retour` et
+    `test_parcours_v4_report` ; deux autres attendent le schéma 7 (`test_v4_sante`, `test_v5_service`).
 - 2026-11-27 — **Lot web v5** (demandes de Meddy du 27/11, carte `t_61c27ccd`, branche `lot-web-v5` partie de
   `bf10ce5`) : « retourner sur les jours précédents pour voir ce que j'ai mangé » et « ajouter des repas pour le
   lundi, le mardi… anticiper sur la semaine ». Tests rouges d'abord (`web/tests/test_v5_service.py`, parcours

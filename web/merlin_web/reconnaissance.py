@@ -187,7 +187,8 @@ class OpenAI:
         except (ValueError, UnicodeDecodeError):
             raise ReconnaissanceIndisponible("réponse illisible") from None
         if not isinstance(rep, dict) or rep.get("status") != "completed":
-            raise ReconnaissanceIndisponible(f"réponse {rep.get('status') if isinstance(rep, dict) else '?'}")
+            statut = rep.get("status") if isinstance(rep, dict) else None
+            raise ReconnaissanceIndisponible(f"réponse {statut[:20] if isinstance(statut, str) else '?'}")  # borné : journalisé
         for sortie in rep.get("output") or ():
             if not isinstance(sortie, dict) or sortie.get("type") != "message":
                 continue

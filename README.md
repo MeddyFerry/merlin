@@ -193,6 +193,31 @@ python3 -m merlin_web \
     macros, cibles, poids, énergie active et au repos, pas), ou CSV « Jours » ; une même fonction,
     `merlin_web/service.py` (`journal(du, au)`), sert l'export, l'API (`GET /api/journal?du=&au=`,
     `GET /api/semaine?lundi=`) et servira le serveur MCP.
+- Lot web v6 (Meddy, 01/12) :
+  - **Un aliment d'un repas** : le toucher ouvre sa fiche (quantité, kcal, protéines, lipides, glucides, source ;
+    quantité, repas et jour modifiables ; « Enregistrer », puis « Annuler » sur le bandeau). Le balayer vers la
+    gauche révèle « Supprimer » (balayage complet : supprimé) ; « Supprimé · Annuler » 5 s le remet tel quel.
+    L'appui long ouvre un menu : Modifier, Dupliquer, Déplacer vers…, Supprimer. « Supprimer » est aussi sur chaque
+    ligne (VoiceOver). Tirer vers le bas en haut du jour l'actualise.
+  - **Anneau** : l'écart à l'objectif d'abord ; le toucher montre ce qui est mangé, puis l'objectif du jour, puis
+    l'écart de nouveau ; trois petits points disent où on en est.
+  - **Photo d'un plat** : bouton appareil photo dans l'ajout et dans le repas ; Merlin reconnaît les aliments et
+    leur quantité, le catalogue donne les calories ; on vérifie (quantités, remplacer, retirer, ajouter, total en
+    direct) puis « Enregistrer au … » ; « Annuler » ensuite. La photo n'est gardée nulle part. Pour l'activer, poser
+    la clé OpenAI dans un fichier (droits 600) et son chemin dans `web.env`, puis relancer le service :
+
+    ```bash
+    # /opt/data/.config/merlin/web.env
+    MERLIN_VISION_CLE_FICHIER=/opt/data/.config/merlin/openai_api_key
+    # facultatif : MERLIN_VISION_MODELE=gpt-6-luna (défaut) ; MERLIN_VISION_FOURNISSEUR=aucun pour couper
+    ```
+
+    Sans ce réglage, ou avec un fichier absent ou vide, l'écran dit « Scan photo pas encore activé » et propose la
+    recherche.
+  - **Rattraper un excès** : quand hier ou avant-hier a dépassé l'objectif, une carte propose une fois de l'étaler
+    sur 2 à 4 jours (300 kcal de moins par jour au plus, jamais sous le métabolisme de base, 1 % du poids par
+    semaine au plus) ; ce qui ne tient pas est laissé de côté, et la carte le dit. Accepté, l'objectif des jours
+    concernés s'affiche « ajusté » ; chaque rattrapage s'annule dans « Comment Merlin calcule ».
 
 ## Apple Santé : dépense, pas et poids
 

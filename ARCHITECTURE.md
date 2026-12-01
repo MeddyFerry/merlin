@@ -375,6 +375,84 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   erreur) : `preuves/lot-web-v5/essais/etats_vues.py`.
 - Écran ajouté : `calendrier`. Coquille hors ligne `merlin-coquille-v8`.
 
+### Lot web v6 (Meddy, 01/12) : gestes sur un aliment, anneau progressif, photo d'un plat, rattrapage
+
+- **Gestes sur une ligne d'aliment** (appli, `ligneAliment`, `gesteLigne`) : conventions établies, rien d'inventé.
+  Sources : Apple Human Interface Guidelines (Gestures ; Lists and tables ; Swipe actions ; Context menus) ; WWDC 2018
+  « Designing Fluid Interfaces » (le contenu suit le doigt, on change d'avis en cours de geste) ; Material Design 3
+  (Gestures ; Swipe to dismiss). Un geste se décide après 10 px : plus large que haut, la ligne glisse (le reste
+  défile) ; immobile 500 ms, appui long. La ligne garde son geste : les lignes sont dans l'écran du repas, où aucun
+  balayage de jour (`balayable`, v5 : jour, bandeau, Semaine, calendrier) n'écoute, et le tirer pour actualiser
+  ignore un toucher parti d'une ligne (`[data-ligne]`) ; le bord gauche (`BORD`) reste au retour. Le contenu de
+  la ligne suit le doigt ; « Supprimer » est révélé à 92 px (freiné au-delà) ; au-delà de 55 % de la largeur,
+  supprimé. Le toucher qui suit un appui long n'ouvre pas la fiche (`sansClic`). Chaque geste a son alternative
+  visible : toucher la ligne ouvre la fiche (Modifier, Dupliquer, Supprimer, repas et jour pour déplacer),
+  « Supprimer » est sur chaque ligne (nom VoiceOver « Supprimer <aliment> ») ; le bouton révélé est caché à VoiceOver
+  (doublon). Glisser-déposer vers un autre repas : écarté (un repas par écran sur un téléphone, aucune cible où
+  déposer de façon fiable) ; « Déplacer vers… » dans le menu. Double toucher : aucun (zoom de Safari, pas d'usage
+  établi sur une ligne). Tirer pour actualiser : en haut du jour, 80 px, indicateur qui suit le doigt (immobile
+  avec « réduire les animations ») ; relit le jour et sa semaine.
+- **Corbeille** (schéma 7, `journal_corbeille`) : `DELETE /api/journal/<id>` déplace la ligne (JSON de la ligne
+  entière) dans la corbeille et la rend ; `POST /api/journal/restaurer {ids}` la remet telle quelle (même `id`,
+  mêmes valeurs enregistrées) tant qu'elle y est ; la corbeille se vide de ce qui a plus de 10 minutes
+  (`CORBEILLE_DELAI`) à chaque suppression. L'appli propose « Annuler » 5 s (`montreToast(…, 5000)`).
+- **Modifier, déplacer, dupliquer** : `PATCH /api/journal/<id> {quantite?, repas?, jour?}` (jour : jusqu'à 13 jours
+  devant ; un jour à venir rend la ligne prévue, un jour passé la confirme) rend `avant` (pour « Annuler ») ;
+  `POST /api/journal/<id>/dupliquer {id_client}` recopie les valeurs enregistrées (un réessai du même `id_client`
+  ne la double pas).
+- **Anneau en trois niveaux** (appli, `#anneau` est un `<button>`, `data-niveau` 0, 1, 2) : l'écart (« à manger »,
+  « au-dessus »), le mangé, l'objectif ; chaque toucher passe au suivant ; trois points ; nom accessible et
+  `#annonce` le disent ; fondu de 0,22 s coupé par « réduire les animations » ; retour au niveau 0 à chaque
+  changement de jour. Le compte animé garde un jeton (`compteEnCours`) : le dernier parti gagne.
+- **Photo d'un plat** (module `merlin_web/reconnaissance.py`, interface unique `actif()` et `reconnaitre(image,
+  type_mime) → [{nom, quantite, unite, confiance}]`). Règle du 26/11 : l'IA reconnaît, le moteur calcule. Le serveur
+  (`POST /api/photo`, corps = l'image, `Content-Type` JPEG, PNG ou WEBP vérifié sur les premiers octets, 4 Mio au
+  plus) ne lit pas la photo si le fournisseur n'est pas actif (503 « Scan photo pas encore activé ») ; sinon il la
+  garde en mémoire le temps d'une requête au fournisseur, puis l'oublie (ni fichier, ni base). `valider_sortie` ne
+  garde que {nom, quantite, unite g|ml, confiance} valides (tout autre champ, des calories par exemple, est jeté) ;
+  chaque nom est rapproché du catalogue (`_rapproche` → `catalogue.chercher`, première fiche qui a des calories :
+  Ciqual, puis USDA, puis OFF ; cuit d'abord sauf fruits et légumes) et les kcal et macros sont ceux de la fiche ; rien de sûr : `aliment` vide, l'écran demande de
+  choisir. `GET /api/photo` dit si le scan est actif (l'appli le sait avant le toucher : Safari n'ouvre l'appareil
+  photo que dans le geste). `POST /api/journal/lot {lignes: [{cle, quantite}], repas, jour, lot, origine}` écrit le
+  plat d'un coup, tout ou rien (20 lignes au plus ; un réessai du même `lot` rend les mêmes lignes). Côté appli, la
+  photo est réduite à 1 600 px (JPEG 0,82, orientation appliquée par `createImageBitmap`) avant l'envoi, affichée
+  par une URL locale révoquée en quittant l'écran.
+- **Fournisseur OpenAI** (décision de Meddy du 01/12) : `OpenAI(cle_fichier, modele, ouvrir=urllib.request.urlopen,
+  delai_s=25)`, bibliothèque standard seulement. Une requête `POST https://api.openai.com/v1/responses` par photo,
+  aucune nouvelle tentative ; corps : `model`, `store: false`, `reasoning.effort: low`, `max_output_tokens`,
+  `input` = un message `user` avec la consigne (`input_text`) et l'image (`input_image`, data URL base64, `detail:
+  auto`), `text.format` = `json_schema` strict (`aliments` : tableau d'objets {nom, quantite, unite ∈ {g, ml},
+  confiance}, `additionalProperties: false`, tous les champs requis). Réponse lue : `status == "completed"`, puis le
+  premier `output_text` du message (un `refusal` ou une sortie illisible : « Merlin n'a pas pu analyser la photo »,
+  502). Sources (consultées le 01/12/2026) : Responses API, créer une réponse
+  (https://developers.openai.com/api/reference/resources/responses/methods/create) ; Images and vision
+  (https://developers.openai.com/api/docs/guides/images-vision : `input_image`, data URL, `detail`, types PNG,
+  JPEG, WEBP, GIF non animé) ; Structured outputs
+  (https://developers.openai.com/api/docs/guides/structured-outputs : `text.format`, `json_schema`, `strict`,
+  `additionalProperties: false`, champs tous requis, `refusal`) ; modèle `gpt-6-luna`
+  (https://developers.openai.com/api/docs/models/gpt-6-luna : texte et image en entrée, sorties structurées,
+  `reasoning.effort` de `none` à `max`). Réglages (`web.env` ou environnement) : `MERLIN_VISION_FOURNISSEUR`
+  (`openai` par défaut, `aucun`), `MERLIN_VISION_CLE_FICHIER` (chemin du fichier de la clé ; prévu
+  `/opt/data/.config/merlin/openai_api_key`, droits 600, posé par Meddy), `MERLIN_VISION_MODELE` (défaut
+  `gpt-6-luna`). La clé : `actif()` ne regarde que la taille du fichier ; le contenu n'est lu qu'au moment d'un
+  appel, jamais gardé, jamais écrit dans un message ni un journal (les erreurs ne disent que le code HTTP ou le type
+  d'erreur). Tests : faux fournisseur (`Faux`) et fausse ouverture d'URL, aucun appel réel.
+- **Rattrapage d'un excès** (`calcul.plan_rattrapage`, fonction pure) : excès = mangé − objectif d'un jour
+  « dépassé » (au-delà de + 5 %, `moments.etat_jour`) ; réparti à niveau égal sur 2 à 4 jours
+  (`RATTRAPAGE_JOURS`) à partir du lendemain ou d'aujourd'hui, au plus 300 kcal de moins par jour
+  (`RATTRAPAGE_JOUR_MAX_KCAL`, tous rattrapages confondus), jamais sous le métabolisme de base (Mifflin-St Jeor), et
+  le déficit de chaque semaine (lundi → dimanche, déficit du profil compris) sous 1 % du poids × 7 700 kcal
+  (`deficit_semaine_max`). Le reste est abandonné (`abandonne_kcal`) et la raison donnée (`limites` : `jour`,
+  `metabolisme`, `semaine`). Proposé pour hier ou avant-hier (`RATTRAPAGE_JOURS_PASSES`), une fois : seule la
+  décision est gardée (table `rattrapage` : `accepte`, `refuse`, `vu`, `annule`) ; le plan est recalculé à chaque
+  lecture, il suit donc le jour en excès s'il change. `GET /api/rattrapage` → `{proposition, actifs}` ; `POST
+  /api/rattrapage {jour_exces, decision}` ; `POST /api/rattrapage/annuler {jour_exces, defaire?}` (`defaire` :
+  l'« Annuler » du bandeau, la proposition revient). Objectif ajusté (`donnees.ajustements_jours`) : `GET
+  /api/jour` rend `cible_kcal` ajustée, `cible_base_kcal`, `ajustement_kcal` et `rattrapages` ; `service.journal`
+  (Semaine, journal, export) aussi. Aucune dépense adaptative (consigne du 26/11).
+- Schéma 7 (`journal_corbeille`, `rattrapage`) ; écrans ajoutés : `aliment` (fiche), `photo` (vérification) ;
+  feuilles : `#menu-aliment`, `#photo-cherche`. Coquille hors ligne `merlin-coquille-v10`.
+
 ## Sécurité
 
 - Données de santé : chiffrement au repos et en transit, journal d'accès,
@@ -394,6 +472,6 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
 | web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11 ; v2 (retour, sauvegarde, compte Google, export, effets) fusionnée ; correctifs de sa relecture (N1 à N3, m1 à m12, Q4) approuvés ; v3 en service (b0c2286) ; correctifs de sa relecture (branche `correctifs-v3`) puis retour partout, « C'est noté » qui invite et « Merlin a faim » (branche `retour-v3`, 27/11) approuvés et fusionnés dans `main` (52ca668) ; v4 (reprendre un repas, hub du jour, Poids, pont Apple Santé ; branche `lot-web-v4`, 27/11) relu (`t_578495a7`, changements demandés), correctifs approuvés (`t_1a4091cb`, f85ad6a) ; report de `retour-v3` et mineurs n1 à n3 (branche `lot-web-v4-report`) en relecture |
 | 5 | Appli iPhone (maquette v3) | à faire, sur le Mac (Xcode) |
 | 6 | HealthKit, Apple Watch | à faire, sur le Mac |
-| 7 | Photo et voix | à faire |
+| 7 | Photo et voix | photo : lot web v6 (OpenAI, actif quand la clé est posée) ; voix : à faire |
 | 8 | Import de l'historique MyFitnessPal (export RGPD) | à faire |
 | 9 | Déploiement, sauvegardes, supervision | à faire, après choix de l'hébergement |
