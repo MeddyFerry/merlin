@@ -14,7 +14,9 @@
     Modifier, Dupliquer, Déplacer vers…, Supprimer ; **tirer vers le bas** sur le jour → actualisé. Après une
     suppression, « Supprimé · Annuler » 5 s : la ligne revient telle quelle (même identifiant, mêmes valeurs
     enregistrées ; corbeille côté serveur, 10 minutes, puis vidée). Chaque geste a son alternative visible : la ligne
-    se touche (la fiche fait tout ce que fait le menu), « Supprimer » est sur chaque ligne (« Retirer » jusqu'ici),
+    se touche (la fiche fait tout ce que fait le menu), « Supprimer » est sur chaque ligne (« Retirer » jusqu'ici ;
+    effacé le temps que le rouge est révélé, pour qu'il n'y en ait qu'un ; la ligne glisse d'un bord à l'autre de la
+    carte),
     l'onglet « Jour » touché sur le jour l'actualise. Le geste commencé sur une ligne appartient à la ligne (le
     balayage du jour l'ignore). Glisser-déposer vers un autre repas : écarté (un repas par écran, rien de fiable où
     déposer sur un téléphone) ; « Déplacer vers… » le fait. Pas de double toucher (zoom de Safari, rien de standard).
@@ -29,7 +31,8 @@
     est rapproché du catalogue (Ciqual, puis USDA, puis OFF ; cuit d'abord sauf fruits et légumes) et les kcal et
     macros viennent du catalogue, jamais du modèle (décision du 26/11). Écran de vérification (maquette v3,
     écran 14) : quantité modifiable, aliment remplaçable ou à choisir, retiré, ajouté, total en direct, une action
-    principale « Enregistrer au midi · 542 kcal » ; rien n'est écrit avant ; « Annuler » ensuite. Quand tout est
+    principale « Enregistrer au midi · 542 kcal » (coupée tant qu'un aliment est à choisir : la raison est écrite
+    au-dessus, « Choisis « … » dans le catalogue, ou retire-le du plat. ») ; rien n'est écrit avant ; « Annuler » ensuite. Quand tout est
     juste, 3 touchers : le bouton, le déclencheur de l'appareil photo, « Enregistrer au … » (mesuré par le parcours). Sans fournisseur : le bouton reste, l'écran dit
     « Scan photo pas encore activé » et propose la recherche. La photo n'est gardée nulle part (ni fichier, ni base,
     `store: false` chez le fournisseur) ; JPEG, PNG ou WEBP seulement (contenu vérifié), 4 Mio au plus.

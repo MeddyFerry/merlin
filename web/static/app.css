@@ -816,8 +816,14 @@ button.anneau:focus-visible{border-radius:50%}
 .tirer.charge .tirer-rond{animation:tourne .8s linear infinite}
 @keyframes tourne{to{transform:rotate(360deg)}}
 /* un aliment d'un repas : le contenu suit le doigt ; « Supprimer » révélé dessous, à droite (Mail, Rappels) */
-.liste-repas .ligne.aliment{position:relative;display:block;padding:0;overflow:hidden;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
-.ligne-glisse{position:relative;z-index:1;display:flex;align-items:center;gap:10px;background-color:var(--creme);background-image:var(--papier);
+/* la ligne glisse d'un bord à l'autre de la carte (listes groupées d'iOS) ; le séparateur reste en retrait */
+.liste-repas{overflow:hidden}
+.liste-repas .ligne.aliment{position:relative;display:block;padding:0;margin:0 -18px;width:auto;border-bottom:0;overflow:hidden;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.liste-repas .ligne.aliment::after{content:"";position:absolute;z-index:2;left:18px;right:18px;bottom:0;border-bottom:1px solid var(--creme-2);pointer-events:none}
+.liste-repas .ligne.aliment.prevu::after{border-bottom-style:dashed}
+.liste-repas .ligne.aliment:last-child::after{content:none}
+.ligne.aliment.revele .retirer{visibility:hidden}
+.ligne-glisse{position:relative;z-index:1;display:flex;align-items:center;gap:10px;padding:0 18px;background-color:var(--creme);background-image:var(--papier);
   transition:transform .25s cubic-bezier(.2,.9,.3,1)}
 .ouvre-aliment{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 0;text-align:left;color:var(--nuit);font-size:16px}
 .ouvre-aliment .nom{flex:1;min-width:0}
@@ -870,3 +876,4 @@ dialog.feuille .resultats .ligne{color:var(--nuit)}
 .photo-ligne .pastille{margin:0}
 .retirer-element{width:44px;height:44px;border-radius:22px;color:var(--corail-txt);font-size:22px;font-weight:700;line-height:1}
 #photo-ajouter{margin-top:4px}
+.photo-manque{margin:0 0 8px;text-align:center;color:var(--dore)}

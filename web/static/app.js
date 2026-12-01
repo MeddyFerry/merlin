@@ -1565,8 +1565,11 @@
     const g = $(".ligne-glisse", ligne);
     g.style.transition = anime && !reduit() ? "" : "none";
     g.style.transform = "";
-    ligne.classList.remove("ouverte");
-    $(".supprimer-revele", ligne).hidden = true;
+    ligne.classList.remove("ouverte", "revele");
+    const r = $(".supprimer-revele", ligne);
+    r.hidden = true;
+    r.setAttribute("aria-hidden", "true");
+    r.tabIndex = -1;
     if (ligneOuverte === ligne) ligneOuverte = null;
   }
   document.addEventListener("touchstart", (e) => {
@@ -1623,6 +1626,7 @@
         g.mode = "glisse";
         glisse.style.transition = "none";
         revele.hidden = false;
+        ligne.classList.add("revele"); // le « Supprimer » de la ligne s'efface : un seul à la fois
       }
       if (e.cancelable) e.preventDefault(); // la page ne défile pas pendant le balayage
       g.dx = dx;
@@ -1647,6 +1651,8 @@
       } else if (fin < -REVELE / 2) {
         pose(-REVELE);
         ligne.classList.add("ouverte");
+        revele.removeAttribute("aria-hidden"); // ouvert : c'est lui, le « Supprimer » de la ligne
+        revele.tabIndex = 0;
         if (ligneOuverte && ligneOuverte !== ligne) fermeLigne(ligneOuverte);
         ligneOuverte = ligne;
       } else fermeLigne(ligne);
@@ -3550,6 +3556,7 @@
     $("#photo-panne").hidden = nom !== "panne";
     $("#photo-verif").hidden = nom !== "verif";
     $("#photo-enregistrer").hidden = nom !== "verif";
+    if (nom !== "verif") $("#photo-manque").hidden = true; // la raison d'un « Enregistrer » coupé : vérification seule
     $("#photo-chercher").hidden = !["inactif", "panne"].includes(nom);
     $("#photo-galerie").hidden = !["panne", "pret", "verif"].includes(nom);
     $("#photo-galerie").textContent = nom === "verif" ? "Prendre une autre photo (galerie)" : "Choisir une photo de la galerie";
@@ -3636,6 +3643,13 @@
     const b = $("#photo-enregistrer");
     b.textContent = `Enregistrer ${AU_REPAS[p.repas]} · ${ent(total)} kcal`;
     b.disabled = !ok;
+    // bouton coupé : la raison est dite juste au-dessus (un aliment à choisir, une quantité hors bornes, plus rien)
+    const manque = p.elements.filter((x) => !x.aliment).map((x) => (x.reconnu ? `« ${x.reconnu.nom} »` : "l'aliment ajouté"));
+    const aide = $("#photo-manque");
+    aide.textContent = !p.elements.length ? "Plus rien dans le plat : ajoute un aliment, ou reprends une photo."
+      : manque.length ? `Choisis ${manque.join(" et ")} dans le catalogue, ou retire-le du plat.`
+      : !ok ? "Une quantité est à corriger : entre 1 et 5 000." : "";
+    aide.hidden = !aide.textContent;
     for (const x of $$("[data-photo-repas]")) x.setAttribute("aria-pressed", String(x.dataset.photoRepas === p.repas));
   }
   function rendPhoto() {

@@ -458,7 +458,8 @@
     </div>
     <p class="erreur" data-erreur="photo" role="alert"></p>
     <div class="bas collant">
-      <button class="bouton magie" id="photo-enregistrer" hidden>Enregistrer</button>
+      <p class="aide photo-manque" id="photo-manque" role="status" hidden></p>
+      <button class="bouton magie" id="photo-enregistrer" aria-describedby="photo-manque" hidden>Enregistrer</button>
       <button class="bouton plein" id="photo-chercher" hidden>Chercher un aliment</button>
       <button class="bouton lien" id="photo-galerie" hidden>Choisir une photo de la galerie</button>
     </div>

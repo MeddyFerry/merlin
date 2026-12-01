@@ -470,9 +470,13 @@ class ScanPhoto(V6):
         expect(lignes).to_have_count(3)
         expect(lignes.nth(2)).to_contain_text("À choisir")  # rien de sûr dans le catalogue
         expect(page.locator("#photo-enregistrer")).to_be_disabled()
+        # bouton coupé : la raison est dite, au-dessus de lui (état d'erreur explicite)
+        expect(page.locator("#photo-manque")).to_be_visible()
+        expect(page.locator("#photo-manque")).to_have_text("Choisis « zzz inconnu » dans le catalogue, ou retire-le du plat.")
         lignes.nth(2).get_by_role("button", name=re.compile("^Retirer")).tap()
         expect(lignes).to_have_count(2)
         expect(page.locator("#photo-enregistrer")).to_be_enabled()
+        expect(page.locator("#photo-manque")).to_be_hidden()
         lignes.nth(0).get_by_role("button", name=re.compile("^Remplacer")).tap()
         feuille = page.locator("#photo-cherche")
         expect(feuille).to_be_visible()
