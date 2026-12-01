@@ -12,7 +12,7 @@
    essais (aucun appel réel) ; vérification (quantité, remplacer, retirer, ajouter, total en direct), « Enregistrer au
    <repas> », annulation ; sans fournisseur : « Scan photo pas encore activé » et la recherche.
 4. Rattraper un excès : proposé une fois, plan sur 2 à 4 jours ; accepté, les objectifs sont ajustés et visibles ;
-   « Annuler » défait ; sous le métabolisme de base, rien ne se rattrape et l'écran le dit.
+   « Annuler » défait. Règle et libellés de Fable (carte t_09b2930e ; correctifs v6, carte t_80e4c39d).
 
   cd web && PLAYWRIGHT_BROWSERS_PATH=/opt/data/ms-playwright \\
     /opt/data/venvs/scrapling/bin/python -m unittest tests.test_parcours_v6 -v
@@ -505,46 +505,56 @@ class ScanPhoto(V6):
 
 @unittest.skipIf(sync_playwright is None, SANS_NAVIGATEUR)
 class Rattrapage(V6):
+    """Libellés et règle tranchés par Fable (carte t_09b2930e ; correctifs v6, carte t_80e4c39d), qui remplacent ceux
+    du lot : le reste de ses libellés est dans test_parcours_v6_correctifs.RattrapageFable."""
+
     def test_1_plan_accepte_puis_annule(self):
         for fmt in FORMATS:
             with self.subTest(format=fmt):
                 self.remise()
                 self.profil(GARDER)
                 auj = aujourdhui()
-                self.note5(auj - timedelta(days=1), "soir", (SAUMON, 1500))  # 3 075 kcal : 545 de plus
+                hier = auj - timedelta(days=1)
+                self.note5(hier, "soir", (SAUMON, 1500))  # 3 075 kcal : 545 de plus
                 ctx, page, erreurs = self.ouvrir_v4(fmt)
                 page.goto(self.base + "/")
                 self.jour_affiche(page, auj)
                 carte = page.locator("#rattrapage")
                 expect(carte).to_be_visible()
-                expect(carte).to_contain_text("Rattraper sur les prochains jours ?")
-                expect(carte).to_contain_text("545")
-                expect(carte.locator(".plan li")).to_have_count(2)
-                expect(carte.locator(".plan li").first).to_contain_text("273")
-                self.assertNotRegex(carte.text_content(), r"(?i)faute|trop mang|culpab|mauvais")  # sans reproche
+                expect(carte.locator("h2")).to_contain_text("545 kcal au-dessus de l'objectif")
+                texte = re.sub(r"[\s\u202f\u00a0]+", " ", carte.text_content())
+                # objectif de base = dépense : la phrase s'arrête après les kg (Fable, commentaire 2/3)
+                self.assertIn("Ça arrive, et ça pèse peu : au pire 0,1 kg. Tu peux reprendre comme d'habitude, ou en "
+                              "rattraper une partie en douceur.", texte)
+                # réductions inégales (273 et 272) : la phrase de Fable dit l'écart
+                self.assertIn("Rattrapage proposé : 272 à 273 kcal de moins par jour pendant 2 jours (objectif 2 257 à "
+                              "2 258 au lieu de 2 530). 545 kcal rattrapées sur 545.", texte)
+                self.assertNotRegex(texte, r"(?i)faute|trop mang|culpab|mauvais|dette|punition")  # sans reproche
                 expect(page.locator("#reste")).to_have_text(re.compile("^" + num(2530) + "$"))
                 page.wait_for_timeout(600)
                 self.contrastes(page, f"rattrapage {fmt}")
                 self.cibles(page, "#rattrapage button", f"rattrapage {fmt}")
-                carte.get_by_role("button", name="Rattraper").tap()
+                carte.get_by_role("button", name="Rattraper en douceur").tap()
                 expect(carte).to_be_hidden()
-                expect(page.locator("#reste")).to_have_text(re.compile("^" + num(2258) + "$"))  # 2 530 − 272,5
+                expect(page.locator("#reste")).to_have_text(re.compile("^" + num(2257) + "$"))  # 2 530 − 273
                 expect(page.locator("#puce-ajuste")).to_be_visible()
-                expect(page.locator("#puce-ajuste")).to_contain_text("Objectif ajusté −273")
-                self.toast(page, "Objectifs ajustés")
+                expect(page.locator("#puce-ajuste")).to_contain_text("(−273), jour 1 sur 2")
+                self.toast(page, "Rattrapage en place jusqu'au")
                 page.locator("#toast-annuler").tap()  # défait : comme avant, la proposition revient
                 expect(carte).to_be_visible()
                 expect(page.locator("#puce-ajuste")).to_be_hidden()
                 expect(page.locator("#reste")).to_have_text(re.compile("^" + num(2530) + "$"))
-                carte.get_by_role("button", name="Rattraper").tap()
+                page.wait_for_timeout(700)
+                carte.get_by_role("button", name="Rattraper en douceur").tap()
                 expect(page.locator("#puce-ajuste")).to_be_visible()
-                # expliqué dans « Comment Merlin calcule », et annulable de là
+                # expliqué dans « Comment Merlin calcule », et annulable de là, après une question
                 page.locator("#puce-ajuste").tap()
                 info = page.locator("#infobulle")
                 expect(info).to_be_visible()
                 expect(info).to_contain_text("Rattraper un excès")
                 expect(info.locator("#infobulle-rattrapage")).to_contain_text("−273")
-                info.get_by_role("button", name=re.compile("^Annuler ce rattrapage")).tap()
+                info.get_by_role("button", name=re.compile("^Annuler le rattrapage")).tap()
+                info.locator("#rattrapage-question").get_by_role("button", name="Annuler le rattrapage").tap()
                 expect(info.locator("#infobulle-rattrapage")).not_to_contain_text("−273")
                 page.locator("#fermer-infobulle").tap()
                 expect(page.locator("#puce-ajuste")).to_be_hidden()
@@ -560,32 +570,22 @@ class Rattrapage(V6):
                 self.assertEqual(erreurs, [])
                 ctx.close()
 
-    def test_2_rien_sous_le_metabolisme_et_non_merci(self):
+    def test_2_perdre_le_plancher_de_fable_et_reprendre_normalement(self):
+        """Règle provisoire : objectif « perdre » sous le métabolisme, rien ne se rattrapait. Règle de Fable : plancher
+        max(1 500, dépense − 1 000) = 1 530, donc 282 kcal de moins par jour."""
         self.remise()
         auj = aujourdhui()
-        self.note5(auj - timedelta(days=1), "soir", (SAUMON, 1500))  # profil « perdre » : cible sous le métabolisme
+        self.note5(auj - timedelta(days=1), "soir", (SAUMON, 1500))
         ctx, page, erreurs = self.ouvrir_v4(FORMATS[1])
         page.goto(self.base + "/")
         self.jour_affiche(page, auj)
         carte = page.locator("#rattrapage")
         expect(carte).to_be_visible()
-        expect(carte).to_contain_text("métabolisme de base")
-        expect(carte.get_by_role("button", name="Rattraper")).to_have_count(0)
-        carte.get_by_role("button", name="Compris").tap()
+        expect(carte).to_contain_text("282 kcal de moins par jour pendant 4 jours")
+        expect(carte).not_to_contain_text("métabolisme")
+        carte.get_by_role("button", name="Reprendre normalement").tap()
         expect(carte).to_be_hidden()
-        page.reload()
-        self.jour_affiche(page, auj)
-        expect(carte).to_be_hidden()
-        # « Non merci » : rien ne change, pas reproposé
-        self.remise()
-        self.profil(GARDER)
-        self.note5(auj - timedelta(days=1), "soir", (SAUMON, 1500))
-        page.reload()
-        self.jour_affiche(page, auj)
-        expect(carte).to_be_visible()
-        carte.get_by_role("button", name="Non merci").tap()
-        expect(carte).to_be_hidden()
-        expect(page.locator("#reste")).to_have_text(re.compile("^" + num(2530) + "$"))
+        expect(page.locator("#toast-texte")).to_have_text("C'est noté : objectifs inchangés.")
         page.reload()
         self.jour_affiche(page, auj)
         expect(carte).to_be_hidden()

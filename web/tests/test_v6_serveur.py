@@ -10,7 +10,8 @@
    catalogue (Ciqual, puis USDA, puis OFF ; cuit d'abord sauf fruits et légumes) et ses calories viennent du catalogue,
    jamais du modèle. Rien n'est écrit avant « Enregistrer » : `POST /api/journal/lot` (une clé de lot, sans doublon).
 4. Rattraper un excès : `GET /api/rattrapage` propose une fois, `POST /api/rattrapage` décide, `POST
-   /api/rattrapage/annuler` défait ; les objectifs ajustés se lisent dans le jour, la semaine et le journal.
+   /api/rattrapage/annuler` défait ; les objectifs ajustés se lisent dans le jour, la semaine et le journal. Chiffres
+   de la règle tranchée par Fable (carte t_09b2930e ; correctifs v6, carte t_80e4c39d).
 
   cd web && python3 -m unittest tests.test_v6_serveur -v
 """
@@ -417,8 +418,9 @@ class FournisseurOpenAI(unittest.TestCase):
         fmt = corps["text"]["format"]
         self.assertEqual((fmt["type"], fmt["strict"]), ("json_schema", True))
         item = fmt["schema"]["properties"]["aliments"]["items"]
-        self.assertEqual(sorted(item["properties"]), ["confiance", "nom", "quantite", "unite"])  # rien d'autre : pas de kcal
-        self.assertEqual(item["required"], ["nom", "quantite", "unite", "confiance"])
+        # rien d'autre : pas de kcal ; l'état de préparation est demandé (correctifs v6, carte t_80e4c39d, I2)
+        self.assertEqual(sorted(item["properties"]), ["confiance", "etat", "nom", "quantite", "unite"])
+        self.assertEqual(item["required"], ["nom", "quantite", "unite", "confiance", "etat"])
         self.assertIs(item["additionalProperties"], False)
         self.assertEqual(item["properties"]["unite"]["enum"], ["g", "ml"])
 
@@ -457,6 +459,9 @@ class FournisseurOpenAI(unittest.TestCase):
 
 
 class Rattrapage(Base):
+    """Règle tranchée par Fable (carte t_09b2930e), qui remplace la règle provisoire du lot (correctifs v6, carte
+    t_80e4c39d) : ces tests en suivent les chiffres. Profil « garder » : objectif de base 2 530 = dépense, plancher
+    max(1 500, 2 530 − 1 000) = 1 530 ; 300 kcal de moins par jour au plus."""
     reglage = GARDER
 
     def exces_hier(self, grammes=1500):
@@ -473,43 +478,37 @@ class Rattrapage(Base):
         code, r = self.json("GET", "/api/rattrapage")
         self.assertEqual(code, 200)
         p = r["proposition"]
-        exces = 3075 - self.c["cible_kcal"]
-        self.assertEqual(p["jour_exces"], hier.isoformat())
-        self.assertAlmostEqual(p["exces_kcal"], exces)
+        self.assertEqual((p["type"], p["jour_exces"], p["exces_kcal"]), ("plan", hier.isoformat(), 545))
         self.assertEqual([j["date"] for j in p["jours"]], [auj().isoformat(), (auj() + timedelta(days=1)).isoformat()])
-        self.assertAlmostEqual(p["jours"][0]["kcal"], exces / 2)
-        self.assertAlmostEqual(p["abandonne_kcal"], 0)
-        self.assertAlmostEqual(p["mb_kcal"], self.c["mb"])
+        self.assertEqual([j["reduction"] for j in p["jours"]], [273, 272])  # parts égales, le reste au 1er jour
+        self.assertEqual((p["rattrape"], p["abandonne"], p["plancher"]), (545, 0, 1530))
 
     def test_2_accepter_ajuste_les_objectifs(self):
         hier = self.exces_hier()
-        demi = (3075 - self.c["cible_kcal"]) / 2
         code, r = self.json("POST", "/api/rattrapage", {"jour_exces": hier.isoformat(), "decision": "accepte"})
         self.assertEqual(code, 200, r)
         j = self.cible(auj())
-        self.assertAlmostEqual(j["cible_kcal"], self.c["cible_kcal"] - demi)
-        self.assertAlmostEqual(j["cible_base_kcal"], self.c["cible_kcal"])
-        self.assertAlmostEqual(j["ajustement_kcal"], -demi)
+        self.assertEqual((j["cible_kcal"], j["cible_base_kcal"], j["ajustement_kcal"]), (2257, 2530, -273))
         self.assertEqual([x["jour_exces"] for x in j["rattrapages"]], [hier.isoformat()])
-        self.assertAlmostEqual(self.cible(auj() + timedelta(days=1))["ajustement_kcal"], -demi)
+        self.assertEqual(self.cible(auj() + timedelta(days=1))["ajustement_kcal"], -272)
         self.assertEqual(self.cible(auj() + timedelta(days=2))["ajustement_kcal"], 0)
-        self.assertEqual(self.cible(hier)["ajustement_kcal"], 0)  # l'excès se compte contre la cible du réglage
+        self.assertEqual(self.cible(hier)["ajustement_kcal"], 0)  # l'excès se compte contre l'objectif de base
         self.assertIsNone(self.json("GET", "/api/rattrapage")[1]["proposition"])  # une fois
         actifs = self.json("GET", "/api/rattrapage")[1]["actifs"]
         self.assertEqual([a["jour_exces"] for a in actifs], [hier.isoformat()])
         # la même cible partout : semaine, journal (service), export
         lundi = auj() - timedelta(days=auj().weekday())
         jours = {x["date"]: x for x in self.json("GET", f"/api/semaine?lundi={lundi.isoformat()}")[1]["jours"]}
-        self.assertAlmostEqual(jours[auj().isoformat()]["cible_kcal"], self.c["cible_kcal"] - demi)
+        self.assertEqual(jours[auj().isoformat()]["cible_kcal"], 2257)
         jours = {x["date"]: x for x in self.json("GET", f"/api/journal?du={auj().isoformat()}&au={auj().isoformat()}")[1]["jours"]}
-        self.assertAlmostEqual(jours[auj().isoformat()]["cible_kcal"], self.c["cible_kcal"] - demi)
+        self.assertEqual(jours[auj().isoformat()]["cible_kcal"], 2257)
 
     def test_3_le_plan_suit_le_jour_en_exces(self):
         hier = self.exces_hier()
         self.json("POST", "/api/rattrapage", {"jour_exces": hier.isoformat(), "decision": "accepte"})
         ligne = self.lignes(hier)[0]
-        self.json("PATCH", f"/api/journal/{ligne['id']}", {"quantite": 1400})  # 2 870 kcal
-        self.assertAlmostEqual(self.cible(auj())["ajustement_kcal"], -(2870 - self.c["cible_kcal"]) / 2)
+        self.json("PATCH", f"/api/journal/{ligne['id']}", {"quantite": 1400})  # 2 870 kcal : 340 au-dessus
+        self.assertEqual(self.cible(auj())["ajustement_kcal"], -170)
         self.json("PATCH", f"/api/journal/{ligne['id']}", {"quantite": 1200})  # 2 460 : plus d'excès
         self.assertEqual(self.cible(auj())["ajustement_kcal"], 0)
 
@@ -519,7 +518,7 @@ class Rattrapage(Base):
         code, r = self.json("POST", "/api/rattrapage/annuler", {"jour_exces": hier.isoformat()})
         self.assertEqual(code, 200, r)
         self.assertEqual(r["jour"]["ajustement_kcal"], 0)
-        self.assertAlmostEqual(self.cible(auj())["cible_kcal"], self.c["cible_kcal"])  # rien ne change
+        self.assertEqual(self.cible(auj())["cible_kcal"], 2530)  # aujourd'hui revient à la normale
         self.assertIsNone(self.json("GET", "/api/rattrapage")[1]["proposition"])  # annulé : pas reproposé
         self.json("DELETE", "/api/rattrapage")  # route inconnue : sans effet
         with self.db.reserve.connexion() as cx, cx:
@@ -537,20 +536,19 @@ class Rattrapage(Base):
         self.assertEqual(self.cible(auj())["ajustement_kcal"], 0)
         self.assertIsNone(self.json("GET", "/api/rattrapage")[1]["proposition"])
 
-    def test_6_jamais_sous_le_metabolisme(self):
-        self.profil(PERDRE)  # cible 1 812 kcal sous le métabolisme de 1 840 : rien à rattraper, l'écran le dit
-        hier = self.exces_hier()
+    def test_6_perdre_le_plancher_n_est_plus_le_metabolisme(self):
+        """Règle provisoire : objectif 1 812 sous le métabolisme de 1 840, rien ne se rattrapait. Règle de Fable :
+        plancher 1 530, 282 kcal de moins par jour."""
+        self.profil(PERDRE)
+        hier = self.exces_hier()  # 3 075 pour 1 812 : 1 263 au-dessus
         p = self.json("GET", "/api/rattrapage")[1]["proposition"]
-        self.assertEqual((p["jours"], p["total_kcal"]), ([], 0))
-        self.assertAlmostEqual(p["abandonne_kcal"], p["exces_kcal"])
-        self.assertEqual(p["limites"], ["metabolisme"])
-        self.assertEqual(self.json("POST", "/api/rattrapage", {"jour_exces": hier.isoformat(), "decision": "accepte"})[0], 409)
-        self.assertEqual(self.json("POST", "/api/rattrapage", {"jour_exces": hier.isoformat(), "decision": "vu"})[0], 200)
-        self.assertIsNone(self.json("GET", "/api/rattrapage")[1]["proposition"])
+        self.assertEqual([j["reduction"] for j in p["jours"]], [282] * 4)
+        self.assertEqual((p["rattrape"], p["abandonne"]), (1128, 135))
+        self.assertEqual(self.json("POST", "/api/rattrapage", {"jour_exces": hier.isoformat(), "decision": "accepte"})[0], 200)
 
     def test_7_quels_jours(self):
-        self.note(auj() - timedelta(days=3), "soir", (SAUMON, 1500))  # trop ancien
-        self.note(auj() - timedelta(days=1), "soir", (SAUMON, 1250))  # 2 562 kcal : dans la bande de 5 %
+        self.note(auj() - timedelta(days=4), "soir", (SAUMON, 1500))  # J+4 : trop ancien
+        self.note(auj() - timedelta(days=1), "soir", (SAUMON, 1250))  # 2 562 kcal : sous le seuil de 300
         self.note(auj(), "soir", (SAUMON, 1500))  # aujourd'hui n'est pas passé
         self.assertIsNone(self.json("GET", "/api/rattrapage")[1]["proposition"])
         avant_hier = auj() - timedelta(days=2)
