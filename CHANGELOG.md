@@ -47,7 +47,10 @@
     (chemin du fichier de la clé, prévu `/opt/data/.config/merlin/openai_api_key`, droits 600, posé par Meddy ; la clé
     n'est lue qu'au moment d'un appel, jamais affichée ni journalisée), `MERLIN_VISION_MODELE`,
     `MERLIN_VISION_FOURNISSEUR` (`openai` ou `aucun`). Aucun appel réel pendant le lot : tests sur un faux
-    fournisseur et sur une fausse ouverture d'URL.
+    fournisseur et sur une fausse ouverture d'URL. Une panne du fournisseur n'écrit au journal du serveur
+    (« scan photo : … ») que sa nature : code HTTP, type d'erreur réseau, statut de la réponse coupé à 20 caractères,
+    refus, sortie illisible ou absente, clé absente ; jamais la clé, l'image ni le texte de la réponse. L'écran dit
+    seulement « Merlin n'a pas pu analyser la photo. Réessaie, ou cherche l'aliment. » (502).
   - **Rattraper un excès** : quand hier ou avant-hier dépasse son objectif (+ 5 %, comme l'anneau), une carte
     propose une fois, sans reproche, « Rattraper sur les prochains jours ? » avec le plan ; `calcul.plan_rattrapage`
     (fonction pure) répartit l'excès sur 2 à 4 jours, au plus 300 kcal de moins par jour, jamais sous le métabolisme
