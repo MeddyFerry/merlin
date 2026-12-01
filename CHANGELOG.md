@@ -2,6 +2,62 @@
 
 ## [Non publié]
 
+### Corrigé
+- 2026-12-01 — **Correctifs du lot web v6** (ordre de Meddy du 01/12 soir, carte `t_80e4c39d`, branche `lot-web-v6`) :
+  relecture en aveugle `t_ca680d84` et règle du rattrapage tranchée par Fable (`t_09b2930e`). Tests d'abord
+  (`15d57bd` : `web/tests/test_v6_correctifs.py`, `test_parcours_v6_correctifs.py`, `noms_photo.py` ; `test_v6_calcul`,
+  `test_v6_serveur` et `test_parcours_v6` suivent la règle de Fable), rouges sur le code de `61031a5` (preuves
+  `preuves/lot-web-v6/correctifs_t_80e4c39d/`) :
+  - **I1, la clé du fournisseur au journal** : un fichier de clé à deux lignes (clé collée deux fois, commentaire,
+    CRLF) faisait lever `http.client` avec l'en-tête entier, rattrapé par le filet du serveur qui écrivait la trace,
+    clé comprise. Le fichier est lu en retirant BOM et blancs de fin ; une clé qui n'est pas une seule suite de
+    caractères ASCII imprimables sans blanc est refusée (« clé du fournisseur illisible ») sans être citée ni
+    envoyée ; toute autre panne de l'appel (réponse coupée, statut mal formé, en-tête refusé) devient un 502 qui ne
+    porte que le nom du type, levé hors du `except` ; une redirection n'est plus suivie (urllib gardait
+    `Authorization` vers l'autre hôte). Test : aucun morceau de 8 caractères de la clé dans le journal ni dans la
+    réponse, de bout en bout (fausse clé, port local fermé, aucun appel à OpenAI).
+  - **I2, rapprochement photo → catalogue** (environ un sur deux juste sur le vrai catalogue) : nouveau module
+    `merlin_web/rapprochement.py` : aliment simple (l'aliment reconnu est l'aliment principal de la fiche, jamais un
+    ingrédient d'un plat : « carottes » → « Carotte, cuite (aliment moyen) », plus « Boeuf aux carottes »), singulier
+    et pluriel comparés, état de préparation demandé au modèle (`etat` : cuit, cru, boisson, autre ; consigne : le
+    nom de l'aliment principal, au singulier, comme une table de composition) et utilisé (« café » boisson → « Café,
+    instantané, … prêt à boire », plus « Café, moulu »), Ciqual générique d'abord, règle du catalogue sans état dit
+    (cuit d'abord sauf fruits et légumes), rien de sûr : « À choisir ». Mesure sur le vrai catalogue en lecture
+    seule, vérités écrites avant : 83 noms courants (les 71 de la relecture et d'autres) **100 %** avec l'état
+    (89,2 % sans), 40 noms de contrôle jamais utilisés pour régler **100 %** (90 % sans) ; l'ancien rapprochement :
+    50,6 % et 67,5 %. Objectif de la carte : 90 %. L'écran de vérification reste la garantie (remplacer en un
+    toucher).
+  - **I3, double toucher sur « Supprimer »** (deux aliments supprimés, un seul rendu) : une suppression à la fois ;
+    après elle, la liste est inerte et ni « Supprimer » ni « Annuler » ne répondent pendant 600 ms (la garde de
+    l'écran Santé) ; « Annuler » rend tout ce qui a été supprimé pendant que le bandeau est là (« 2 aliments
+    supprimés » → « 2 aliments sont revenus. »). Vérifié aux lignes 1, 2 et dernière, à 150, 300 et 500 ms, sur le
+    bouton de la ligne et sur le rouge révélé, aux deux formats.
+  - **Mineurs** : m1, « 1 jours » (la règle de Fable donne au moins 2 jours, et le texte accorde le nombre) ; m2,
+    l'excès se mesure toujours sur l'objectif de base (décision de Fable) ; m3, la corbeille se vide aussi à la
+    lecture d'un jour et à l'ouverture de la base ; m4, « Annuler » après la modification d'une ligne prévue la rend
+    prévue (`PATCH … {prevu: true}`, jamais pour un jour passé) ; m5, l'URL locale de la photo est révoquée même après
+    « Enregistrer » ; m6, après « Enregistrer au … », l'écran d'arrivée ne répond pas pendant 600 ms (un double
+    toucher n'ouvre plus « + Ajouter », « Annuler » reste) ; m7, un nom reconnu long et sans espace passe à la ligne.
+
+### Modifié
+- 2026-12-01 — **Rattraper un excès : règle tranchée par Fable** (carte `t_09b2930e`, décision finale ; carte
+  `t_80e4c39d`), qui remplace la règle provisoire du lot v6 : `calcul.plan_rattrapage` est sa fonction de référence
+  (`rattrapage_ref.py`, sha256 `6da23f8a…29f7`) reprise mot pour mot ; seuil 300 kcal sur l'objectif de base ; au
+  plus 300 kcal de moins par jour sur 2 à 4 jours ; plancher max(1 500, dépense − 1 000) (plus le métabolisme de
+  base : le profil « perdre » des tests, 1 812 kcal, se rattrape désormais à 282 kcal par jour) ; plafond de 1 % du
+  poids sur les 7 jours qui commencent au premier jour du plan ; moins de 200 kcal : pas de plan ; 3e excès en 14
+  jours : pas de rattrapage et « Revoir mon objectif » ; premier jour du plan aujourd'hui ou demain (T11) ; un seul
+  plan, un nouveau remplace l'ancien ; annulation : les jours passés gardent leur objectif ; jour J corrigé :
+  recalcul (`deja_rattrape`, `jours_max`), plan retiré sous le seuil ; protéines inchangées. Ses 14 cas, ses quatre
+  invariants (et 5 000 cas tirés au hasard) et ses 5 cas d'état de l'appli (T7a, T7b, T8, T10, T11) sont des tests.
+  Libellés et texte de « Comment Merlin calcule » de Fable, mot pour mot (« Rattraper en douceur » · « Reprendre
+  normalement », « Rattrapage en place jusqu'au … », « Objectif 1 530 kcal · rattrapage du 28/11 (−270), jour 2 sur
+  4 », « Rattrapage du 28/11 : 540 sur 1 080 kcal » sur la Semaine, « Annuler le rattrapage ? … » · « Garder le
+  plan », fin, refus, jour corrigé, plan remplacé), ses sources dans la feuille. Seul écart : quand les réductions
+  diffèrent d'un jour à l'autre (273 et 272), la phrase du plan dit « 272 à 273 kcal de moins par jour » (la sienne
+  suppose une réduction égale). Table `rattrapage` : le plan gardé jour par jour et ce qui l'a calculé (`plan`,
+  `entrees`), `coupe_au`, `remplace`, `note`, `note_le` (base du lot v6 : colonnes ajoutées à l'ouverture).
+
 ### Ajouté
 - 2026-12-01 — **Lot web v6** (demandes de Meddy du 01/12 sur Telegram, carte `t_c85a5502`, branche `lot-web-v6`
   partie de `5dd215a`). Tests d'abord (`web/tests/test_v6_calcul.py`, `test_v6_serveur.py`, parcours navigateur

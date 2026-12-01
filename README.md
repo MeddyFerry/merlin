@@ -214,10 +214,17 @@ python3 -m merlin_web \
 
     Sans ce réglage, ou avec un fichier absent ou vide, l'écran dit « Scan photo pas encore activé » et propose la
     recherche.
-  - **Rattraper un excès** : quand hier ou avant-hier a dépassé l'objectif, une carte propose une fois de l'étaler
-    sur 2 à 4 jours (300 kcal de moins par jour au plus, jamais sous le métabolisme de base, 1 % du poids par
-    semaine au plus) ; ce qui ne tient pas est laissé de côté, et la carte le dit. Accepté, l'objectif des jours
-    concernés s'affiche « ajusté » ; chaque rattrapage s'annule dans « Comment Merlin calcule ».
+  - **Rattraper un excès** (règle tranchée par Fable, carte `t_09b2930e`) : quand un jour passé dépasse son objectif
+    de base d'au moins 300 kcal, une carte propose une fois, de J+1 à J+3, d'en reprendre une partie sur 2 à 4 jours
+    (300 kcal de moins par jour au plus, jamais sous max(1 500, dépense − 1 000), 1 % du poids sur 7 jours) ; ce
+    qui ne tient pas est laissé de côté, et la carte le dit. « Rattraper en douceur » ou « Reprendre normalement » ;
+    sans réponse, rien ne change. Accepté, l'objectif de chaque jour du plan le dit (« Objectif 1 530 kcal ·
+    rattrapage du 28/11 (−270), jour 2 sur 4 ») ; un seul plan à la fois ; « Annuler le rattrapage » dans « Comment
+    Merlin calcule », après une question. Au 3e excès en 14 jours, pas de rattrapage : la carte propose de revoir
+    l'objectif.
+  - **Photo d'un plat, rapprochement** : chaque aliment reconnu est rapproché de sa fiche simple dans le catalogue
+    (l'aliment lui-même, pas un plat qui le contient), dans l'état dit par le modèle (cuit, cru, boisson prête à
+    boire), Ciqual d'abord ; rien de sûr : « À choisir ».
 
 ## Apple Santé : dépense, pas et poids
 
