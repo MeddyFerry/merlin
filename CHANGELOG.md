@@ -30,6 +30,19 @@
     atteint sur les noms de réglage, pas sur des noms neufs** (84 à 87 %) : reste connu, un ingrédient écrit après la
     première virgule ne pèse pas (« Galette de riz soufflé, nappée de chocolat », « Riz au lait, au caramel »), et
     « vin blanc » donne le mousseux. L'écran de vérification reste la garantie (remplacer en un toucher).
+    Règles générales du module (`Rapprocheur`, construit une fois par serveur, sous verrou, à la première photo) :
+    - mots comparés au singulier et au masculin (« yaourt grec » = « Yaourt à la grecque ») ;
+    - « filet de cabillaud », « escalope de dinde » : repli sur l'aliment quand le morceau n'a pas de fiche ;
+    - le mot après « ou » est un synonyme (« Yaourt ou lait fermenté ») ;
+    - « pâté » reste distinct de « pâte » ;
+    - « chips » = chips de pomme de terre ;
+    - exemples entre parenthèses comptés seulement dans la tête de la fiche : « Biscuit…, fourré aux fruits (ex :
+      orange, cerise…) » n'est plus une cerise ;
+    - une forme entre parenthèses n'est pas la forme de l'aliment : « Pain complet (à la farine T150) » n'est pas
+      une farine.
+
+    `merlin_web/recherche.py` : `Catalogue.noms_generiques`, les noms bruts (français, anglais) des génériques dans
+    l'ordre de `generiques`, chargés avec eux ; le rapprochement lit leurs segments. La recherche ne change pas.
   - **I3, double toucher sur « Supprimer »** (deux aliments supprimés, un seul rendu) : une suppression à la fois ;
     après elle, la liste est inerte et ni « Supprimer » ni « Annuler » ne répondent pendant 600 ms (la garde de
     l'écran Santé) ; « Annuler » rend tout ce qui a été supprimé pendant que le bandeau est là (« 2 aliments
