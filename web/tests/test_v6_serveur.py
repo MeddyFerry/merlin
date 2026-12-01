@@ -158,6 +158,7 @@ class AlimentDuRepas(Base):
         with self.db.reserve.connexion() as cx, cx:  # la ligne b a été retirée il y a deux jours : trop tard
             cx.execute("UPDATE journal_corbeille SET supprime_le = ? WHERE id = ?",
                        ((datetime.now(PARIS) - timedelta(days=2)).isoformat(timespec="seconds"), b["id"]))
+            cx.execute("INSERT OR IGNORE INTO utilisateur(id, nom, cree_le) VALUES (2, 'autre', '2026-01-01')")
             cx.execute("UPDATE journal_corbeille SET user_id = 2 WHERE id = ?", (a["id"],))  # un autre utilisateur
         code, r = self.json("POST", "/api/journal/restaurer", {"ids": [a["id"], b["id"]]})
         self.assertEqual((code, r["lignes"]), (200, []))
@@ -185,6 +186,7 @@ class AlimentDuRepas(Base):
             with self.subTest(corps=str(corps)[:40]):
                 self.assertEqual(self.json("PATCH", f"/api/journal/{ligne['id']}", corps)[0], 400)
         with self.db.reserve.connexion() as cx, cx:
+            cx.execute("INSERT OR IGNORE INTO utilisateur(id, nom, cree_le) VALUES (2, 'autre', '2026-01-01')")
             cx.execute("UPDATE journal SET user_id = 2 WHERE id = ?", (ligne["id"],))
         self.assertEqual(self.json("PATCH", f"/api/journal/{ligne['id']}", {"quantite": 10})[0], 404)
 
