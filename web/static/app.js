@@ -220,6 +220,7 @@
   const nav = { pos: 0, attendu: null, pile: [], ancre: nouvelId(), couche: false, retireCouche: false,
     depuisGarde: false, interne: false };
   const garde = () => ({ merlin: 1, garde: 1, pos: -1, ancre: nav.ancre });
+  let gardeArrivee = 0; // jusqu'à quand l'écran qui arrive reste inerte (afficher ; relecture t_ca680d84, m6)
   const entree = (id, plus = {}) => ({ merlin: 1, ancre: nav.ancre, pos: nav.pos, ecran: id,
     date: etat.suitAujourdhui ? null : etat.date, repas: etat.repasOuvert, ...plus });
   // une entrée de plus au-dessus de l'écran affiché ; l'entrée courante remplacée ; le miroir suit l'historique
@@ -344,6 +345,14 @@
       }
     }
     etat.ecran = id;
+    // un écran qui arrive sous le doigt juste après un geste (« Enregistrer au … ») ne répond pas tout de suite
+    // (relecture t_ca680d84, m6 ; même garde que l'écran Santé, relecture t_465fa83e, I2)
+    const reste = gardeArrivee - performance.now();
+    if (reste > 0) {
+      const s = $(`.screen[data-id="${id}"]`);
+      s.inert = true;
+      setTimeout(() => { s.inert = false; }, reste);
+    }
     majRetour();
     if (id !== "jour") retireBulle();
     for (const i of $$(`.screen[data-id="${id}"] input`)) majEffacer(i);
@@ -1256,11 +1265,15 @@
     const v = poseNiveauAnneau(j, true);
     $("#annonce").textContent = `${v.dit}.`;
   });
-  // Objectif ajusté par un rattrapage accepté (lot web v6) : visible sous l'anneau ; il ouvre « Comment Merlin calcule »
+  // Objectif ajusté par un rattrapage accepté (lot web v6) : visible sous l'anneau ; il ouvre « Comment Merlin calcule ».
+  // Libellé de Fable (t_09b2930e) : « Objectif 1 530 kcal · rattrapage du 28/11 (−270), jour 2 sur 4 »
   function rendAjuste(j) {
-    const b = $("#puce-ajuste"), a = j.ajustement_kcal || 0;
+    const b = $("#puce-ajuste"), a = j.ajustement_kcal || 0, x = (j.rattrapages || [])[0];
     b.hidden = !(a < -0.5);
-    if (!b.hidden) $("#puce-ajuste-texte").textContent = `Objectif ajusté −${ent(-a)}`;
+    if (b.hidden) return;
+    $("#puce-ajuste-texte").textContent = x
+      ? `Objectif ${ent(j.cible_kcal)} kcal · rattrapage du ${dateFr(x.jour_exces, { day: "2-digit", month: "2-digit" })} (−${ent(x.kcal)}), jour ${x.jour_n} sur ${x.jours_total}`
+      : `Objectif ${ent(j.cible_kcal)} kcal (−${ent(-a)})`;
   }
 
   // « Tu as bien mangé ça ? » (lot web v5) : le jour venu, chaque repas prévu demande sa confirmation ; « Oui » la
@@ -1676,23 +1689,51 @@
       e.target.addEventListener("touchcancel", annule, { passive: true });
     }, { passive: true });
   }
-  // supprimer : la ligne passe par la corbeille du serveur ; « Supprimé · Annuler » 5 s la remet telle quelle
+  // supprimer : la ligne passe par la corbeille du serveur ; « Supprimé · Annuler » 5 s la remet telle quelle.
+  // Une suppression à la fois (relecture t_ca680d84, I3) : un toucher pendant qu'une suppression est en route est
+  // ignoré ; la liste vient de bouger (la ligne du dessus arrive sous le doigt, le bandeau pousse la liste) : ni
+  // « Supprimer » ni « Annuler » ne répondent pendant GARDE_TOUCHER ms, et la liste est inerte ; « Annuler » rend
+  // tout ce qui a été supprimé pendant que le bandeau est là.
+  const suppression = { enRoute: false, garde: 0, lignes: [], minute: null };
+  function gardeSuppression(ecran) {
+    suppression.garde = performance.now() + GARDE_TOUCHER;
+    const liste = $(`.screen[data-id="${ecran}"] #repas-lignes`) || $(`.screen[data-id="${ecran}"]`);
+    if (!liste) return;
+    liste.inert = true;
+    clearTimeout(suppression.minute);
+    suppression.minute = setTimeout(() => { liste.inert = false; }, GARDE_TOUCHER);
+  }
   async function supprimeLigne(l, ecran = "repas") {
+    if (suppression.enRoute || performance.now() < suppression.garde) return;
+    suppression.enRoute = true;
     let r;
     try {
-      r = await api("DELETE", `/api/journal/${l.id}`);
-    } catch (e) {
-      if (e.statut !== 404) { if (etat.ecran === "repas") await ENTREES.repas(); throw e; }
-      r = { jour: null }; // déjà supprimée (réponse perdue puis réessai)
-    }
-    etat.jour = r.jour && r.jour.date === etat.date ? r.jour : null;
-    if (etat.ecran === "repas") await ENTREES.repas();
-    montreToast(`Supprimé : ${l.nom}`, null, ecran, async () => {
-      const x = await api("POST", "/api/journal/restaurer", { ids: [l.id] });
-      etat.jour = x.jour && x.jour.date === etat.date ? x.jour : null;
-      montreToast(x.lignes.length ? `${l.nom} est revenu.` : "Trop tard pour annuler.", null, etat.ecran);
+      try {
+        r = await api("DELETE", `/api/journal/${l.id}`);
+      } catch (e) {
+        if (e.statut !== 404) { if (etat.ecran === "repas") await ENTREES.repas(); throw e; }
+        r = { jour: null }; // déjà supprimée (réponse perdue puis réessai)
+      }
+      etat.jour = r.jour && r.jour.date === etat.date ? r.jour : null;
+      // le bandeau encore là : cette suppression s'ajoute aux siennes
+      const t = $("#toast");
+      if (!(etat.toast && etat.toast.suppression && !t.hidden && t.dataset.ecran === ecran)) suppression.lignes = [];
+      suppression.lignes.push(l);
+      const ls = suppression.lignes.slice();
       if (etat.ecran === "repas") await ENTREES.repas();
-    }, 5000);
+      montreToast(ls.length > 1 ? `${ls.length} aliments supprimés` : `Supprimé : ${l.nom}`, null, ecran, async () => {
+        suppression.lignes = [];
+        const x = await api("POST", "/api/journal/restaurer", { ids: ls.map((y) => y.id) });
+        etat.jour = x.jour && x.jour.date === etat.date ? x.jour : null;
+        const n = x.lignes.length;
+        montreToast(!n ? "Trop tard pour annuler." : n > 1 ? `${n} aliments sont revenus.` : `${x.lignes[0].nom} est revenu.`, null, etat.ecran);
+        if (etat.ecran === "repas") await ENTREES.repas();
+      }, 5000);
+      etat.toast.suppression = true;
+      gardeSuppression(ecran);
+    } finally {
+      suppression.enRoute = false;
+    }
   }
   // modifier (fiche, déplacer) : « Annuler » remet la ligne comme avant
   async function modifieLigne(l, champs, texte, ecran = "repas") {
@@ -1701,7 +1742,9 @@
     if (etat.ecran === "repas") await ENTREES.repas();
     const avant = r.avant;
     montreToast(texte, null, ecran, async () => {
-      const x = await api("PATCH", `/api/journal/${l.id}`, { quantite: avant.quantite, repas: avant.repas, jour: avant.jour });
+      // relecture t_ca680d84, m4 : une ligne prévue redevient prévue
+      const x = await api("PATCH", `/api/journal/${l.id}`, { quantite: avant.quantite, repas: avant.repas, jour: avant.jour,
+        ...(avant.prevu ? { prevu: true } : {}) });
       etat.jour = x.jour.date === etat.date ? x.jour : null;
       montreToast("Modification annulée", null, etat.ecran);
       if (etat.ecran === "repas") await ENTREES.repas();
@@ -2353,6 +2396,7 @@
   $("#toast-annuler").addEventListener("click", async (ev) => {
     const x = etat.toast;
     if (!x) return;
+    if (performance.now() < suppression.garde) return; // relecture t_ca680d84, I3 : le second toucher d'un double
     if (x.defaire) { etat.toast = null; return action(x.defaire, etat.ecran)(ev); } // une seule fois
     return annuleCopie(ev);
   });
@@ -2672,6 +2716,7 @@
     }
     if (n !== lectureSemaine || etat.ecran !== "semaine") return;
     rendSemaine(r.jours);
+    await majSemaineRattrapage(lundi); // lot web v6 : le rattrapage en cours (Fable)
   };
   function changeSemaineVue(sens) {
     const lundi = plusJours(etat.semaineLundi || lundiDe(aujourdhui()), 7 * sens);
@@ -3393,18 +3438,20 @@
     }, { passive: true });
   }
 
-  // ---------- rattraper un excès (lot web v6, demande de Meddy du 01/12) : un jour passé au-delà de son objectif,
-  // Merlin propose une fois, sans reproche, d'étaler l'excès sur les jours suivants (calcul.plan_rattrapage : 2 à 4
-  // jours, 300 kcal de moins par jour au plus, jamais sous le métabolisme de base, 1 % du poids par semaine). Accepter
-  // ajuste les objectifs (« Objectif ajusté −150 », expliqué dans « Comment Merlin calcule ») ; « Annuler » défait.
-  const RAISONS_RATTRAPAGE = { jour: "retirer plus de 300 kcal par jour", metabolisme: "descendre sous ton métabolisme de base",
-    semaine: "dépasser 1 % de ton poids sur la semaine" };
-  const joursEntre = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 86400000);
-  const nomDuJour = (iso) => {
-    const n = joursEntre(aujourdhui(), iso);
-    return n === 0 ? "Aujourd'hui" : n === 1 ? "Demain" : majuscule(dateFr(iso, { weekday: "long", day: "numeric" }));
+  // ---------- rattraper un excès (lot web v6, demande de Meddy du 01/12). Règle et libellés tranchés par Fable (carte
+  // t_09b2930e, commentaires 1/3 et 2/3 ; correctifs v6, carte t_80e4c39d), mot pour mot : un jour passé au moins
+  // 300 kcal au-dessus de son objectif de base, de J+1 à J+3, une carte non bloquante, une seule fois ; le plan chiffré
+  // se voit avant de choisir ; « Rattraper en douceur » · « Reprendre normalement », à égalité ; sans réponse, rien ne
+  // change. Pas de marge : « OK ». Troisième excès en 14 jours : pas de plan, « Revoir mon objectif » · « OK ». Mots
+  // à ne pas employer : dette, punition, écart de conduite, craquage, brûler, mériter, attention (HAS 2011).
+  const jourCourt = (iso) => dateFr(iso, { day: "2-digit", month: "2-digit" }); // « 28/11 »
+  const jourNomme = (iso, maj = true) => { // « Samedi 28/11 »
+    const j = dateFr(iso, { weekday: "long" });
+    return `${maj ? majuscule(j) : j} ${jourCourt(iso)}`;
   };
-  const listeRaisons = (l) => l.map((x) => RAISONS_RATTRAPAGE[x]).filter(Boolean).join(", ou ");
+  const nbJours = (n) => `${n} jour${n > 1 ? "s" : ""}`; // relecture t_ca680d84, m1 : jamais « 1 jours »
+  const kgFr = (x) => Number(x).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const joursEntre = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 86400000);
   async function chargeRattrapage() {
     if (etat.date !== aujourdhui()) { rendRattrapage(null); return; }
     let r;
@@ -3416,30 +3463,67 @@
       return;
     }
     rendRattrapage(r.proposition);
+    montreNotesRattrapage(r.notes || []);
+  }
+  // ce qui est arrivé aujourd'hui à un plan (fin, jour J corrigé) : dit une fois, dans le bandeau
+  const TEXTES_NOTE = {
+    fin: (j) => `Rattrapage du ${jourCourt(j)} terminé. Objectifs revenus à la normale.`,
+    mis_a_jour: (j) => `Le ${jourCourt(j)} a été corrigé : plan mis à jour.`,
+    retire: (j) => `Le ${jourCourt(j)} a été corrigé : plus rien à rattraper, objectifs revenus à la normale.`,
+  };
+  function montreNotesRattrapage(notes) {
+    if (etat.ecran !== "jour") return;
+    let vues = [];
+    try { vues = JSON.parse(localStorage.getItem("merlin.rattrapage.notes") || "[]"); } catch { vues = []; }
+    const neuves = notes.filter((n) => TEXTES_NOTE[n.type] && !vues.includes(`${aujourdhui()}|${n.type}|${n.jour_exces}`));
+    if (!neuves.length) return;
+    montreToast(neuves.map((n) => TEXTES_NOTE[n.type](n.jour_exces)).join(" "), null, "jour");
+    vues = vues.filter((v) => v.startsWith(aujourdhui())).concat(neuves.map((n) => `${aujourdhui()}|${n.type}|${n.jour_exces}`));
+    try { localStorage.setItem("merlin.rattrapage.notes", JSON.stringify(vues)); } catch { /* navigation privée */ }
+  }
+  function textePlan(p) {
+    const r = p.jours.map((j) => j.reduction), mini = Math.min(...r), maxi = Math.max(...r), n = p.jours.length;
+    const fin = `${ent(p.rattrape)} kcal rattrapées sur ${ent(p.exces_kcal)}.`;
+    if (mini === maxi) {
+      return `Rattrapage proposé : ${ent(maxi)} kcal de moins par jour pendant ${nbJours(n)} (objectif ${ent(p.objectif_base - maxi)} au lieu de ${ent(p.objectif_base)}). ${fin}`;
+    }
+    return `Rattrapage proposé : ${ent(mini)} à ${ent(maxi)} kcal de moins par jour pendant ${nbJours(n)} (objectif ${ent(p.objectif_base - maxi)} à ${ent(p.objectif_base - mini)} au lieu de ${ent(p.objectif_base)}). ${fin}`;
   }
   function rendRattrapage(p) {
     const carte = $("#rattrapage");
     etat.rattrapage = p;
     if (!p || etat.ecran !== "jour" || etat.date !== aujourdhui()) { carte.hidden = true; return; }
-    const quand = joursEntre(p.jour_exces, aujourdhui()) === 1 ? "Hier" : "Avant-hier";
-    const possible = p.jours.length > 0;
-    $("#rattrapage-quand").textContent = quand;
-    const tete = `${quand}, ${ent(p.exces_kcal)} kcal de plus que ton objectif.`;
-    $("#rattrapage-texte").textContent = possible
-      ? `${tete} Merlin peut les étaler en douceur sur ${p.jours.length} jours :`
-      : `${tete} Les rattraper voudrait dire ${listeRaisons(p.limites) || "aller au-delà de ce qui est raisonnable"} : Merlin laisse filer. Une journée ne fait pas la semaine.`;
-    const z = $("#rattrapage-plan");
-    z.textContent = "";
-    for (const j of p.jours) z.append(el("li", {}, el("span", { texte: nomDuJour(j.date) }), el("b", { class: "num", texte: `−${ent(j.kcal)} kcal` })));
-    z.hidden = !possible;
-    const abandon = $("#rattrapage-abandon");
-    abandon.hidden = !(possible && p.abandonne_kcal > 0.5);
-    if (!abandon.hidden) {
-      abandon.textContent = `Au-delà, il faudrait ${listeRaisons(p.limites)} : les ${ent(p.abandonne_kcal)} kcal qui restent sont laissées de côté, sans souci.`;
+    const ecart = joursEntre(p.jour_exces, aujourdhui());
+    $("#rattrapage-quand").textContent = ecart === 1 ? "Hier" : ecart === 2 ? "Avant-hier" : `Il y a ${ecart} jours`;
+    const pire = `Ça arrive, et ça pèse peu : au pire ${kgFr(p.kg)} kg`;
+    const plan = $("#rattrapage-plan"), abandon = $("#rattrapage-abandon"), remplace = $("#rattrapage-remplace");
+    plan.hidden = abandon.hidden = remplace.hidden = true;
+    if (p.type === "garde") {
+      $("#t-rattrapage").textContent = "3 jours au-dessus de l'objectif en 2 semaines";
+      $("#rattrapage-texte").textContent = "Pas de rattrapage proposé cette fois : enchaîner excès et restriction entretient le cycle. Ton objectif est peut-être trop serré ; un déficit plus petit, tenu tous les jours, avance plus vite.";
+    } else {
+      $("#t-rattrapage").textContent = `${jourNomme(p.jour_exces)} : ${ent(p.exces_kcal)} kcal au-dessus de l'objectif`;
+      if (p.type === "pas_de_marge") {
+        $("#rattrapage-texte").textContent = `${pire}. Tes objectifs des prochains jours sont déjà au plus bas raisonnable : rien à rattraper, tu reprends comme d'habitude.`;
+      } else {
+        const parcours = p.jours_parcours ? `, soit environ ${nbJours(p.jours_parcours)} de plus sur ton parcours` : "";
+        $("#rattrapage-texte").textContent = `${pire}${parcours}. Tu peux reprendre comme d'habitude, ou en rattraper une partie en douceur.`;
+        plan.textContent = textePlan(p);
+        plan.hidden = false;
+        if (p.abandonne >= 50) {
+          abandon.textContent = `Le reste (${ent(p.abandonne)} kcal) n'est pas rattrapé : aller plus loin te ferait manger trop peu.`;
+          abandon.hidden = false;
+        }
+        if (p.remplace) {
+          remplace.textContent = `Ce plan remplace le rattrapage du ${jourCourt(p.remplace)}.`;
+          remplace.hidden = false;
+        }
+      }
     }
-    $('[data-rattrapage="accepte"]').hidden = !possible;
-    $('[data-rattrapage="refuse"]').hidden = !possible;
-    $('[data-rattrapage="vu"]').hidden = possible;
+    $('[data-rattrapage="accepte"]').hidden = p.type !== "plan";
+    $('[data-rattrapage="refuse"]').hidden = p.type !== "plan";
+    $('[data-rattrapage="vu"]').hidden = p.type === "plan";
+    $('[data-rattrapage="revoir"]').hidden = p.type !== "garde";
     const etaitCache = carte.hidden;
     carte.hidden = false;
     carte.classList.toggle("arrive", etaitCache && !reduit());
@@ -3447,7 +3531,7 @@
   for (const b of $$("[data-rattrapage]")) b.addEventListener("click", action(async () => {
     const p = etat.rattrapage;
     if (!p) return;
-    const decision = b.dataset.rattrapage;
+    const geste = b.dataset.rattrapage, decision = geste === "revoir" ? "vu" : geste;
     let r;
     b.disabled = true; // un seul envoi par toucher
     try {
@@ -3456,19 +3540,25 @@
       b.disabled = false;
     }
     rendRattrapage(null);
+    if (geste === "revoir") { montre("calculdetail"); return; } // Moi → Objectif
     if (etat.ecran === "jour" && etat.date === r.jour.date) { etat.jour = r.jour; rendJour(r.jour); }
     $("#t-jour").focus({ preventScroll: true });
     if (decision === "vu") return;
-    montreToast(decision === "accepte" ? "Objectifs ajustés" : "D'accord : rien ne change.", null, "jour", async () => {
+    const texte = decision === "accepte" ? `Rattrapage en place jusqu'au ${jourNomme(r.rattrapage.fin, false)}.` : "C'est noté : objectifs inchangés.";
+    $("#annonce").textContent = texte;
+    montreToast(texte, null, "jour", async () => { // chaque geste se défait : la proposition revient
       const x = await api("POST", "/api/rattrapage/annuler", { jour_exces: p.jour_exces, defaire: true });
       if (etat.ecran === "jour" && etat.date === x.jour.date) { etat.jour = x.jour; rendJour(x.jour); }
       rendRattrapage(x.proposition);
       montreToast(decision === "accepte" ? "Objectifs remis comme avant." : "La proposition est revenue.", null, "jour");
     }, 5000);
   }, "jour"));
-  // dans « Comment Merlin calcule » : les rattrapages en cours, chacun annulable
+  // dans « Comment Merlin calcule » : le plancher de l'utilisateur, le plan en cours et « Annuler le rattrapage »,
+  // après une question (« Annuler le rattrapage ? Tes objectifs reviennent à la normale dès aujourd'hui. »)
+  let rattrapageAAnnuler = null;
   async function majInfoRattrapage() {
     const z = $("#infobulle-rattrapage");
+    $("#rattrapage-question").hidden = true;
     let r;
     try {
       r = await api("GET", "/api/rattrapage");
@@ -3476,22 +3566,47 @@
       z.hidden = true;
       return;
     }
+    $("#info-plancher").hidden = r.plancher == null;
+    if (r.plancher != null) $("#info-plancher-kcal").textContent = ent(r.plancher);
     z.textContent = "";
-    z.hidden = !r.actifs.length;
-    if (!r.actifs.length) return;
-    z.append(el("h3", { texte: "Tes rattrapages en cours" }));
-    for (const a of r.actifs) {
-      const jours = a.jours.map((j) => `${nomDuJour(j.date).toLowerCase()} −${ent(j.kcal)} kcal`).join(", ");
-      const de = dateFr(a.jour_exces, { weekday: "long", day: "numeric", month: "long" });
-      z.append(el("p", { class: "petit", texte: `Excès du ${de} : ${jours || "plus rien à rattraper"}.` }),
-        el("button", { type: "button", class: "bouton-carte", "aria-label": `Annuler ce rattrapage, excès du ${de}`, texte: "Annuler ce rattrapage",
-          onclick: action(async () => {
-            const x = await api("POST", "/api/rattrapage/annuler", { jour_exces: a.jour_exces });
-            if (etat.ecran === "jour" && etat.date === x.jour.date) { etat.jour = x.jour; rendJour(x.jour); }
-            await majInfoRattrapage();
-            $("#annonce").textContent = "Rattrapage annulé : tes objectifs sont revenus.";
-          }) }));
+    const a = r.actif;
+    z.hidden = !a;
+    if (!a) return;
+    const de = jourCourt(a.jour_exces);
+    const auj = a.jours.find((j) => j.date === aujourdhui());
+    z.append(el("h3", { texte: "Ton rattrapage en cours" }),
+      el("p", { class: "petit", texte: `Rattrapage du ${de} : ${ent(a.fait)} sur ${ent(a.rattrape)} kcal, jusqu'au ${jourNomme(a.fin, false)}.${auj ? ` Aujourd'hui : objectif ${ent(auj.objectif)} kcal (−${ent(auj.reduction)}).` : ""}` }),
+      el("button", { type: "button", class: "bouton-carte", "aria-label": `Annuler le rattrapage du ${de}`, texte: "Annuler le rattrapage",
+        onclick: () => {
+          rattrapageAAnnuler = a.jour_exces;
+          $("#rattrapage-question").hidden = false;
+          $("#rattrapage-garder").focus();
+        } }));
+  }
+  $("#rattrapage-garder").addEventListener("click", () => { rattrapageAAnnuler = null; $("#rattrapage-question").hidden = true; });
+  $("#rattrapage-annuler").addEventListener("click", action(async () => {
+    const j = rattrapageAAnnuler;
+    if (!j) return;
+    rattrapageAAnnuler = null;
+    const x = await api("POST", "/api/rattrapage/annuler", { jour_exces: j });
+    if (etat.ecran === "jour" && etat.date === x.jour.date) { etat.jour = x.jour; rendJour(x.jour); }
+    await majInfoRattrapage();
+    $("#annonce").textContent = "Rattrapage annulé. Objectifs revenus à la normale.";
+  }));
+  // écran Semaine : « Rattrapage du 28/11 : 540 sur 1 080 kcal », quand un jour du plan est dans la semaine affichée
+  async function majSemaineRattrapage(lundi) {
+    const z = $("#semaine-rattrapage");
+    let r;
+    try {
+      r = await api("GET", "/api/rattrapage");
+    } catch (e) {
+      if (e instanceof HorsLigne || e instanceof NonConnecte) throw e;
+      z.hidden = true;
+      return;
     }
+    const a = r.actif, fin = plusJours(lundi, 6);
+    z.hidden = !(a && a.jours.some((j) => j.date >= lundi && j.date <= fin));
+    if (!z.hidden) z.textContent = `Rattrapage du ${jourCourt(a.jour_exces)} : ${ent(a.fait)} sur ${ent(a.rattrape)} kcal`;
   }
 
   // ---------- photo d'un plat (lot web v6, maquette v3 écran 14) : l'IA reconnaît, le moteur calcule. Bouton appareil
@@ -3531,6 +3646,7 @@
   $("#photo-reprendre").addEventListener("click", () => { $("#photo-camera").value = ""; $("#photo-camera").click(); });
   $("#photo-chercher").addEventListener("click", () => {
     const p = etat.photo;
+    oubliePhoto();
     etat.photo = null;
     debutAjout(p ? p.repas : null);
     if (p && p.depart != null) etat.avantAjout = p.depart;
@@ -3567,8 +3683,12 @@
       $("#photo-reprendre").textContent = "Prendre une photo";
     } else $("#photo-reprendre").textContent = "Reprendre une photo";
   }
+  // l'URL locale de la photo est gardée à part : quitter l'écran la révoque même quand etat.photo n'est plus là
+  // (relecture t_ca680d84, m5)
+  let urlPhoto = null;
   function oubliePhoto() {
     const p = etat.photo;
+    if (urlPhoto) { URL.revokeObjectURL(urlPhoto); urlPhoto = null; }
     if (p && p.url) { URL.revokeObjectURL(p.url); p.url = null; }
     $("#photo-image").removeAttribute("src");
   }
@@ -3603,7 +3723,7 @@
       return;
     }
     if (etat.photo !== p) return;
-    p.url = URL.createObjectURL(image);
+    p.url = urlPhoto = URL.createObjectURL(image);
     $("#photo-image").src = p.url;
     $("#photo-cadre").hidden = false;
     let r, data = null;
@@ -3740,7 +3860,9 @@
     const depart = p.depart != null && p.depart < nav.pos ? p.depart : null;
     const cible = depart != null && nav.pile[depart] ? nav.pile[depart].ecran : "jour";
     etat.jour = r.jour.date === etat.date ? r.jour : null;
+    oubliePhoto();
     etat.photo = null;
+    gardeArrivee = performance.now() + GARDE_TOUCHER; // relecture t_ca680d84, m6 : le second toucher ne fait rien
     const n = ids.length;
     montreToast(`${NOMS_REPAS[r.lignes[0].repas]} : ${n} ${n > 1 ? "aliments notés" : "aliment noté"}`, null, cible, async () => {
       await api("POST", "/api/journal/retirer", { ids });

@@ -336,6 +336,9 @@ class Catalogue:
         self.reserve = Reserve(lambda: stockage.ouvrir_lecture(self.chemin, check_same_thread=False), taille=FILS)
         # (fiche, mots fr, mots en, (tête, état) fr, (tête, état) en, fruit ou légume)
         self.generiques: list[tuple] = []
+        # noms bruts (français, anglais) des génériques, dans le même ordre : le rapprochement d'une photo lit leurs
+        # segments (rapprochement.py, lot web v6)
+        self.noms_generiques: list[tuple] = []
         place = ",".join("?" * len(LOTS_GENERIQUES))
         with self.reserve.connexion() as cx:
             for r in cx.execute(
@@ -343,6 +346,7 @@ class Catalogue:
                     LOTS_GENERIQUES):
                 self.generiques.append((public(r), mots(r["nom_fr"]), mots(r["nom_en"]), etat(r["nom_fr"]),
                                         etat(r["nom_en"]), cru_d_abord(r["groupe"])))
+                self.noms_generiques.append((r["nom_fr"], r["nom_en"]))
             self.par_rowid = self._rowid_alignes(cx)
             fin = cx.execute("SELECT rowid FROM aliment_fts ORDER BY rowid DESC LIMIT 1").fetchone()
         paires = sorted({(m, i) for i, g in enumerate(self.generiques) for m in (*g[1], *g[2])})

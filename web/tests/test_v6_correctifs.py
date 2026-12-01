@@ -334,7 +334,7 @@ class RapprochementReel(unittest.TestCase):
         from merlin_catalogue import stockage
         from merlin_web.rapprochement import Rapprocheur
         from merlin_web.recherche import Catalogue
-        cls.re, cls.normaliser = re, stockage.normaliser
+        cls.re, cls.normaliser = re, staticmethod(stockage.normaliser)
         cls.cat = Catalogue(CATALOGUE_REEL)
         cls.r = Rapprocheur(cls.cat)
 

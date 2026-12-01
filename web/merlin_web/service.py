@@ -95,7 +95,7 @@ def journal(donnees: Donnees, uid: int, du: Optional[date], au: Optional[date], 
     else:
         dates = sorted(set(lignes) | set(pesees) | set(sante))
     # lot web v6 : objectif ajusté par un rattrapage accepté, jour par jour (le même chiffre que l'écran du jour)
-    adj = donnees.ajustements_jours(uid, profil) if profil else {}
+    adj = donnees.ajustements_jours(uid, profil, aujourdhui) if profil else {}
 
     def cibles_du(d: str) -> dict:
         retrait = adj.get(d, {}).get("kcal", 0.0)

@@ -18,6 +18,7 @@ import hmac
 import json
 import re
 import sys
+import threading
 import traceback
 from datetime import date, datetime, timedelta, timezone
 from http import HTTPStatus
@@ -32,6 +33,7 @@ from .comptes import ConnexionRefusee, Nonces
 from .donnees import (DUREE_SESSION, LOT_MAX, UTILISATEUR_DEFAUT, CleDejaPrise, Donnees, EntreeInvalide,
                       RattrapageImpossible)
 from .portions import Portions
+from .rapprochement import Rapprocheur
 from .recherche import Catalogue
 
 STATIQUE = Path(__file__).resolve().parents[1] / "static"
@@ -534,8 +536,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if chemin == "/api/photo" and m == "POST":
             return self._photo()
         if chemin == "/api/rattrapage" and m == "GET":
-            return self._json(200, {"proposition": srv.donnees.proposition_rattrapage(uid, srv.aujourdhui()),
-                                    "actifs": srv.donnees.rattrapages_actifs(uid)})
+            return self._json(200, self._etat_rattrapage(uid, srv.aujourdhui()))
         if chemin == "/api/rattrapage" and m == "POST":
             corps, auj = self._corps(), srv.aujourdhui()
             if corps.get("jour_exces") in (None, "") or corps.get("decision") in (None, ""):
@@ -555,11 +556,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
             defaire = corps.get("defaire", False)
             if not isinstance(defaire, bool):
                 raise ErreurHttp(400, "defaire : true ou false")
-            if not srv.donnees.annuler_rattrapage(uid, _jour(corps.get("jour_exces"), srv.fuseau), defaire=defaire):
+            if not srv.donnees.annuler_rattrapage(uid, _jour(corps.get("jour_exces"), srv.fuseau), auj, defaire=defaire):
                 raise ErreurHttp(404, "pas de rattrapage à annuler pour ce jour")
-            return self._json(200, {"jour": srv.donnees.jour(uid, auj, auj),
-                                    "proposition": srv.donnees.proposition_rattrapage(uid, auj),
-                                    "actifs": srv.donnees.rattrapages_actifs(uid)})
+            return self._json(200, {"jour": srv.donnees.jour(uid, auj, auj), **self._etat_rattrapage(uid, auj)})
         md = _DUPLIQUER.match(chemin)
         if md and m == "POST":
             id_client = self._corps().get("id_client")
@@ -603,7 +602,9 @@ class Gestionnaire(BaseHTTPRequestHandler):
             if repas is not None and not isinstance(repas, str):
                 raise ErreurHttp(400, "repas : texte attendu")
             try:
-                r = srv.donnees.modifier(uid, int(mt.group(1)), auj, quantite=corps.get("quantite"), repas=repas, jour=jour)
+                # « prevu » : « Annuler » d'une modification rend aussi l'état prévu (relecture t_ca680d84, m4)
+                r = srv.donnees.modifier(uid, int(mt.group(1)), auj, quantite=corps.get("quantite"), repas=repas, jour=jour,
+                                         prevu=corps.get("prevu"))
             except EntreeInvalide as e:
                 raise ErreurHttp(400, str(e)) from None
             if r is None:
@@ -627,12 +628,13 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 if lundi.weekday() != 0:
                     raise ErreurHttp(400, "lundi : la date doit être un lundi")
                 return self._json(200, self._periode(uid, lundi, lundi + timedelta(days=6)))
-            return self._json(200, {"jours": srv.donnees.semaine(uid, _jour(q.get("fin"), srv.fuseau))})
+            return self._json(200, {"jours": srv.donnees.semaine(uid, _jour(q.get("fin"), srv.fuseau),
+                                                                 aujourdhui=srv.aujourdhui())})
         if chemin == "/api/bilan" and m == "GET":
             lundi = _jour(q.get("lundi"), srv.fuseau)
             if lundi.weekday() != 0:
                 raise ErreurHttp(400, "lundi : la date doit être un lundi")
-            return self._json(200, {"bilan": srv.donnees.bilan(uid, lundi)})
+            return self._json(200, {"bilan": srv.donnees.bilan(uid, lundi, srv.aujourdhui())})
         if chemin == "/api/recents" and m == "GET":
             return self._json(200, {"recents": srv.donnees.recents(uid, jusqu_a=srv.aujourdhui())})
         if chemin == "/api/export" and m == "GET":
@@ -772,12 +774,25 @@ class Gestionnaire(BaseHTTPRequestHandler):
             image = b""  # rien n'est gardé après l'analyse
         return self._json(200, {"active": True, "elements": [self._rapproche(x) for x in sortie]})
 
+    def _etat_rattrapage(self, uid: int, auj: date) -> dict:
+        """Rattrapage d'un excès (règle de Fable, carte t_09b2930e) : la carte à montrer (``proposition`` : « plan »,
+        « pas_de_marge » ou « garde »), le plan en cours (``actif``, ``actifs`` : un seul) et ce qui lui est arrivé
+        aujourd'hui (``notes`` : « mis_a_jour », « retire », « fin »)."""
+        d = self.server.donnees
+        actifs = d.rattrapages_actifs(uid, auj)
+        base = d._base_rattrapage(d.lire_profil(uid))
+        return {"proposition": d.proposition_rattrapage(uid, auj), "actif": actifs[0] if actifs else None,
+                "actifs": actifs, "notes": d.notes_rattrapage(uid, auj),
+                # « Pour toi : pas sous {plancher} kcal » (Comment Merlin calcule)
+                "plancher": max(calcul.PLANCHER_ABS, base["depense"] - calcul.DEFICIT_JOUR_MAX) if base else None}
+
     def _rapproche(self, x: dict) -> dict:
-        """L'IA reconnaît, le moteur calcule (décision du 26/11) : le nom reconnu est cherché dans le catalogue (Ciqual,
-        puis USDA, puis OFF ; cuit d'abord sauf fruits et légumes) ; calories et macros viennent de la fiche trouvée.
-        Rien de sûr : ``aliment`` vide, l'écran demande de choisir. Un liquide en ml compte 1 g par ml si la fiche est
-        en grammes (approximation affichée en g)."""
-        a = next((t for t in self.server.catalogue.chercher(x["nom"], 10) if t.get("energie_kcal") is not None), None)
+        """L'IA reconnaît, le moteur calcule (décision du 26/11) : le nom reconnu est rapproché du catalogue par
+        `rapprochement.py` (correctifs v6, relecture t_ca680d84, I2) : l'aliment simple (l'aliment principal de la
+        fiche, jamais un ingrédient d'un plat), dans l'état dit par le modèle, Ciqual d'abord, puis USDA, puis Open Food
+        Facts ; calories et macros viennent de la fiche trouvée. Rien de sûr : ``aliment`` vide, l'écran demande de
+        choisir. Un liquide en ml compte 1 g par ml si la fiche est en grammes (approximation affichée en g)."""
+        a = self.server.rapprocheur().rapprocher(x["nom"], x.get("etat"))
         q = float(x["quantite"])
         el = {"reconnu": x, "aliment": a, "quantite": q, "unite": (a.get("unite") or "g") if a else x["unite"]}
         for n in ("energie_kcal", "proteines_g", "lipides_g", "glucides_g"):
@@ -898,6 +913,16 @@ class ServeurMerlin(ThreadingHTTPServer):
 
     def aujourdhui(self) -> date:
         return datetime.now(self.fuseau).date()
+
+    _verrou_rapprocheur = threading.Lock()
+
+    def rapprocheur(self) -> Rapprocheur:
+        """Index des génériques pour le scan photo, construit à la première photo (une fois par serveur)."""
+        with self._verrou_rapprocheur:
+            r = getattr(self, "_rapprocheur", None)
+            if r is None or r.catalogue is not self.catalogue:
+                r = self._rapprocheur = Rapprocheur(self.catalogue)
+            return r
 
 
 def creer_serveur(hote: str, port: int, catalogue: Catalogue, donnees: Donnees, *, hotes=(),

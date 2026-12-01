@@ -1,10 +1,10 @@
 """Reconnaissance d'un plat sur une photo (lot web v6, scan photo). Interface unique, fournisseur réglable.
 
 Règle d'architecture (décision du 26/11) : l'IA reconnaît, le moteur calcule. Le fournisseur rend seulement, pour
-chaque aliment vu : son nom, une quantité estimée en g ou en ml et une confiance (0 à 1). Le serveur rapproche chaque
-nom du catalogue (Ciqual, puis USDA, puis Open Food Facts ; cuit d'abord, sauf fruits et légumes : `recherche.py`) ;
-les calories et les macros viennent toujours du catalogue, jamais du modèle (`valider_sortie` ne garde aucun autre
-champ).
+chaque aliment vu : son nom (l'aliment principal, au singulier), son état de préparation (`cuit`, `cru`, `boisson`
+prête à boire, `autre`), une quantité estimée en g ou en ml et une confiance (0 à 1). Le serveur rapproche chaque nom
+du catalogue (`rapprochement.py` : l'aliment simple, dans l'état dit, Ciqual d'abord) ; les calories et les macros
+viennent toujours du catalogue, jamais du modèle (`valider_sortie` ne garde aucun autre champ).
 
 Fournisseur (décision de Meddy du 01/12/2026) : OpenAI, Responses API, image en entrée, sortie structurée (JSON
 Schema, `strict`). Bibliothèque standard seulement (urllib) : aucune dépendance. Réglages (environnement, ou
@@ -12,7 +12,12 @@ Schema, `strict`). Bibliothèque standard seulement (urllib) : aucune dépendanc
 - MERLIN_VISION_FOURNISSEUR : « openai » (par défaut) ou « aucun » ;
 - MERLIN_VISION_CLE_FICHIER : chemin du fichier de la clé (prévu : /opt/data/.config/merlin/openai_api_key, droits
   600, posé par Meddy). Absent, introuvable ou vide : le scan n'est « pas encore activé ». La clé n'est lue qu'au
-  moment d'un appel, jamais gardée, jamais écrite dans un journal ni dans une erreur ;
+  moment d'un appel, jamais gardée, jamais écrite dans un journal ni dans une erreur. Le fichier est lu en retirant
+  les blancs de fin (saut de ligne final, CRLF, BOM) ; une clé qui n'est pas une seule suite de caractères ASCII
+  imprimables sans blanc (deux lignes, un commentaire, un blanc au milieu) est refusée, « clé du fournisseur
+  illisible », sans être citée ; toute autre panne de l'appel devient `ReconnaissanceIndisponible` avec le seul nom
+  de son type (correctifs v6, relecture t_ca680d84, I1). Une redirection n'est jamais suivie : l'en-tête
+  Authorization ne part pas vers un autre hôte ;
 - MERLIN_VISION_MODELE : le modèle (par défaut `MODELE_DEFAUT`).
 Une seule requête par photo, délai borné, aucune nouvelle tentative automatique ; rien n'est gardé après l'analyse
 (`store: false` côté OpenAI ; rien d'écrit côté Merlin).
@@ -32,6 +37,7 @@ import base64
 import json
 import math
 import os
+import re
 import socket
 import urllib.error
 import urllib.request
@@ -53,10 +59,16 @@ URL_OPENAI = "https://api.openai.com/v1/responses"
 MODELE_DEFAUT = "gpt-6-luna"
 DELAI_S = 25.0                # un seul essai, puis « Réessaie, ou cherche l'aliment »
 JETONS_MAX = 2000             # sortie (raisonnement compris) : une liste de 12 aliments au plus
-CONSIGNE = ("Tu reconnais les aliments d'un repas photographié. Pour chaque aliment ou ingrédient visible, donne son "
-            "nom courant en français (sans marque), sa quantité estimée dans l'assiette, en grammes (g) pour un solide "
-            "ou en millilitres (ml) pour un liquide, et ta confiance entre 0 et 1. Précise l'état quand il se voit "
-            "(cuit, cru, frit, grillé). Ne donne ni calories ni nutriments. Si la photo ne montre pas de nourriture, "
+ETATS = ("cuit", "cru", "boisson", "autre")  # état de préparation, utilisé par rapprochement.py
+# Consigne (correctifs v6, I2) : un nom de table de composition (Ciqual) plutôt qu'une description d'assiette :
+# l'aliment principal, au singulier, sans les ingrédients d'un plat ; l'état à part, dans son champ
+CONSIGNE = ("Tu reconnais les aliments d'un repas photographié. Pour chaque aliment visible, donne : son nom courant en "
+            "français, au singulier, sans marque, celui de l'aliment principal tel qu'une table de composition le "
+            "nommerait (« carotte », « riz basmati », « steak haché », « café ») ; un plat composé qui ne se sépare "
+            "pas garde son nom de plat (« lasagnes », « curry de poulet ») ; son état : « cuit », « cru », « boisson » "
+            "(une boisson prête à boire) ou « autre » (ni cuit ni cru, comme le pain ou le fromage) ; sa quantité "
+            "estimée dans l'assiette, en grammes (g) pour un solide ou en millilitres (ml) pour un liquide ; ta "
+            "confiance entre 0 et 1. Ne donne ni calories ni nutriments. Si la photo ne montre pas de nourriture, "
             "rends une liste vide.")
 SCHEMA = {
     "type": "object",
@@ -70,8 +82,9 @@ SCHEMA = {
                     "quantite": {"type": "number"},
                     "unite": {"type": "string", "enum": list(UNITES)},
                     "confiance": {"type": "number"},
+                    "etat": {"type": "string", "enum": list(ETATS)},
                 },
-                "required": ["nom", "quantite", "unite", "confiance"],
+                "required": ["nom", "quantite", "unite", "confiance", "etat"],
                 "additionalProperties": False,
             },
         },
@@ -101,8 +114,8 @@ def _nombre(v) -> Optional[float]:
 
 
 def valider_sortie(sortie) -> list[dict]:
-    """Garde seulement {nom, quantite, unite, confiance} valides, ``ELEMENTS_MAX`` au plus ; tout autre champ (des
-    calories, par exemple) est ignoré : le catalogue compte, pas le modèle."""
+    """Garde seulement {nom, quantite, unite, confiance, etat} valides, ``ELEMENTS_MAX`` au plus ; tout autre champ
+    (des calories, par exemple) est ignoré : le catalogue compte, pas le modèle. Un état inconnu n'est pas dit."""
     if isinstance(sortie, dict):
         sortie = sortie.get("aliments")
     if not isinstance(sortie, list):
@@ -117,22 +130,38 @@ def valider_sortie(sortie) -> list[dict]:
             continue
         if q is None or not 0 < q <= QUANTITE_MAX or c is None or not 0 <= c <= 1 or x.get("unite") not in UNITES:
             continue
-        out.append({"nom": nom.strip(), "quantite": x["quantite"], "unite": x["unite"], "confiance": x["confiance"]})
+        e = {"nom": nom.strip(), "quantite": x["quantite"], "unite": x["unite"], "confiance": x["confiance"]}
+        if x.get("etat") in ETATS:
+            e["etat"] = x["etat"]
+        out.append(e)
         if len(out) == ELEMENTS_MAX:
             break
     return out
 
 
+class _SansRedirection(urllib.request.HTTPRedirectHandler):
+    """Une redirection n'est pas suivie : urllib la suivrait en gardant l'en-tête Authorization (relecture
+    t_ca680d84, observation) ; elle devient l'erreur HTTP du 3xx."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D102 - signature de urllib
+        return None
+
+
+_OUVREUR = urllib.request.build_opener(_SansRedirection)
+# la clé : une seule suite de caractères ASCII imprimables, sans blanc (les clés d'OpenAI : lettres, chiffres, - et _)
+_CLE_LISIBLE = re.compile(r"[\x21-\x7e]{8,400}")
+
+
 class OpenAI:
-    """Fournisseur OpenAI (Responses API). ``ouvrir`` : urllib.request.urlopen (remplacé dans les tests : aucun appel
-    réel). Ne garde jamais la clé : elle est relue dans son fichier à chaque appel."""
+    """Fournisseur OpenAI (Responses API). ``ouvrir`` : un ouvreur urllib qui ne suit pas les redirections (remplacé
+    dans les tests : aucun appel réel). Ne garde jamais la clé : elle est relue dans son fichier à chaque appel."""
     nom = "openai"
 
     def __init__(self, cle_fichier: Optional[Path | str], modele: str = MODELE_DEFAUT, *,
-                 ouvrir: Callable = urllib.request.urlopen, delai_s: float = DELAI_S):
+                 ouvrir: Optional[Callable] = None, delai_s: float = DELAI_S):
         self.cle_fichier = Path(cle_fichier) if cle_fichier else None
         self.modele = modele or MODELE_DEFAUT
-        self._ouvrir = ouvrir
+        self._ouvrir = ouvrir or _OUVREUR.open
         self.delai_s = delai_s
 
     def __repr__(self) -> str:
@@ -148,12 +177,22 @@ class OpenAI:
             return False
 
     def _cle(self) -> str:
+        """La clé, lue à chaque appel : blancs de fin retirés (et BOM) ; refusée, sans être citée, si ce n'est pas une
+        seule suite de caractères ASCII imprimables (deux lignes, un commentaire, un blanc au milieu, un accent)."""
         try:
-            cle = self.cle_fichier.read_text(encoding="utf-8").strip() if self.cle_fichier else ""
-        except (OSError, UnicodeDecodeError):
-            cle = ""
-        if not cle:
+            brut = self.cle_fichier.read_bytes() if self.cle_fichier else b""
+        except OSError:
+            brut = b""
+        brut = brut.removeprefix(b"\xef\xbb\xbf").strip()
+        if not brut:
             raise ReconnaissanceIndisponible("clé du fournisseur absente")
+        try:
+            cle = brut.decode("ascii")
+        except UnicodeDecodeError:
+            cle = None
+        if cle is None or not _CLE_LISIBLE.fullmatch(cle):
+            del brut, cle
+            raise ReconnaissanceIndisponible("clé du fournisseur illisible (une seule ligne, sans blanc ni accent)")
         return cle
 
     def requete(self, image: bytes, type_mime: str) -> dict:
@@ -175,13 +214,20 @@ class OpenAI:
         corps = json.dumps(self.requete(image, type_mime)).encode("utf-8")
         req = urllib.request.Request(URL_OPENAI, data=corps, method="POST", headers={
             "Authorization": f"Bearer {self._cle()}", "Content-Type": "application/json"})
+        panne = None
         try:
             with self._ouvrir(req, timeout=self.delai_s) as r:
                 brut = r.read(1024 * 1024)
         except urllib.error.HTTPError as e:
-            raise ReconnaissanceIndisponible(f"fournisseur : HTTP {e.code}") from None
+            panne = f"fournisseur : HTTP {e.code}"
         except (urllib.error.URLError, TimeoutError, socket.timeout, OSError) as e:
-            raise ReconnaissanceIndisponible(f"fournisseur injoignable ({type(e).__name__})") from None
+            panne = f"fournisseur injoignable ({type(e).__name__})"
+        except Exception as e:  # noqa: BLE001 - réponse coupée, en-tête refusé… : le nom du type, jamais le message
+            panne = f"fournisseur : appel interrompu ({type(e).__name__})"
+        finally:
+            req = None  # l'en-tête Authorization ne survit pas à l'appel
+        if panne is not None:  # hors du except : ni cause ni contexte qui porteraient la clé jusqu'à une trace
+            raise ReconnaissanceIndisponible(panne) from None
         try:
             rep = json.loads(brut)
         except (ValueError, UnicodeDecodeError):

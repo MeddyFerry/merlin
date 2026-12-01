@@ -237,17 +237,20 @@
       <h2 class="titre-carte" id="t-a-confirmer">Tu as bien mangé ça&nbsp;?</h2>
       <ul class="a-confirmer-liste" id="a-confirmer-liste"></ul>
     </article>
-    <!-- lot web v6 : un jour passé au-delà de son objectif, Merlin propose une fois, sans reproche, de le rattraper -->
+    <!-- lot web v6 : un jour passé au moins 300 kcal au-dessus de son objectif, Merlin propose une fois, sans
+         reproche, d'en rattraper une partie ; libellés de Fable (carte t_09b2930e, commentaire 2/3), mot pour mot -->
     <article class="carte rattrapage" id="rattrapage" aria-labelledby="t-rattrapage" hidden>
       <p class="puce avenir"><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15 C 6 11, 8 11, 10.5 13.5 C 13 16, 15 15.5 17 12 L 20.5 7.5 M15.8 7.2 L 20.7 7.3 L 20.4 12"/></svg><span id="rattrapage-quand">Hier</span></p>
-      <h2 class="titre-carte" id="t-rattrapage">Rattraper sur les prochains jours&nbsp;?</h2>
+      <h2 class="titre-carte" id="t-rattrapage">&nbsp;</h2>
       <p class="petit encre-douce" id="rattrapage-texte"></p>
-      <ul class="plan" id="rattrapage-plan"></ul>
+      <p class="petit" id="rattrapage-plan" hidden></p>
       <p class="petit encre-douce" id="rattrapage-abandon" hidden></p>
+      <p class="petit encre-douce" id="rattrapage-remplace" hidden></p>
       <div class="rattrapage-actions">
-        <button type="button" class="bouton-carte" data-rattrapage="refuse">Non merci</button>
-        <button type="button" class="bouton-carte" data-rattrapage="vu" hidden>Compris</button>
-        <button type="button" class="bouton-carte fort" data-rattrapage="accepte">Rattraper</button>
+        <button type="button" class="bouton-carte" data-rattrapage="revoir" hidden>Revoir mon objectif</button>
+        <button type="button" class="bouton-carte" data-rattrapage="accepte">Rattraper en douceur</button>
+        <button type="button" class="bouton-carte" data-rattrapage="refuse">Reprendre normalement</button>
+        <button type="button" class="bouton-carte" data-rattrapage="vu" hidden>OK</button>
       </div>
     </article>
     <div class="anneau-cadre">
@@ -518,6 +521,8 @@
       <svg class="barres" id="barres" viewBox="0 0 330 150" role="img" aria-label="Calories de la semaine"></svg>
       <div class="grand num grand-moyen cercle" id="moyenne">—</div>
       <p class="unite" id="moyenne-texte">&nbsp;</p>
+      <!-- lot web v6 : le rattrapage en cours (Fable : « Rattrapage du 28/11 : 540 sur 1 080 kcal ») -->
+      <p class="petit semaine-rattrapage" id="semaine-rattrapage" hidden></p>
       <div id="semaine-liste" class="semaine-liste"></div>
     </div>
     <p class="erreur" data-erreur="semaine" role="alert"></p>
@@ -747,16 +752,37 @@
     <li><b>Ta journée</b> : ce chiffre est multiplié par un coefficient d'activité, de 1,2 (sédentaire) à 1,9 (extrêmement actif). Ces coefficients sont une convention d'usage courant. On obtient ta dépense du jour.</li>
     <li><b>Pour perdre</b> : Merlin retire un déficit plafonné à 1&nbsp;% de ton poids par semaine, en comptant qu'1&nbsp;kg de masse grasse vaut environ 7&nbsp;700&nbsp;kcal. C'est une approximation : le vrai chiffre change d'une personne et d'un moment à l'autre.</li>
     <li><b>Lipides et glucides</b> : les protéines d'abord (1,8&nbsp;g par kg), puis les lipides, 1&nbsp;g par kg de poids visé, puis les glucides pour le reste. C'est un repère d'usage courant, pas une norme : règle-les dans Moi → Objectif, en grammes ou en %. Ils ne prennent jamais la place des protéines.</li>
-    <li><b>Rattraper un excès</b> : quand un jour passé dépasse son objectif, Merlin propose une fois d'étaler l'excès sur les 2 à 4 jours suivants, au plus 300&nbsp;kcal de moins par jour, jamais sous ton métabolisme de base, et sans que le déficit d'une semaine dépasse 1&nbsp;% de ton poids (7&nbsp;700&nbsp;kcal par kg). Ce qui ne tient pas dans ces bornes est laissé de côté. Rien ne change sans ton accord, et tout s'annule.</li>
+    <!-- texte de Fable (carte t_09b2930e, commentaire 2/3), mot pour mot ; {plancher} calculé -->
+    <li><b>Rattraper un excès</b>
+      <p>Quand un jour dépasse son objectif d'au moins 300&nbsp;kcal, Merlin propose de reprendre une partie de l'écart sur les 2 à 4 jours suivants. Rien ne change sans ton accord, et tu peux annuler à tout moment.</p>
+      <ul class="puces-info">
+        <li>Au plus 300&nbsp;kcal de moins par jour.</li>
+        <li>Jamais sous 1&nbsp;500&nbsp;kcal, et jamais plus de 1&nbsp;000&nbsp;kcal de déficit sur un jour.<span id="info-plancher" hidden> Pour toi : pas sous <span id="info-plancher-kcal"></span>&nbsp;kcal.</span></li>
+        <li>Sur 7 jours, le déficit reste sous le plafond de 1&nbsp;% du poids.</li>
+        <li>Ce qui ne tient pas dans ces limites n'est pas rattrapé. Un jour d'excès pèse peu (7&nbsp;700&nbsp;kcal ≈ 1&nbsp;kg) ; se restreindre fort après un écart prépare l'écart suivant.</li>
+        <li>Sous 300&nbsp;kcal, rien n'est proposé : c'est la marge d'erreur du comptage.</li>
+        <li>Après 3 excès en 14 jours, Merlin ne propose plus de rattraper : il suggère de revoir l'objectif.</li>
+        <li>L'activité physique n'entre pas dans le calcul : la dépense reste métabolisme de base × coefficient d'activité.</li>
+      </ul>
+      <p class="petit">Sources : Westenhoefer et al. 1999 (contrôle flexible et rigide) ; Polivy et Herman 2020 (restriction et excès) ; AHA/ACC/TOS 2013 et NHLBI 1998 (1&nbsp;500 à 1&nbsp;800&nbsp;kcal/j pour un homme, déficit de 500 à 1&nbsp;000&nbsp;kcal/j) ; NICE NG246 2025 (régimes à moins de 1&nbsp;200&nbsp;kcal réservés au suivi spécialisé) ; HAS 2011 (régimes trop restrictifs, discours non culpabilisant) ; Urban et al. 2010 (précision des calories affichées).</p></li>
     <li><b>Une estimation</b> : environ ±10&nbsp;% selon les personnes. Ce n'est pas un avis médical.</li>
   </ol>
   <div class="infobulle-rattrapage" id="infobulle-rattrapage" hidden></div>
+  <!-- « Annuler le rattrapage » : une question d'abord (Fable, commentaire 2/3) -->
+  <div class="carte rattrapage-question" id="rattrapage-question" role="group" aria-labelledby="rattrapage-question-texte" hidden>
+    <p id="rattrapage-question-texte">Annuler le rattrapage&nbsp;? Tes objectifs reviennent à la normale dès aujourd'hui.</p>
+    <div class="rattrapage-actions">
+      <button type="button" class="bouton-carte" id="rattrapage-garder">Garder le plan</button>
+      <button type="button" class="bouton-carte" id="rattrapage-annuler">Annuler le rattrapage</button>
+    </div>
+  </div>
   <h3>Sources</h3>
   <ul class="sources">
     <li>Mifflin MD, St Jeor ST et al., « A new predictive equation for resting energy expenditure in healthy individuals », <i>Am J Clin Nutr</i> 1990;51(2):241-247. <a href="https://doi.org/10.1093/ajcn/51.2.241" target="_blank" rel="noopener noreferrer">doi:10.1093/ajcn/51.2.241</a></li>
     <li>Frankenfield D, Roth-Yousey L, Compher C, revue systématique des équations du métabolisme de repos, <i>J Am Diet Assoc</i> 2005;105(5):775-789. <a href="https://doi.org/10.1016/j.jada.2005.02.005" target="_blank" rel="noopener noreferrer">doi:10.1016/j.jada.2005.02.005</a></li>
     <li>FAO/OMS/UNU, « Human energy requirements », consultation d'experts de 2001 (niveaux d'activité physique). <a href="https://www.fao.org/4/y5686e/y5686e00.htm" target="_blank" rel="noopener noreferrer">fao.org</a></li>
     <li>Hall KD, « What is the required energy deficit per unit weight loss? », <i>Int J Obes</i> 2008;32:573-576 (limites de la règle des 7&nbsp;700&nbsp;kcal). <a href="https://doi.org/10.1038/sj.ijo.0803720" target="_blank" rel="noopener noreferrer">doi:10.1038/sj.ijo.0803720</a></li>
+    <li>Rattraper un excès (règle tranchée le 01/12/2026) : Westenhoefer J, Stunkard AJ, Pudel V, <i>Int J Eat Disord</i> 1999 (<a href="https://pubmed.ncbi.nlm.nih.gov/10349584/" target="_blank" rel="noopener noreferrer">PubMed 10349584</a>) ; Polivy J, Herman CP, <i>Front Nutr</i> 2020 (<a href="https://www.frontiersin.org/journals/nutrition/articles/10.3389/fnut.2020.00030/full" target="_blank" rel="noopener noreferrer">frontiersin.org</a>) ; AHA/ACC/TOS 2013 (<a href="https://www.ahajournals.org/doi/pdf/10.1161/01.cir.0000437739.71477.ee" target="_blank" rel="noopener noreferrer">ahajournals.org</a>) ; NHLBI 1998 (<a href="https://www.nhlbi.nih.gov/files/docs/guidelines/ob_gdlns.pdf" target="_blank" rel="noopener noreferrer">nhlbi.nih.gov</a>) ; NICE NG246 2025 (<a href="https://www.nice.org.uk/guidance/ng246/chapter/physical-activity-and-diet" target="_blank" rel="noopener noreferrer">nice.org.uk</a>) ; HAS 2011 (<a href="https://www.has-sante.fr/jcms/c_964938/fr/surpoids-et-obesite-de-l-adulte-prise-en-charge-medicale-de-premier-recours" target="_blank" rel="noopener noreferrer">has-sante.fr</a>) ; Urban LE et al., <i>J Am Diet Assoc</i> 2010 (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC2838242/" target="_blank" rel="noopener noreferrer">PMC2838242</a>).</li>
     <li>Données des aliments : <a href="https://www.anses.fr/fr/content/la-table-de-composition-nutritionnelle-des-aliments-ciqual" target="_blank" rel="noopener noreferrer">Anses Ciqual 2025</a>, <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener noreferrer">USDA FoodData Central</a>, <a href="https://fr.openfoodfacts.org/" target="_blank" rel="noopener noreferrer">Open Food Facts</a>.</li>
   </ul>
   <div class="bas"><button class="bouton plein" id="fermer-infobulle">Fermer</button></div>

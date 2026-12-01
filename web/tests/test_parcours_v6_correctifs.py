@@ -34,6 +34,9 @@ FORMATS = v6.FORMATS
 SAUMON, RIZ, SKYR = v6.SAUMON, v6.RIZ, v6.SKYR
 PERDRE, GARDER, num = v6.PERDRE, v6.GARDER, v6.num
 JOURS = ("Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche")
+# une URL locale d'image se lit-elle encore ? (img-src autorise blob: ; fetch est interdit par la CSP)
+LISIBLE = """(u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i.naturalWidth > 0);
+  i.onerror = () => ok(false); i.src = u; })"""
 INTERDITS = r"(?i)dette|punition|écart de conduite|craquage|brûler|mérit|attention|faute|culpab"
 
 
@@ -156,6 +159,7 @@ class PhotoCorrectifs(v6.V6):
                     expect(p.locator("#photo-lignes [data-element]")).to_have_count(2)
                     url = page.locator("#photo-image").get_attribute("src")
                     self.assertTrue(url and url.startswith("blob:"), url)
+                    self.assertTrue(page.evaluate(LISIBLE, url))  # la sonde voit bien la photo avant
                     b = page.locator("#photo-enregistrer").bounding_box()
                     x, y = b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
                     page.touchscreen.tap(x, y)
@@ -165,9 +169,9 @@ class PhotoCorrectifs(v6.V6):
                     self.ecran(page, depart)
                     self.assertEqual(len(self.notees()), 2)
                     expect(page.locator("#toast-annuler")).to_be_visible()  # « Annuler » n'est pas perdu
-                    lisible = page.evaluate("async (u) => { try { await (await fetch(u)).blob(); return true; } "
-                                            "catch { return false; } }", url)
-                    self.assertFalse(lisible, "la photo est encore lisible dans la page")
+                    self.assertFalse(page.evaluate(LISIBLE, url), "la photo est encore lisible dans la page")
+                    # la sonde elle-même : l'image révoquée ne se charge pas (erreur attendue, celle qui prouve m5)
+                    erreurs[:] = [e for e in erreurs if "net::ERR_FILE_NOT_FOUND" not in e]
                     self.assertIsNone(page.locator("#photo-image").get_attribute("src"))
                     self.assertEqual(erreurs, [])
                     ctx.close()
@@ -187,9 +191,14 @@ class PhotoCorrectifs(v6.V6):
                 p = self.ecran(page, "photo")
                 expect(p.locator("#photo-lignes [data-element]")).to_have_count(1)
                 page.wait_for_timeout(400)
-                droite = page.evaluate("() => Math.max(...[...document.querySelectorAll('.screen.on #photo-lignes *')]"
+                droite = page.evaluate("() => Math.max(...[...document.querySelectorAll('.screen.on *')]"
                                        ".map((e) => e.getBoundingClientRect().right))")
-                self.assertLessEqual(droite, fmt[0] + 0.5)
+                if droite > fmt[0] + 0.5:  # ce qui déborde, pour le message
+                    droite = (droite, page.evaluate("(l) => [...document.querySelectorAll('.screen.on *')]"
+                                                    ".filter((e) => e.getBoundingClientRect().right > l).map((e) => "
+                                                    "e.tagName + '.' + e.className + ' ' + getComputedStyle(e).overflowWrap)",
+                                                    fmt[0]))
+                self.assertLessEqual(droite, fmt[0] + 0.5) if not isinstance(droite, tuple) else self.fail(droite)
                 self.assertLessEqual(page.evaluate("document.scrollingElement.scrollWidth"), fmt[0])
                 self.assertEqual(erreurs, [])
                 ctx.close()
@@ -225,7 +234,8 @@ class RattrapageFable(v6.V6):
                 self.jour_affiche(page, auj)
                 carte = self.carte(page)
                 expect(carte).to_be_visible()
-                expect(carte.locator("h2")).to_have_text(f"{jour_fr(hier)} : {num(2260)} kcal au-dessus de l'objectif")
+                expect(carte.locator("h2")).to_have_text(re.compile(
+                    "^" + re.escape(jour_fr(hier)) + " : " + num(2260) + " kcal au-dessus de l'objectif$"))
                 texte = re.sub(r"[\s\u202f\u00a0]+", " ", carte.text_content())
                 self.assertIn("Ça arrive, et ça pèse peu : au pire 0,3 kg, soit environ 3 jours de plus sur ton "
                               "parcours. Tu peux reprendre comme d'habitude, ou en rattraper une partie en douceur.", texte)
@@ -259,6 +269,8 @@ class RattrapageFable(v6.V6):
                 page.locator("#puce-ajuste").tap()
                 info = page.locator("#infobulle")
                 expect(info).to_be_visible()
+                expect(info.locator("#info-plancher")).to_be_visible()  # lu au serveur à l'ouverture
+                expect(info.locator("#infobulle-rattrapage")).to_be_visible()
                 t = re.sub(r"[\s\u202f\u00a0]+", " ", info.text_content())
                 for phrase in ("Quand un jour dépasse son objectif d'au moins 300 kcal, Merlin propose de reprendre une "
                                "partie de l'écart sur les 2 à 4 jours suivants. Rien ne change sans ton accord, et tu "
@@ -361,7 +373,7 @@ class RattrapageFable(v6.V6):
         self.assertEqual([b.text_content().strip() for b in carte.locator("button:visible").all()],
                          ["Revoir mon objectif", "OK"])
         carte.get_by_role("button", name="Revoir mon objectif").tap()
-        self.ecran(page, "objectif")
+        self.ecran(page, "calculdetail")  # Moi → Objectif
         self.assertIsNone(self.db.proposition_rattrapage(1, auj))  # vu : plus reproposé
         self.assertEqual(erreurs, [])
         ctx.close()
