@@ -64,7 +64,10 @@
     `cible_base_kcal`, `ajustement_kcal` et `rattrapages`. Schéma de la base : version 7 (`journal_corbeille`,
     `rattrapage`). Coquille hors ligne `merlin-coquille-v10`.
   - Deux anciens tests suivent le nouveau nom du bouton (« Supprimer ») : `test_parcours_retour` et
-    `test_parcours_v4_report` ; deux autres attendent le schéma 7 (`test_v4_sante`, `test_v5_service`).
+    `test_parcours_v4_report` ; deux autres attendent le schéma 7 (`test_v4_sante`, `test_v5_service`) ;
+    `test_parcours_relecture_v2` (session perdue) attend que la page soit au repos avant de perdre la session : le
+    jour lit la proposition de rattrapage après son affichage, et cette lecture (401) rechargeait la page avant le
+    toucher du test (3 échecs sur 6 sans l'attente, 8 réussites sur 8 avec ; 6 sur 6 sur `5dd215a`).
 - 2026-11-27 — **Lot web v5** (demandes de Meddy du 27/11, carte `t_61c27ccd`, branche `lot-web-v5` partie de
   `bf10ce5`) : « retourner sur les jours précédents pour voir ce que j'ai mangé » et « ajouter des repas pour le
   lundi, le mardi… anticiper sur la semaine ». Tests rouges d'abord (`web/tests/test_v5_service.py`, parcours
