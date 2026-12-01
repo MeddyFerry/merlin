@@ -13,7 +13,9 @@ Versions du schéma (PRAGMA user_version) : 3 = lot web v2 (pesées, brouillon, 
 d'Apple Santé par jour (`sante_jour`), jeton du pont Santé (`sante_jeton`, empreinte seulement) et dernière
 réception (`sante_reception`) ; 6 = lot web v5 : repas prévu (`journal.prevu`, 1 tant qu'il n'est pas confirmé ;
 les lignes déjà notées pour un jour à venir le deviennent), préférences des cibles de lipides et de glucides
-(`profil.macros`).
+(`profil.macros`) ; 7 = lot web v6 : corbeille des lignes supprimées (`journal_corbeille`, la ligne entière, 10 minutes
+pour « Annuler ») et décisions de rattrapage d'un excès (`rattrapage` : jour en excès, décision, premier jour du plan ;
+le plan lui-même se recalcule à chaque lecture, d'après ce qui est noté ce jour-là).
 Une base d'une version plus récente que ce code est refusée, jamais « remise » à la sienne (m12).
 """
 from __future__ import annotations
@@ -34,7 +36,8 @@ from merlin_catalogue.modele import NUTRIMENTS_PRINCIPAUX
 from . import moments
 from . import repas as repas_mod
 
-from .calcul import Reglage, macros_du_profil, valider_macros
+from .calcul import (RATTRAPAGE_JOUR_MAX_KCAL, Reglage, deficit_semaine_max, macros_du_profil, plan_rattrapage,
+                     valider_macros)
 from .reserve import Reserve
 
 REPAS = ("matin", "midi", "soir", "collation")
@@ -128,6 +131,20 @@ CREATE TABLE IF NOT EXISTS sante_reception (
   periode TEXT,
   regroupement TEXT
 );
+CREATE TABLE IF NOT EXISTS journal_corbeille (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES utilisateur(id),
+  supprime_le TEXT NOT NULL,
+  ligne TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rattrapage (
+  user_id INTEGER NOT NULL REFERENCES utilisateur(id),
+  jour_exces TEXT NOT NULL,
+  decision TEXT NOT NULL CHECK (decision IN ('accepte', 'refuse', 'vu', 'annule')),
+  debut TEXT,
+  le TEXT NOT NULL,
+  PRIMARY KEY (user_id, jour_exces)
+);
 """
 # colonnes ajoutées après le lot web : la base de Meddy existe déjà, on la complète
 _COLONNES_AJOUTEES = {"utilisateur": (("google_sub", "TEXT"), ("email", "TEXT")),
@@ -142,7 +159,12 @@ _INDEX_AJOUTES = ("CREATE UNIQUE INDEX IF NOT EXISTS utilisateur_google ON utili
                   # clé d'idempotence d'un ajout : un réessai après une réponse perdue ne double pas la ligne
                   "CREATE UNIQUE INDEX IF NOT EXISTS journal_id_client ON journal(user_id, id_client) "
                   "WHERE id_client IS NOT NULL")
-VERSION_SCHEMA = 6
+VERSION_SCHEMA = 7
+CORBEILLE_DELAI = timedelta(minutes=10)  # « Supprimé · Annuler » : la ligne revient telle quelle dans ce délai
+LOT_MAX = 20                             # aliments d'un plat enregistré d'un coup (scan photo)
+ORIGINES_LOT = ("photo", "web")
+RATTRAPAGE_JOURS_PASSES = 2              # hier et avant-hier : un excès plus ancien n'est plus proposé
+DECISIONS_RATTRAPAGE = ("accepte", "refuse", "vu")
 
 
 class EntreeInvalide(ValueError):
@@ -151,6 +173,10 @@ class EntreeInvalide(ValueError):
 
 class CleDejaPrise(ValueError):
     """Clé d'ajout (`id_client`) déjà utilisée pour un autre aliment : rien n'est écrasé."""
+
+
+class RattrapageImpossible(ValueError):
+    """Rattrapage refusé : pas de proposition pour ce jour, ou rien à rattraper dans les bornes."""
 
 
 class BaseTropRecente(RuntimeError):
@@ -409,10 +435,71 @@ class Donnees:
                 r = cx.execute("SELECT * FROM journal WHERE id = ?", (r["id"],)).fetchone()
             return r
 
-    def retirer(self, user_id: int, ligne_id: int) -> bool:
+    def retirer(self, user_id: int, ligne_id: int) -> Optional[dict]:
+        """Supprime une ligne (lot web v6 : elle passe par la corbeille, la ligne entière, pour « Annuler » pendant
+        ``CORBEILLE_DELAI``). Rend la ligne supprimée, ou None si elle n'est pas à cet utilisateur."""
+        if not ID_MIN <= ligne_id <= ID_MAX:
+            return None
         with self.reserve.connexion() as cx, cx:
-            n = cx.execute("DELETE FROM journal WHERE id = ? AND user_id = ?", (ligne_id, user_id)).rowcount
-        return n == 1
+            r = cx.execute("SELECT * FROM journal WHERE id = ? AND user_id = ?", (ligne_id, user_id)).fetchone()
+            if r is None:
+                return None
+            self._vider_corbeille(cx)
+            cx.execute("DELETE FROM journal WHERE id = ? AND user_id = ?", (ligne_id, user_id))
+            cx.execute("INSERT OR REPLACE INTO journal_corbeille(id, user_id, supprime_le, ligne) VALUES (?, ?, ?, ?)",
+                       (ligne_id, user_id, _maintenant(), json.dumps(dict(r))))
+        return self._ligne(r)
+
+    @staticmethod
+    def _perime(quand: str, maintenant: datetime) -> bool:
+        try:
+            d = datetime.fromisoformat(quand)
+        except (TypeError, ValueError):
+            return True
+        d = d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+        return maintenant - d > CORBEILLE_DELAI
+
+    def _vider_corbeille(self, cx: sqlite3.Connection) -> None:
+        """Une ligne supprimée ne reste pas : passé le délai d'« Annuler », elle quitte la corbeille."""
+        maintenant = datetime.now(timezone.utc)
+        for r in cx.execute("SELECT id, supprime_le FROM journal_corbeille").fetchall():
+            if self._perime(r["supprime_le"], maintenant):
+                cx.execute("DELETE FROM journal_corbeille WHERE id = ?", (r["id"],))
+
+    def restaurer(self, user_id: int, ids) -> list[dict]:
+        """« Annuler » après « Supprimer » (lot web v6) : les lignes de cet utilisateur supprimées depuis moins de
+        ``CORBEILLE_DELAI`` reviennent telles quelles (même identifiant, mêmes valeurs enregistrées). Une ligne déjà
+        revenue, d'un autre utilisateur ou trop ancienne : rien. Rend les lignes revenues."""
+        if not isinstance(ids, list) or len(ids) > RETRAIT_MAX or not all(
+                isinstance(i, int) and not isinstance(i, bool) and ID_MIN <= i <= ID_MAX for i in ids):
+            raise EntreeInvalide(f"ids : liste d'entiers ({RETRAIT_MAX} au plus, de −2^63 à 2^63 − 1)")
+        maintenant = datetime.now(timezone.utc)
+        revenues = []
+        with self.reserve.connexion() as cx:
+            cx.execute("BEGIN IMMEDIATE")
+            try:
+                colonnes = {r[1] for r in cx.execute("PRAGMA table_info(journal)")}
+                for i in ids:
+                    r = cx.execute("SELECT * FROM journal_corbeille WHERE id = ? AND user_id = ?", (i, user_id)).fetchone()
+                    if r is None:
+                        continue
+                    cx.execute("DELETE FROM journal_corbeille WHERE id = ?", (i,))
+                    if self._perime(r["supprime_le"], maintenant):
+                        continue
+                    ligne = {k: v for k, v in json.loads(r["ligne"]).items() if k in colonnes}
+                    if cx.execute("SELECT 1 FROM journal WHERE id = ?", (i,)).fetchone():
+                        ligne.pop("id", None)  # identifiant repris entre-temps : la ligne revient sous un autre
+                    if ligne.get("id_client") and cx.execute("SELECT 1 FROM journal WHERE user_id = ? AND id_client = ?",
+                                                             (user_id, ligne["id_client"])).fetchone():
+                        ligne["id_client"] = None
+                    cur = cx.execute(f"INSERT INTO journal({', '.join(ligne)}) VALUES ({', '.join('?' * len(ligne))})",
+                                     list(ligne.values()))
+                    revenues.append(cur.lastrowid)
+                cx.commit()
+            except BaseException:
+                cx.rollback()
+                raise
+            return [self._ligne(cx.execute("SELECT * FROM journal WHERE id = ?", (i,)).fetchone()) for i in revenues]
 
     def jour_de_ligne(self, user_id: int, ligne_id: int) -> Optional[str]:
         with self.reserve.connexion() as cx:
@@ -440,7 +527,11 @@ class Donnees:
             lignes = [self._ligne(r) for r in cx.execute(
                 "SELECT * FROM journal WHERE user_id = ? AND jour = ? ORDER BY id", (user_id, jour.isoformat()))]
         profil = self.lire_profil(user_id)
-        cible = profil["cible_kcal"] if profil else None
+        cible_base = profil["cible_kcal"] if profil else None
+        # lot web v6 : objectif ajusté par un rattrapage accepté (« objectif ajusté −150 »)
+        adj = self.ajustements_jours(user_id, profil).get(jour.isoformat()) if profil else None
+        retrait = adj["kcal"] if adj else 0.0
+        cible = None if cible_base is None else cible_base - retrait
         cible_p = profil["cible_proteines_g"] if profil else None
         repas = {}
         for nom in REPAS:
@@ -452,6 +543,9 @@ class Donnees:
         j = {
             "date": jour.isoformat(),
             "cible_kcal": cible,
+            "cible_base_kcal": cible_base,
+            "ajustement_kcal": -retrait if retrait else 0.0,
+            "rattrapages": adj["rattrapages"] if adj else [],
             "mange_kcal": mange,
             "reste_kcal": None if cible is None else cible - mange,
             "proteines_g": _somme(x["proteines_g"] for x in lignes),
@@ -501,21 +595,231 @@ class Donnees:
                                   (apres, i, user_id, avant, aujourdhui.isoformat())).rowcount for i in ids)
 
     def modifier_quantite(self, user_id: int, ligne_id: int, quantite, aujourdhui: date) -> Optional[dict]:
-        """Corrige la quantité d'une ligne (lot web v5 : « Modifier » d'un repas prévu, le jour venu) ; corriger,
-        c'est répondre : une ligne d'aujourd'hui ou d'avant est confirmée, une ligne à venir reste prévue. None si la
-        ligne n'est pas à cet utilisateur."""
-        if isinstance(quantite, bool) or not isinstance(quantite, (int, float)):
-            raise EntreeInvalide("quantité : nombre attendu")
-        if not 0 < quantite <= QUANTITE_MAX or not math.isfinite(quantite):
-            raise EntreeInvalide(f"quantité : entre 0 et {QUANTITE_MAX:g}")
+        """Corrige la quantité d'une ligne (lot web v5 : « Modifier » d'un repas prévu, le jour venu). Voir
+        ``modifier``."""
+        r = self.modifier(user_id, ligne_id, aujourdhui, quantite=quantite)
+        return r[0] if r else None
+
+    def modifier(self, user_id: int, ligne_id: int, aujourdhui: date, *, quantite=None, repas: Optional[str] = None,
+                 jour: Optional[date] = None) -> Optional[tuple[dict, dict]]:
+        """Fiche d'un aliment (lot web v6) : quantité, repas et jour d'une ligne. Corriger, c'est répondre (lot web
+        v5) : une ligne d'aujourd'hui ou d'avant est notée, une ligne à venir est prévue. Rend (ligne, avant), ou None
+        si la ligne n'est pas à cet utilisateur ; ``avant`` sert à « Annuler »."""
+        if quantite is None and repas is None and jour is None:
+            raise EntreeInvalide("rien à modifier : quantite, repas ou jour")
+        if quantite is not None:
+            if isinstance(quantite, bool) or not isinstance(quantite, (int, float)):
+                raise EntreeInvalide("quantité : nombre attendu")
+            if not 0 < quantite <= QUANTITE_MAX or not math.isfinite(quantite):
+                raise EntreeInvalide(f"quantité : entre 0 et {QUANTITE_MAX:g}")
+        if repas is not None and repas not in REPAS:
+            raise EntreeInvalide("repas : " + ", ".join(REPAS))
         if not ID_MIN <= ligne_id <= ID_MAX:
             return None
         with self.reserve.connexion() as cx, cx:
-            n = cx.execute("UPDATE journal SET quantite = ?, prevu = CASE WHEN jour > ? THEN prevu ELSE 0 END "
-                           "WHERE id = ? AND user_id = ?", (float(quantite), aujourdhui.isoformat(), ligne_id,
-                                                            user_id)).rowcount
-            r = cx.execute("SELECT * FROM journal WHERE id = ?", (ligne_id,)).fetchone() if n else None
-        return self._ligne(r) if r else None
+            r = cx.execute("SELECT * FROM journal WHERE id = ? AND user_id = ?", (ligne_id, user_id)).fetchone()
+            if r is None:
+                return None
+            j = jour.isoformat() if jour else r["jour"]
+            prevu = r["prevu"] if j > aujourdhui.isoformat() and jour is None else int(j > aujourdhui.isoformat())
+            cx.execute("UPDATE journal SET quantite = ?, repas = ?, jour = ?, prevu = ? WHERE id = ? AND user_id = ?",
+                       (float(quantite) if quantite is not None else r["quantite"], repas or r["repas"], j, prevu,
+                        ligne_id, user_id))
+            apres = cx.execute("SELECT * FROM journal WHERE id = ?", (ligne_id,)).fetchone()
+        return self._ligne(apres), self._ligne(r)
+
+    def dupliquer(self, user_id: int, ligne_id: int, *, id_client: Optional[str] = None) -> Optional[tuple[dict, bool]]:
+        """Dupliquer (menu d'un aliment, lot web v6) : la même ligne, au même repas, avec ses valeurs enregistrées ;
+        ``id_client`` : un réessai rend la même copie. Rend (copie, nouvelle), ou None si la ligne est inconnue."""
+        if not ID_MIN <= ligne_id <= ID_MAX:
+            return None
+        cols = ["user_id", "jour", "repas", "cle", "nom", "marque", "source", "lot", "licence", "version_source",
+                "unite", "quantite", *_COLS_100, "origine", "cree_le", "id_client", "copie_de", "prevu"]
+        with self.reserve.connexion() as cx:
+            cx.execute("BEGIN IMMEDIATE")
+            try:
+                if id_client is not None:
+                    deja = cx.execute("SELECT * FROM journal WHERE user_id = ? AND id_client = ?",
+                                      (user_id, id_client)).fetchone()
+                    if deja is not None:
+                        cx.commit()
+                        return self._ligne(deja), False
+                s = cx.execute("SELECT * FROM journal WHERE id = ? AND user_id = ?", (ligne_id, user_id)).fetchone()
+                if s is None:
+                    cx.commit()
+                    return None
+                vals = [user_id, s["jour"], s["repas"], s["cle"], s["nom"], s["marque"], s["source"], s["lot"],
+                        s["licence"], s["version_source"], s["unite"], s["quantite"], *(s[c] for c in _COLS_100), "copie",
+                        _maintenant(), id_client, ligne_id, s["prevu"]]
+                i = cx.execute(f"INSERT INTO journal({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                               vals).lastrowid
+                cx.commit()
+            except BaseException:
+                cx.rollback()
+                raise
+            return self._ligne(cx.execute("SELECT * FROM journal WHERE id = ?", (i,)).fetchone()), True
+
+    def ajouter_lot(self, user_id: int, elements: list, repas: str, jour: date, *, lot: str, origine: str = "photo",
+                    aujourdhui: Optional[date] = None) -> tuple[list[dict], bool]:
+        """Un plat d'un coup (scan photo, lot web v6) : ``elements`` = [(aliment du catalogue, quantité)], tout ou
+        rien. ``lot`` : clé tirée par le téléphone ; un réessai rend les lignes déjà notées, sans doublon. Les valeurs
+        viennent du catalogue (jamais du modèle de reconnaissance). Rend (lignes, nouvelles)."""
+        aujourdhui = aujourdhui or self.aujourdhui()
+        if not isinstance(elements, list) or not 1 <= len(elements) <= LOT_MAX:
+            raise EntreeInvalide(f"lignes : de 1 à {LOT_MAX}")
+        if not (isinstance(lot, str) and _LOT.match(lot)):
+            raise EntreeInvalide("lot : 8 à 40 lettres, chiffres ou tirets")
+        if origine not in ORIGINES_LOT:
+            raise EntreeInvalide("origine : " + ", ".join(ORIGINES_LOT))
+        if repas not in REPAS:
+            raise EntreeInvalide("repas : " + ", ".join(REPAS))
+        for a, q in elements:
+            if isinstance(q, bool) or not isinstance(q, (int, float)) or not 0 < q <= QUANTITE_MAX or not math.isfinite(q):
+                raise EntreeInvalide(f"quantité : nombre entre 0 et {QUANTITE_MAX:g}")
+            if a.get("energie_kcal") is None:
+                raise EntreeInvalide(f"{a.get('nom') or a.get('cle')} : aliment sans valeur énergétique")
+        cols = ["user_id", "jour", "repas", "cle", "nom", "marque", "source", "lot", "licence", "version_source",
+                "unite", "quantite", *_COLS_100, "origine", "cree_le", "id_client", "prevu"]
+        with self.reserve.connexion() as cx:
+            cx.execute("BEGIN IMMEDIATE")  # deux envois du même plat en même temps : un seul écrit
+            try:
+                deja = cx.execute("SELECT * FROM journal WHERE user_id = ? AND id_client GLOB ? ORDER BY id",
+                                  (user_id, f"{lot}.*")).fetchall()
+                if deja:
+                    cx.commit()
+                    return [self._ligne(r) for r in deja], False
+                self._utilisateur(cx, user_id)
+                ids, quand = [], _maintenant()
+                for k, (a, q) in enumerate(elements):
+                    vals = [user_id, jour.isoformat(), repas, a["cle"], a["nom"], a.get("marque"), a["source"],
+                            a.get("lot"), a.get("licence"), a.get("version_source"), a.get("unite") or "g", float(q),
+                            *(a.get(n) for n in NUTRIMENTS_PRINCIPAUX), origine, quand, f"{lot}.{k}", int(jour > aujourdhui)]
+                    ids.append(cx.execute(f"INSERT INTO journal({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                                          vals).lastrowid)
+                cx.commit()
+            except BaseException:
+                cx.rollback()
+                raise
+            return [self._ligne(cx.execute("SELECT * FROM journal WHERE id = ?", (i,)).fetchone()) for i in ids], True
+
+    # --- rattraper un excès (lot web v6) : décision gardée, plan recalculé à chaque lecture (calcul.plan_rattrapage)
+    @staticmethod
+    def _base_rattrapage(profil: Optional[dict]) -> Optional[dict]:
+        """Ce que le plan doit savoir du réglage : cible, métabolisme de base, poids, déficit du jour."""
+        if not profil:
+            return None
+        c, r = profil.get("calcul") or {}, profil.get("reglage") or {}
+        mb, dej, poids = c.get("mb"), c.get("dej"), r.get("poids_kg")
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (mb, dej, poids)):
+            return None
+        cible = profil["cible_kcal"]
+        return {"cible_kcal": cible, "mb_kcal": float(mb), "poids_kg": float(poids),
+                "deficit_jour_kcal": max(0.0, float(dej) - cible)}
+
+    @staticmethod
+    def _mange(cx: sqlite3.Connection, user_id: int, jour: str) -> float:
+        """Mangé d'un jour, comme le jour l'affiche (toutes ses lignes)."""
+        r = cx.execute("SELECT SUM(energie_kcal_100g * quantite / 100.0) FROM journal WHERE user_id = ? AND jour = ?",
+                       (user_id, jour)).fetchone()
+        return r[0] or 0.0
+
+    def _plans_acceptes(self, user_id: int, base: Optional[dict]) -> list[dict]:
+        """Plans des rattrapages acceptés, dans l'ordre des décisions, recalculés d'après ce qui est noté au jour en
+        excès (le plan suit le jour : un excès corrigé change le plan, un excès qui n'en est plus n'en a plus)."""
+        if base is None:
+            return []
+        with self.reserve.connexion() as cx:
+            rangs = [(r["jour_exces"], r["debut"], self._mange(cx, user_id, r["jour_exces"])) for r in cx.execute(
+                "SELECT jour_exces, debut FROM rattrapage WHERE user_id = ? AND decision = 'accepte' "
+                "ORDER BY le, jour_exces", (user_id,))]
+        plans, autres = [], []
+        for jour_exces, debut, mange in rangs:
+            exces = mange - base["cible_kcal"] if moments.etat_jour(base["cible_kcal"], mange) == "depasse" else 0.0
+            try:
+                d = date.fromisoformat(debut)
+            except (TypeError, ValueError):
+                continue
+            p = plan_rattrapage(exces, d, **base, autres=autres)
+            autres += [(date.fromisoformat(j["date"]), j["kcal"]) for j in p["jours"]]
+            plans.append({"jour_exces": jour_exces, "debut": debut, "mange_kcal": mange, **p})
+        return plans
+
+    def ajustements_jours(self, user_id: int, profil: Optional[dict] = None) -> dict[str, dict]:
+        """Objectifs ajustés : {jour: {kcal retirées, rattrapages}} pour chaque jour d'un plan accepté."""
+        out: dict[str, dict] = {}
+        for p in self._plans_acceptes(user_id, self._base_rattrapage(profil or self.lire_profil(user_id))):
+            for j in p["jours"]:
+                x = out.setdefault(j["date"], {"kcal": 0.0, "rattrapages": []})
+                x["kcal"] += j["kcal"]
+                x["rattrapages"].append({"jour_exces": p["jour_exces"], "kcal": j["kcal"]})
+        return out
+
+    def _plan_propose(self, user_id: int, jour_exces: date, aujourdhui: date, profil: Optional[dict] = None,
+                      decides: Optional[set] = None) -> Optional[dict]:
+        """Plan pour un jour passé en excès (hier ou avant-hier) encore sans décision ; None sinon."""
+        if not 1 <= (aujourdhui - jour_exces).days <= RATTRAPAGE_JOURS_PASSES:
+            return None
+        profil = profil or self.lire_profil(user_id)
+        base = self._base_rattrapage(profil)
+        if base is None:
+            return None
+        with self.reserve.connexion() as cx:
+            if decides is None:
+                decides = {r[0] for r in cx.execute("SELECT jour_exces FROM rattrapage WHERE user_id = ?", (user_id,))}
+            mange = self._mange(cx, user_id, jour_exces.isoformat())
+        if jour_exces.isoformat() in decides or moments.etat_jour(base["cible_kcal"], mange) != "depasse":
+            return None
+        autres = [(date.fromisoformat(j["date"]), j["kcal"]) for p in self._plans_acceptes(user_id, base)
+                  for j in p["jours"]]
+        debut = max(jour_exces + timedelta(days=1), aujourdhui)
+        p = plan_rattrapage(mange - base["cible_kcal"], debut, **base, autres=autres)
+        return {"jour_exces": jour_exces.isoformat(), "mange_kcal": mange, "cible_kcal": base["cible_kcal"],
+                "debut": debut.isoformat(), **p, "mb_kcal": base["mb_kcal"],
+                "jour_max_kcal": RATTRAPAGE_JOUR_MAX_KCAL, "semaine_max_kcal": deficit_semaine_max(base["poids_kg"])}
+
+    def proposition_rattrapage(self, user_id: int, aujourdhui: date) -> Optional[dict]:
+        """« Rattraper sur les prochains jours ? » : le jour passé le plus récent (hier, puis avant-hier) au-delà de
+        son objectif (+ 5 %, comme l'anneau) et encore sans décision ; proposé une fois. None sinon."""
+        profil = self.lire_profil(user_id)
+        with self.reserve.connexion() as cx:
+            decides = {r[0] for r in cx.execute("SELECT jour_exces FROM rattrapage WHERE user_id = ?", (user_id,))}
+        for k in range(1, RATTRAPAGE_JOURS_PASSES + 1):
+            p = self._plan_propose(user_id, aujourdhui - timedelta(days=k), aujourdhui, profil, decides)
+            if p is not None:
+                return p
+        return None
+
+    def rattrapages_actifs(self, user_id: int) -> list[dict]:
+        return self._plans_acceptes(user_id, self._base_rattrapage(self.lire_profil(user_id)))
+
+    def decider_rattrapage(self, user_id: int, jour_exces: date, decision: str, aujourdhui: date) -> dict:
+        """Accepter (les objectifs des jours du plan sont ajustés), refuser, ou « vu » (rien n'était possible) : la
+        décision est gardée, la proposition ne revient pas. Lève RattrapageImpossible (pas de proposition pour ce jour,
+        ou rien à rattraper dans les bornes)."""
+        if decision not in DECISIONS_RATTRAPAGE:
+            raise EntreeInvalide("decision : " + ", ".join(DECISIONS_RATTRAPAGE))
+        p = self._plan_propose(user_id, jour_exces, aujourdhui)
+        if p is None:
+            raise RattrapageImpossible("pas de proposition pour ce jour")
+        if decision == "accepte" and not p["jours"]:
+            raise RattrapageImpossible("rien à rattraper dans les bornes (métabolisme de base, 300 kcal par jour, "
+                                       "1 % du poids par semaine)")
+        with self.reserve.connexion() as cx, cx:
+            self._utilisateur(cx, user_id)
+            cx.execute("INSERT OR IGNORE INTO rattrapage(user_id, jour_exces, decision, debut, le) VALUES (?, ?, ?, ?, ?)",
+                       (user_id, jour_exces.isoformat(), decision, p["debut"] if decision == "accepte" else None,
+                        _maintenant()))
+        return p
+
+    def annuler_rattrapage(self, user_id: int, jour_exces: date, *, defaire: bool = False) -> bool:
+        """« Annuler » un rattrapage accepté : les objectifs reviennent, la proposition ne revient pas. ``defaire``
+        (« Annuler » du bandeau, juste après la décision) : la décision s'efface, comme si rien n'avait été touché."""
+        with self.reserve.connexion() as cx, cx:
+            if defaire:
+                return cx.execute("DELETE FROM rattrapage WHERE user_id = ? AND jour_exces = ?",
+                                  (user_id, jour_exces.isoformat())).rowcount == 1
+            return cx.execute("UPDATE rattrapage SET decision = 'annule', le = ? WHERE user_id = ? AND jour_exces = ? "
+                              "AND decision = 'accepte'", (_maintenant(), user_id, jour_exces.isoformat())).rowcount == 1
 
     def jours_notes(self, user_id: int, jusqu_a: date, n: int = 40) -> list[str]:
         """Jours (AAAA-MM-JJ) avec au moins une ligne, sur les ``n`` jours finissant par ``jusqu_a``."""
@@ -560,13 +864,14 @@ class Donnees:
         par_jour = {r["jour"]: r for r in rows}
         profil = self.lire_profil(user_id)
         cible = profil["cible_kcal"] if profil else None
+        adj = self.ajustements_jours(user_id, profil) if profil else {}
         out = []
         for i in range(n):
             j = (debut + timedelta(days=i)).isoformat()
             r = par_jour.get(j)
             out.append({"date": j, "mange_kcal": (r["kcal"] or 0.0) if r else 0.0,
-                        "proteines_g": (r["prot"] or 0.0) if r else 0.0,
-                        "lignes": r["n"] if r else 0, "cible_kcal": cible})
+                        "proteines_g": (r["prot"] or 0.0) if r else 0.0, "lignes": r["n"] if r else 0,
+                        "cible_kcal": None if cible is None else cible - adj.get(j, {}).get("kcal", 0.0)})
         return out
 
     def recents(self, user_id: int, n: int = 8, *, jusqu_a: Optional[date] = None) -> list[dict]:

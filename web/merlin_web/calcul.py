@@ -8,6 +8,9 @@
   par semaine, à 7 700 kcal par kg (approximation).
 - Aucune valeur n'est arrondie ici : l'arrondi se fait seulement à l'affichage.
 - Pas de dépense adaptative tant que Meddy ne l'a pas demandée.
+- Rattraper un excès (lot web v6, Meddy, 01/12/2026) : `plan_rattrapage` répartit l'excès d'un jour passé sur 2 à 4
+  jours, au plus 300 kcal de moins par jour, jamais sous le métabolisme de base, et le déficit de chaque semaine (du
+  lundi au dimanche) reste sous 1 % du poids (7 700 kcal par kg) ; ce qui ne tient pas dans ces bornes est abandonné.
 """
 from __future__ import annotations
 
@@ -297,3 +300,105 @@ def calculer(r: Reglage, aujourd_hui: date) -> dict:
         "date_visee": date_visee,
         "calcule_le": aujourd_hui.isoformat(),
     }
+
+
+# --- rattraper un excès (lot web v6, demande de Meddy du 01/12/2026)
+RATTRAPAGE_JOURS = (2, 4)              # l'excès se répartit sur 2 à 4 jours qui suivent
+RATTRAPAGE_JOUR_MAX_KCAL = 300.0       # au plus 300 kcal de moins par jour, tous rattrapages confondus
+LIMITES_RATTRAPAGE = ("jour", "metabolisme", "semaine")  # ordre d'affichage des bornes atteintes
+_EPS = 1e-9
+
+
+def deficit_semaine_max(poids_kg: float) -> float:
+    """Déficit d'une semaine au plus : 1 % du poids, à 7 700 kcal par kg (la borne de la consigne)."""
+    return poids_kg * RYTHME_MAX_PCT / 100 * KCAL_PAR_KG
+
+
+def _lundi(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+def _remplir(exces: float, jours: list[date], plafonds: dict, raisons: dict, places: dict) -> tuple[dict, set]:
+    """Remplissage à niveau égal (« water-filling ») : chaque jour reçoit la même part tant qu'aucune borne ne
+    l'arrête ; un jour arrêté par sa borne garde sa part, le reste continue. Rend (parts, bornes atteintes)."""
+    parts = {d: 0.0 for d in jours}
+    actifs = [d for d in jours if plafonds[d] > _EPS and places[_lundi(d)] > _EPS]
+    bornes = {raisons[d] for d in jours if plafonds[d] <= _EPS}
+    bornes |= {"semaine" for d in jours if plafonds[d] > _EPS and places[_lundi(d)] <= _EPS}
+    reste, niveau = exces, 0.0
+    while actifs and reste > _EPS:
+        semaines = {}
+        for d in actifs:
+            semaines.setdefault(_lundi(d), []).append(d)
+        utilise = {s: sum(parts[d] for d in jours if _lundi(d) == s) for s in semaines}
+        candidats = [niveau + reste / len(actifs)] + [plafonds[d] for d in actifs]
+        candidats += [niveau + (places[s] - utilise[s]) / len(ds) for s, ds in semaines.items()]
+        nouveau = min(candidats)
+        reste -= (nouveau - niveau) * len(actifs)
+        niveau = nouveau
+        for d in actifs:
+            parts[d] = niveau
+        suivants = []
+        for d in actifs:
+            s = _lundi(d)
+            if plafonds[d] - parts[d] <= _EPS:
+                bornes.add(raisons[d])
+            elif places[s] - sum(parts[x] for x in jours if _lundi(x) == s) <= _EPS:
+                bornes.add("semaine")
+            else:
+                suivants.append(d)
+        actifs = suivants
+    return parts, bornes
+
+
+def plan_rattrapage(exces_kcal, debut: date, *, cible_kcal: float, mb_kcal: float, poids_kg: float,
+                    deficit_jour_kcal: float = 0.0, autres=()) -> dict:
+    """Plan pour rattraper ``exces_kcal`` à partir du jour ``debut`` (lot web v6). Fonction pure.
+
+    - Le moins de jours possible entre 2 et 4 ; parts égales tant qu'aucune borne ne s'en mêle.
+    - Par jour : au plus 300 kcal de moins (``autres`` rattrapages du même jour compris) et jamais sous le métabolisme
+      de base : cible − retraits ≥ ``mb_kcal`` (Mifflin-St Jeor).
+    - Par semaine (lundi à dimanche) : 7 × ``deficit_jour_kcal`` (le déficit du réglage) + les retraits de la semaine ≤
+      1 % du poids × 7 700 kcal.
+    - Ce qui ne tient pas sur 4 jours est abandonné (``abandonne_kcal``) ; ``limites`` dit quelles bornes ont joué.
+    ``autres`` : (jour, kcal) des rattrapages déjà acceptés. Aucune dépense adaptative."""
+    vide = {"jours": [], "total_kcal": 0.0, "abandonne_kcal": 0.0, "limites": [], "exces_kcal": 0.0}
+    if exces_kcal is None or isinstance(exces_kcal, bool) or not math.isfinite(exces_kcal) or exces_kcal <= _EPS:
+        return vide
+    exces = float(exces_kcal)
+    deja: dict[date, float] = {}
+    for d, k in autres:
+        deja[d] = deja.get(d, 0.0) + float(k)
+    deficit = max(0.0, float(deficit_jour_kcal or 0.0))
+    places_semaine: dict[date, float] = {}
+    meilleur = None
+    for n in range(RATTRAPAGE_JOURS[0], RATTRAPAGE_JOURS[1] + 1):
+        jours = [debut + timedelta(days=i) for i in range(n)]
+        plafonds, raisons = {}, {}
+        for d in jours:
+            par_jour = RATTRAPAGE_JOUR_MAX_KCAL - deja.get(d, 0.0)
+            par_mb = cible_kcal - mb_kcal - deja.get(d, 0.0)
+            plafonds[d] = max(0.0, min(par_jour, par_mb))
+            raisons[d] = "metabolisme" if par_mb <= par_jour else "jour"
+            s = _lundi(d)
+            if s not in places_semaine:
+                retires = sum(k for x, k in deja.items() if _lundi(x) == s)
+                places_semaine[s] = max(0.0, deficit_semaine_max(poids_kg) - 7 * deficit - retires)
+        parts, bornes = _remplir(exces, jours, plafonds, raisons, places_semaine)
+        total = sum(parts.values())
+        meilleur = (jours, parts, bornes, total)
+        if exces - total <= 1e-6:
+            break
+    jours, parts, bornes, total = meilleur  # type: ignore[misc]
+    return {"jours": [{"date": d.isoformat(), "kcal": parts[d]} for d in jours if parts[d] > _EPS],
+            "total_kcal": total, "abandonne_kcal": max(0.0, exces - total),
+            "limites": [x for x in LIMITES_RATTRAPAGE if x in bornes], "exces_kcal": exces}
+
+
+def ajustements(plans) -> dict[str, float]:
+    """Retrait total par jour (AAAA-MM-JJ) de plusieurs plans acceptés."""
+    out: dict[str, float] = {}
+    for p in plans:
+        for j in p.get("jours", ()):
+            out[j["date"]] = out.get(j["date"], 0.0) + j["kcal"]
+    return out

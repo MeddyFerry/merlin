@@ -14,6 +14,11 @@ MERLIN_GOOGLE_PROPRIETAIRE (obligatoire : la seule adresse qui reprend les donn�
 plus, au besoin, MERLIN_GOOGLE_EMAILS (autres adresses permises, chacune sur un compte neuf) ; toute autre
 adresse est refusée. Lancer alors avec /opt/data/venvs/merlin/bin/python (PyJWT, cryptography,
 web/requirements.txt). Sans identifiant : mode sans compte (utilisateur 1).
+
+Scan photo (lot web v6) : MERLIN_VISION_CLE_FICHIER (chemin du fichier de la clé OpenAI, prévu
+/opt/data/.config/merlin/openai_api_key, droits 600 ; la clé n'est jamais lue au démarrage), MERLIN_VISION_MODELE
+(par défaut gpt-6-luna), MERLIN_VISION_FOURNISSEUR (« openai » ou « aucun »). Sans clé posée : « Scan photo pas
+encore activé ».
 """
 from __future__ import annotations
 
@@ -23,6 +28,7 @@ import re
 import sys
 from pathlib import Path
 
+from . import reconnaissance
 from .comptes import adresse
 from .donnees import BaseTropRecente, Donnees
 from .portions import Portions
@@ -128,8 +134,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"refusé : {e}", file=sys.stderr)
         return 2
     portions = Portions(a.catalogue.parent / "portions.db")  # facultatif : sans lui, pas de portions usuelles
+    try:  # scan photo (lot web v6) : MERLIN_VISION_* ; sans clé posée, « pas encore activé »
+        vision = reconnaissance.depuis_env(os.environ)
+    except ValueError as e:
+        catalogue.fermer()
+        donnees.fermer()
+        portions.fermer()
+        print(f"refusé : {e}", file=sys.stderr)
+        return 2
     srv = creer_serveur(a.hote, a.port, catalogue, donnees, hotes=hotes, fuseau=a.fuseau, google=google,
-                        portions=portions)
+                        portions=portions, reconnaissance=vision)
+    print(f"scan photo : {'actif (' + vision.nom + ', ' + vision.modele + ')' if vision and vision.actif() else 'pas encore activé'}",
+          file=sys.stderr, flush=True)
     print(f"Merlin sur http://{a.hote}:{srv.server_address[1]} ({len(catalogue.generiques)} génériques en mémoire, "
           f"{'compte Google' if google else 'sans compte'})", file=sys.stderr, flush=True)
     try:

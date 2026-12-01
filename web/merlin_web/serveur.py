@@ -27,9 +27,10 @@ from typing import Iterable, Optional
 from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
-from . import RACINE_DEPOT, calcul, export, moments, poids, sante, service
+from . import RACINE_DEPOT, calcul, export, moments, poids, reconnaissance, sante, service
 from .comptes import ConnexionRefusee, Nonces
-from .donnees import DUREE_SESSION, UTILISATEUR_DEFAUT, CleDejaPrise, Donnees, EntreeInvalide
+from .donnees import (DUREE_SESSION, LOT_MAX, UTILISATEUR_DEFAUT, CleDejaPrise, Donnees, EntreeInvalide,
+                      RattrapageImpossible)
 from .portions import Portions
 from .recherche import Catalogue
 
@@ -53,6 +54,9 @@ _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 DATE_MIN, DATE_MAX = date(2000, 1, 1), date(2100, 12, 31)
 _ID_CLIENT = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 _LIGNE = re.compile(r"^/api/journal/(\d{1,12})$")
+_DUPLIQUER = re.compile(r"^/api/journal/(\d{1,12})/dupliquer$")  # menu d'un aliment (lot web v6)
+PHOTO_INACTIVE = "Scan photo pas encore activé"
+PHOTO_PANNE = "Merlin n'a pas pu analyser la photo. Réessaie, ou cherche l'aliment."
 COPIE_JOURS_DEVANT = 13  # meal prep (lot web v4) : jusqu'au dimanche de la semaine prochaine, vu d'un lundi
 JOURS_DEVANT = COPIE_JOURS_DEVANT  # planifier (lot web v5) : le même horizon pour un ajout que pour une copie
 
@@ -513,6 +517,60 @@ class Gestionnaire(BaseHTTPRequestHandler):
             except EntreeInvalide as e:
                 raise ErreurHttp(400, str(e)) from None
             return self._json(200, {"retirees": n})
+        if chemin == "/api/journal/restaurer" and m == "POST":
+            # « Supprimé · Annuler » (lot web v6) : la ligne revient telle quelle (même identifiant, mêmes valeurs)
+            try:
+                lignes = srv.donnees.restaurer(uid, self._corps().get("ids"))
+            except EntreeInvalide as e:
+                raise ErreurHttp(400, str(e)) from None
+            auj = srv.aujourdhui()
+            jour = srv.donnees.jour(uid, date.fromisoformat(lignes[0]["jour"]), auj) if lignes else None
+            return self._json(200, {"lignes": lignes, "jour": jour})
+        if chemin == "/api/journal/lot" and m == "POST":
+            return self._lot(uid)
+        if chemin == "/api/photo" and m == "GET":
+            f = srv.reconnaissance
+            return self._json(200, {"active": bool(f is not None and f.actif())})
+        if chemin == "/api/photo" and m == "POST":
+            return self._photo()
+        if chemin == "/api/rattrapage" and m == "GET":
+            return self._json(200, {"proposition": srv.donnees.proposition_rattrapage(uid, srv.aujourdhui()),
+                                    "actifs": srv.donnees.rattrapages_actifs(uid)})
+        if chemin == "/api/rattrapage" and m == "POST":
+            corps, auj = self._corps(), srv.aujourdhui()
+            if corps.get("jour_exces") in (None, "") or corps.get("decision") in (None, ""):
+                raise ErreurHttp(400, "jour_exces et decision attendus")
+            j = _jour(corps.get("jour_exces"), srv.fuseau)
+            try:
+                plan = srv.donnees.decider_rattrapage(uid, j, str(corps.get("decision")), auj)
+            except EntreeInvalide as e:
+                raise ErreurHttp(400, str(e)) from None
+            except RattrapageImpossible as e:
+                raise ErreurHttp(409, str(e)) from None
+            return self._json(200, {"rattrapage": plan, "jour": srv.donnees.jour(uid, auj, auj)})
+        if chemin == "/api/rattrapage/annuler" and m == "POST":
+            corps, auj = self._corps(), srv.aujourdhui()
+            if corps.get("jour_exces") in (None, ""):
+                raise ErreurHttp(400, "jour_exces attendu")
+            defaire = corps.get("defaire", False)
+            if not isinstance(defaire, bool):
+                raise ErreurHttp(400, "defaire : true ou false")
+            if not srv.donnees.annuler_rattrapage(uid, _jour(corps.get("jour_exces"), srv.fuseau), defaire=defaire):
+                raise ErreurHttp(404, "pas de rattrapage à annuler pour ce jour")
+            return self._json(200, {"jour": srv.donnees.jour(uid, auj, auj),
+                                    "proposition": srv.donnees.proposition_rattrapage(uid, auj),
+                                    "actifs": srv.donnees.rattrapages_actifs(uid)})
+        md = _DUPLIQUER.match(chemin)
+        if md and m == "POST":
+            id_client = self._corps().get("id_client")
+            if id_client is not None and not (isinstance(id_client, str) and _ID_CLIENT.match(id_client)):
+                raise ErreurHttp(400, "id_client : 8 à 64 lettres, chiffres ou tirets")
+            r = srv.donnees.dupliquer(uid, int(md.group(1)), id_client=id_client)
+            if r is None:
+                raise ErreurHttp(404, "ligne inconnue")
+            copie, nouvelle = r
+            return self._json(201 if nouvelle else 200, {
+                "ligne": copie, "jour": srv.donnees.jour(uid, date.fromisoformat(copie["jour"]), srv.aujourdhui())})
         if chemin == "/api/poids" and m == "GET":
             jours = q.get("jours", "30")
             if jours not in tuple(str(p) for p in poids.PERIODES):
@@ -533,21 +591,33 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._json(200, {"etat": srv.donnees.etat_sante(uid)})
         mt = _LIGNE.match(chemin)
         if mt and m == "PATCH":
-            # lot web v5 : « Modifier » un repas prévu (quantité) ; corriger, c'est répondre
-            auj = srv.aujourdhui()
+            # lot web v5 : « Modifier » un repas prévu (quantité) ; corriger, c'est répondre. Lot web v6 : la fiche
+            # d'un aliment change aussi son repas et son jour (jusqu'à la fin de la semaine prochaine)
+            auj, corps = srv.aujourdhui(), self._corps()
+            jour = None
+            if corps.get("jour") not in (None, ""):
+                jour = _jour(corps.get("jour"), srv.fuseau)
+                if jour > auj + timedelta(days=JOURS_DEVANT):
+                    raise ErreurHttp(400, f"date : {JOURS_DEVANT} jours devant au plus (fin de la semaine prochaine)")
+            repas = corps.get("repas")
+            if repas is not None and not isinstance(repas, str):
+                raise ErreurHttp(400, "repas : texte attendu")
             try:
-                ligne = srv.donnees.modifier_quantite(uid, int(mt.group(1)), self._corps().get("quantite"), auj)
+                r = srv.donnees.modifier(uid, int(mt.group(1)), auj, quantite=corps.get("quantite"), repas=repas, jour=jour)
             except EntreeInvalide as e:
                 raise ErreurHttp(400, str(e)) from None
+            if r is None:
+                raise ErreurHttp(404, "ligne inconnue")
+            ligne, avant = r
+            return self._json(200, {"ligne": ligne, "avant": avant,
+                                    "jour": srv.donnees.jour(uid, date.fromisoformat(ligne["jour"]), auj)})
+        if mt and m == "DELETE":
+            # lot web v6 : la ligne passe par la corbeille (« Supprimé · Annuler ») ; elle est rendue pour le bandeau
+            ligne = srv.donnees.retirer(uid, int(mt.group(1)))
             if ligne is None:
                 raise ErreurHttp(404, "ligne inconnue")
-            return self._json(200, {"ligne": ligne, "jour": srv.donnees.jour(uid, date.fromisoformat(ligne["jour"]), auj)})
-        if mt and m == "DELETE":
-            lid = int(mt.group(1))
-            j = srv.donnees.jour_de_ligne(uid, lid)
-            if j is None or not srv.donnees.retirer(uid, lid):
-                raise ErreurHttp(404, "ligne inconnue")
-            return self._json(200, {"jour": srv.donnees.jour(uid, date.fromisoformat(j), srv.aujourdhui())})
+            return self._json(200, {"ligne": ligne,
+                                    "jour": srv.donnees.jour(uid, date.fromisoformat(ligne["jour"]), srv.aujourdhui())})
         if chemin == "/api/jour" and m == "GET":
             return self._json(200, srv.donnees.jour(uid, _jour(q.get("date"), srv.fuseau), srv.aujourdhui()))
         if chemin == "/api/semaine" and m == "GET":
@@ -642,6 +712,78 @@ class Gestionnaire(BaseHTTPRequestHandler):
         return self._json(201 if nouvelles else 200, {"lignes": lignes, "jour": srv.donnees.jour(uid, premier, auj),
                                                       "jours": sorted({j.isoformat() for j, _ in vers}), "moments": faits})
 
+    def _lot(self, uid: int):
+        """Un plat d'un coup (scan photo, lot web v6) : rien n'est écrit avant ce toucher ; tout ou rien ; un réessai
+        du même lot rend les mêmes lignes. Les valeurs viennent du catalogue, jamais du modèle de reconnaissance."""
+        srv, corps = self.server, self._corps()
+        auj = srv.aujourdhui()
+        jour = _jour(corps.get("jour"), srv.fuseau)
+        if jour > auj + timedelta(days=JOURS_DEVANT):
+            raise ErreurHttp(400, f"date : {JOURS_DEVANT} jours devant au plus (fin de la semaine prochaine)")
+        brut = corps.get("lignes")
+        if not isinstance(brut, list) or not 1 <= len(brut) <= LOT_MAX:
+            raise ErreurHttp(400, f"lignes : de 1 à {LOT_MAX} {{cle, quantite}}")
+        elements = []
+        for x in brut:
+            if not isinstance(x, dict):
+                raise ErreurHttp(400, "lignes : {cle, quantite} attendus")
+            a = srv.catalogue.aliment(str(x.get("cle") or "")[:80])
+            if a is None:
+                raise ErreurHttp(404, "aliment inconnu")
+            elements.append((a, x.get("quantite")))
+        avant = srv.donnees.jour(uid, jour, auj)
+        try:
+            lignes, nouvelles = srv.donnees.ajouter_lot(uid, elements, str(corps.get("repas") or ""), jour,
+                                                        lot=corps.get("lot"), origine=corps.get("origine", "photo"),
+                                                        aujourdhui=auj)
+        except EntreeInvalide as e:
+            raise ErreurHttp(400, str(e)) from None
+        apres = srv.donnees.jour(uid, jour, auj)
+        faits = []
+        if nouvelles and jour <= auj:
+            faits = moments.apres_ajout(avant, apres, serie_jours=srv.donnees.serie(uid, jour) if jour == auj else 0)
+        return self._json(201 if nouvelles else 200, {"lignes": lignes, "jour": apres, "moments": faits})
+
+    def _photo(self):
+        """Scan d'un plat (lot web v6) : l'image seule (JPEG, PNG ou WEBP, ``reconnaissance.TAILLE_MAX`` au plus), lue
+        en mémoire, envoyée une fois au fournisseur, jamais écrite ; chaque aliment reconnu est rapproché du catalogue,
+        qui donne les calories. Sans fournisseur actif : 503 « Scan photo pas encore activé », sans lire la photo."""
+        srv = self.server
+        type_ = self._type()
+        if type_ not in reconnaissance.SIGNATURES:
+            raise ErreurHttp(415, "photo : JPEG, PNG ou WEBP")
+        n = self._longueur(reconnaissance.TAILLE_MAX)
+        f = srv.reconnaissance
+        if f is None or not f.actif():
+            self.close_connection = True  # photo non lue : on ne relit pas la connexion
+            return self._json(503, {"erreur": PHOTO_INACTIVE, "active": False})
+        if n == 0:
+            raise ErreurHttp(400, "photo vide")
+        image = self.rfile.read(n)
+        self._corps_lu = True
+        if len(image) != n or not reconnaissance.type_image(image, type_):
+            raise ErreurHttp(400, "photo illisible : le contenu n'est pas l'image annoncée")
+        try:
+            sortie = reconnaissance.valider_sortie(f.reconnaitre(image, type_))
+        except reconnaissance.ReconnaissanceIndisponible as e:
+            self._note(f"scan photo : {e}")
+            raise ErreurHttp(502, PHOTO_PANNE) from None
+        finally:
+            image = b""  # rien n'est gardé après l'analyse
+        return self._json(200, {"active": True, "elements": [self._rapproche(x) for x in sortie]})
+
+    def _rapproche(self, x: dict) -> dict:
+        """L'IA reconnaît, le moteur calcule (décision du 26/11) : le nom reconnu est cherché dans le catalogue (Ciqual,
+        puis USDA, puis OFF ; cuit d'abord sauf fruits et légumes) ; calories et macros viennent de la fiche trouvée.
+        Rien de sûr : ``aliment`` vide, l'écran demande de choisir. Un liquide en ml compte 1 g par ml si la fiche est
+        en grammes (approximation affichée en g)."""
+        a = next((t for t in self.server.catalogue.chercher(x["nom"], 10) if t.get("energie_kcal") is not None), None)
+        q = float(x["quantite"])
+        el = {"reconnu": x, "aliment": a, "quantite": q, "unite": (a.get("unite") or "g") if a else x["unite"]}
+        for n in ("energie_kcal", "proteines_g", "lipides_g", "glucides_g"):
+            el[n] = None if a is None or a.get(n) is None else a[n] * q / 100
+        return el
+
     def _recoit_sante(self):
         """POST /api/sante (lot web v4) : données d'Apple Santé envoyées par le téléphone (Health Auto Export,
         export « REST API », ou un raccourci iOS). Seul compte le jeton du pont (en-tête Authorization: Bearer,
@@ -733,8 +875,10 @@ class ServeurMerlin(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, adresse, catalogue: Catalogue, donnees: Donnees, *, hotes=(), fuseau="Europe/Paris",
-                 journal: bool = True, google=None, portions: Optional[Portions] = None):
+                 journal: bool = True, google=None, portions: Optional[Portions] = None, reconnaissance=None):
         super().__init__(adresse, Gestionnaire)
+        # scan photo (lot web v6) : fournisseur de reconnaissance (reconnaissance.depuis_env au démarrage), ou None
+        self.reconnaissance = reconnaissance
         self.portions = portions or Portions(None)  # portions usuelles (portions.db, facultatif)
         self.journal = journal
         self.catalogue, self.donnees = catalogue, donnees
@@ -758,6 +902,6 @@ class ServeurMerlin(ThreadingHTTPServer):
 
 def creer_serveur(hote: str, port: int, catalogue: Catalogue, donnees: Donnees, *, hotes=(),
                   fuseau: str = "Europe/Paris", journal: bool = True, google=None,
-                  portions: Optional[Portions] = None) -> ServeurMerlin:
+                  portions: Optional[Portions] = None, reconnaissance=None) -> ServeurMerlin:
     return ServeurMerlin((hote, port), catalogue, donnees, hotes=hotes, fuseau=fuseau, journal=journal, google=google,
-                         portions=portions)
+                         portions=portions, reconnaissance=reconnaissance)
