@@ -139,3 +139,41 @@ CONTROLE = (
     ("poulet rôti", "cuit", r"^poulet, .*\b(roti|four)"),
 )
 SEUIL = 0.90  # objectif de la carte t_80e4c39d : au moins 90 % de bons rapprochements
+
+# Second jeu de contrôle (correctifs v6, carte t_80e4c39d) : le premier (CONTROLE) a fait 35/40 à sa première
+# mesure ; trois vérités y étaient mal écrites (« braisé » est cuit, « prête » au féminin, « flocons » au pluriel) et
+# deux échecs (« escalope de dinde », « filet de cabillaud ») ont mené à une règle (les morceaux) : il a donc servi au
+# réglage. CONTROLE_2 : 30 noms courants absents des deux jeux, vérités écrites le 01/12 avant toute mesure, d'après
+# les noms des fiches Ciqual (lecture seule) ; mesuré une fois, rien n'est réglé dessus.
+CONTROLE_2 = (
+    ("pêche", "cru", r"^peche( blanche| jaune)?, chair\b.*\bcrue"),
+    ("abricot", "cru", r"^abricot, denoyaute, cru$"),
+    ("cerises", "cru", r"^ceris"),
+    ("pastèque", "cru", r"^pasteque\b.*\bcrue"),
+    ("clémentine", "cru", r"^clementine"),
+    ("haricots rouges", "cuit", r"^haricot rouge, (bouilli|appertise)"),
+    ("riz complet", "cuit", r"^riz complet, cuit"),
+    ("patate douce", "cuit", r"^patate douce, (cuite|pulpe, cuite)"),
+    ("endives", "cru", r"^endive, crue"),
+    ("asperges", "cuit", r"^asperge\b.*\b(bouillie|cuite)"),
+    ("maquereau", "cuit", r"^maquereau, (roti|cuit|grill|frit|poel)"),
+    ("truite", "cuit", r"^truite\b.*\b(rotie|cuite|poelee|sautee|grillee)"),
+    ("escalope de veau", "cuit", r"^veau, escalope cuite"),
+    ("dinde", "cuit", r"^dinde, (viande rotie|escalope (grillee|rotie)|.*\bcuit)"),
+    ("œuf dur", "cuit", r"^oeuf dur$"),
+    ("tofu", "autre", r"^tofu nature"),
+    ("comté", "autre", r"^comte$"),
+    ("fromage de chèvre", "autre", r"^fromage de chevre\b"),
+    ("yaourt grec", "autre", r"^yaourt a la grecque nature"),
+    ("beurre de cacahuète", "autre", r"^beurre de cacahuete"),
+    ("miel", "autre", r"^miel$"),
+    ("confiture de fraise", "autre", r"^confiture de fraise"),
+    ("pain complet", "autre", r"^pain complet"),
+    ("biscottes", "autre", r"^biscotte"),
+    ("muesli", "autre", r"^muesli"),
+    ("eau gazeuse", "boisson", r"^eau minerale\b.*\bgazeuse"),
+    ("jus de raisin", "boisson", r"^jus de raisin"),
+    ("limonade", "boisson", r"^limonade"),
+    ("gnocchis", "cuit", r"^gnocchi a la pomme de terre, cuit"),
+    ("boulgour", "cuit", r"^boulgour de ble, cuit"),
+)
