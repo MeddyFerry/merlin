@@ -326,7 +326,8 @@ class Rapprochement(unittest.TestCase):
 @unittest.skipUnless(CATALOGUE_REEL.is_file(), f"catalogue réel absent : {CATALOGUE_REEL}")
 class RapprochementReel(unittest.TestCase):
     """Le vrai catalogue (lecture seule) : jeu de noms courants de tests/noms_photo.py (les 71 noms de la relecture et
-    d'autres), plus un jeu de contrôle. Objectif de la carte : au moins 90 % de bons rapprochements."""
+    d'autres) et trois jeux de contrôle. Objectif de la carte : au moins 90 % de bons rapprochements. NOMS et CONTROLE
+    ont servi au réglage ; les mesures uniques de CONTROLE_2 et CONTROLE_3 sont dans les preuves."""
 
     @classmethod
     def setUpClass(cls):
@@ -359,6 +360,13 @@ class RapprochementReel(unittest.TestCase):
     def test_2_jeu_de_controle(self):
         taux, faux = self.mesure(noms_photo.CONTROLE)
         self.assertGreaterEqual(taux, noms_photo.SEUIL, faux)
+
+    def test_2b_jeux_de_controle_2_et_3_plancher_mesure(self):
+        """CONTROLE_2 et CONTROLE_3 (noms_photo.py) ont chacun été mesurés une fois avant d'être utilisés (86,7 % et
+        84,4 %, sous l'objectif) ; CONTROLE_2 a ensuite servi au réglage. Ceci n'est pas l'objectif de 90 % : c'est le
+        plancher mesuré à la remise (28/30 et 27/32), pour qu'aucun changement ne le fasse baisser sans le dire."""
+        self.assertGreaterEqual(30 - len(self.mesure(noms_photo.CONTROLE_2)[1]), 28)
+        self.assertGreaterEqual(32 - len(self.mesure(noms_photo.CONTROLE_3)[1]), 27)
 
     def test_3_pieges_de_la_relecture(self):
         for nom, etat, pas in (("carottes", "cuit", "boeuf"), ("tomates", "cru", "caviar"), ("fraises", "cru", "tarte"),

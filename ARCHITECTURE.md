@@ -426,10 +426,13 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   produit) ; **état** demandé au modèle (`etat`) ou lu dans le nom (« grillé ») : la fiche du même état d'abord, une
   forme qui n'est pas d'assiette derrière (poudre, moulu, sec, à cuire…) ; sans état dit, la règle du catalogue :
   cuit d'abord, sauf fruits et légumes ; puis le moins de mots en trop. Singulier et pluriel se comparent
-  (« carottes » = « Carotte »). Rien de sûr : `aliment` vide, l'écran demande de choisir. Mesure sur le vrai
-  catalogue (lecture seule) : `tests/noms_photo.py`, 83 noms courants et 40 noms de contrôle jamais utilisés pour
-  régler, 100 % et 100 % avec l'état (89,2 % et 90 % sans lui ; l'ancien `_rapproche` : 50,6 % et 67,5 %), preuves
-  `preuves/lot-web-v6/correctifs_t_80e4c39d/`. `GET /api/photo` dit si le scan est actif (l'appli le sait avant le toucher : Safari n'ouvre l'appareil
+  (« carottes » = « Carotte », féminins irréguliers ramenés au masculin) ; les exemples entre parenthèses ne comptent
+  que dans la tête, les formes (farine, poudre) hors parenthèses ; jamais Open Food Facts pour un aliment dit cru.
+  Rien de sûr : `aliment` vide, l'écran demande de choisir. Mesure sur le vrai catalogue (lecture seule) :
+  `tests/noms_photo.py`, 83 noms de réglage (100 % avec l'état) et trois jeux de contrôle mesurés une fois chacun
+  avant usage : 87,5 %, 86,7 % puis 84,4 % (jamais réglé) ; l'ancien `_rapproche` : 50,6 % sur les noms de réglage,
+  56 à 68 % sur les contrôles. Limite connue : un ingrédient écrit après la première virgule (« …, nappée de
+  chocolat », « …, au caramel ») ne pèse pas dans le choix. Preuves `preuves/lot-web-v6/correctifs_t_80e4c39d/`. `GET /api/photo` dit si le scan est actif (l'appli le sait avant le toucher : Safari n'ouvre l'appareil
   photo que dans le geste). `POST /api/journal/lot {lignes: [{cle, quantite}], repas, jour, lot, origine}` écrit le
   plat d'un coup, tout ou rien (20 lignes au plus ; un réessai du même `lot` rend les mêmes lignes). Côté appli, la
   photo est réduite à 1 600 px (JPEG 0,82, orientation appliquée par `createImageBitmap`) avant l'envoi, affichée

@@ -17,7 +17,7 @@ Food Facts). Règles appliquées ici, dans cet ordre :
    jamais retenue. Aucune fiche avec tous les mots : on retire les derniers mots, le premier reste (« glace
    vanille » → une glace) ; les noms anglais des fiches ne servent que si aucun nom français ne convient.
 2. Préférence Ciqual générique : Ciqual, puis USDA (génériques), puis Open Food Facts (seulement si aucun générique
-   ne convient, avec la même règle d'aliment simple sur le nom du produit).
+   ne convient, avec la même règle d'aliment simple sur le nom du produit, et jamais pour un aliment dit cru).
 3. État de préparation, demandé au modèle (`cuit`, `cru`, `boisson` : prête à boire, `autre` : ni cuit ni cru,
    comme le pain ou le fromage) ou lu dans le nom (« grillé », « vapeur », « cru ») : la fiche du même état
    d'abord ; sans état dit, la règle du catalogue (`recherche.py`) : cuit d'abord, sauf fruits et légumes (cru
@@ -29,9 +29,15 @@ Food Facts). Règles appliquées ici, dans cet ordre :
    « brouillés »), les conserves et surgelés derrière, une fiche « (aliment moyen) » de Ciqual devant ses voisines,
    le nom le plus court.
 
+Les mots se comparent au singulier et au masculin (« carottes » = « Carotte », « grec » = « grecque ») ; les exemples
+entre parenthèses ne comptent que dans la tête (« Biscuit…, fourré aux fruits (ex : orange, cerise…) » n'est pas une
+cerise) ; une forme entre parenthèses (« (à la farine T150) ») n'est pas la forme de l'aliment.
+
 Rien de sûr (aucune fiche ne passe la règle 1) : None ; l'écran de vérification demande de choisir l'aliment, en un
 toucher. Mesure sur le vrai catalogue : tests/noms_photo.py, tests/test_v6_correctifs.py (preuves :
-/opt/data/merlin_data/preuves/lot-web-v6/correctifs_t_80e4c39d/).
+/opt/data/merlin_data/preuves/lot-web-v6/correctifs_t_80e4c39d/) : 100 % sur les noms de réglage, 84 à 87 % sur des
+noms neufs mesurés une fois. Limite connue : un ingrédient écrit après la première virgule (« …, nappée de chocolat »,
+« …, au caramel ») ne pèse pas dans l'ordre des fiches.
 """
 from __future__ import annotations
 
@@ -90,9 +96,16 @@ def _norm(texte: Optional[str]) -> str:
     return stockage.normaliser(t)
 
 
+# féminins irréguliers ramenés au masculin, des deux côtés (« yaourt grec » = « Yaourt à la grecque »)
+_FEMININS = {"grecque": "grec", "grecques": "grec", "blanche": "blanc", "blanches": "blanc", "fraiche": "frais",
+             "fraiches": "frais", "douce": "doux", "douces": "doux", "longue": "long", "longues": "long"}
+
+
 def singulier(m: str) -> str:
     """Forme comparée d'un mot (appliquée des deux côtés) : « carottes » = « carotte », « poireaux » = « poireau ».
     Un mot de 3 lettres ou moins ne bouge pas (« jus », « riz », « thé »)."""
+    if m in _FEMININS:
+        return _FEMININS[m]
     if len(m) > 4 and m.endswith(("eaux", "oux", "eux")):
         return m[:-1]
     if len(m) > 3 and m.endswith("s") and not m.endswith("ss"):
@@ -110,13 +123,15 @@ def _neutre(m: str) -> bool:
 
 class Fiche:
     """Ce qu'il faut savoir d'un nom de générique pour le rapprochement."""
-    __slots__ = ("d", "tete", "tete_coeur", "poids_trop", "seg1", "paren", "tous", "etat", "forme", "moyen", "fl",
-                 "langue", "texte")
+    __slots__ = ("d", "tete", "tete_coeur", "poids_trop", "seg1", "paren", "tous", "etat", "forme", "forme_hors",
+                 "moyen", "fl", "langue", "texte")
 
     def __init__(self, d: dict, nom: str, fl: bool, langue: int):
         texte = _norm(nom)
         self.d, self.fl, self.langue, self.texte = d, fl, langue, texte
-        self.paren = set(_mots(" ".join(re.findall(r"\(([^)]*)\)", texte))))
+        # exemples entre parenthèses : seulement ceux de la tête (« Pain blanc (par ex. : baguette…) ») ; ceux d'un
+        # segment suivant disent un ingrédient (« Biscuit…, fourré aux fruits (ex : orange, cerise…) »)
+        self.paren = set(_mots(" ".join(re.findall(r"\(([^)]*)\)", _premier_segment(texte)))))
         hors = re.sub(r"\([^)]*\)", " ", texte)
         bruts = [re.findall(r"\w+", s) for s in hors.split(",")]
         segments = [[singulier(m) for m in s if m not in _VIDES] for s in bruts]
@@ -154,7 +169,22 @@ class Fiche:
         else:
             self.etat = AUTRE
         self.forme = brut
+        # formes (poudre, farine…) hors parenthèses : « (à la farine T150) » précise le pain, ce n'en est pas la forme
+        self.forme_hors = set(re.findall(r"\w+", hors))
         self.moyen = "aliment moyen" in texte or "sans precision" in texte or "tout type" in texte
+
+
+def _premier_segment(texte: str) -> str:
+    """Le texte jusqu'à la première virgule hors parenthèses (la tête, avec ses parenthèses)."""
+    prof = 0
+    for i, c in enumerate(texte):
+        if c == "(":
+            prof += 1
+        elif c == ")":
+            prof = max(0, prof - 1)
+        elif c == "," and prof == 0:
+            return texte[:i]
+    return texte
 
 
 def lire_requete(nom: str, etat: Optional[str]) -> tuple[list[str], Optional[str], set]:
@@ -229,8 +259,8 @@ def _cle(f: Fiche, classe: int, q: list[str], voulu: Optional[str], dits: set) -
     boisson) écarte tôt ; un état seulement neutre (« Crêpe, nature » pour une crêpe dite cuite) ne départage qu'après
     les mots en trop : la crêpe nature passe devant la crêpe béchamel-champignon « cuite »."""
     qs = set(q)
-    forte = len((f.forme - qs) & _FORME_FORTE)
-    douce = len((f.forme - qs) & _FORME_DOUCE)
+    forte = len((f.forme_hors - qs) & _FORME_FORTE)
+    douce = len((f.forme_hors - qs) & _FORME_DOUCE)
     en_trop = sum(p for m, p in f.poids_trop.items() if m not in qs)
     neutres_dits = len({m for m in q if _neutre(m)} & f.tous)
     etats_dits = len({_lemme(m) for m in dits} & {_lemme(m) for m in f.forme})
@@ -303,8 +333,8 @@ class Rapprocheur:
         meilleurs = self.candidats(nom, etat, 1)
         if meilleurs:
             return meilleurs[0]
-        q, _, _ = lire_requete(nom, etat)
-        if not q:
+        q, voulu, _ = lire_requete(nom, etat)
+        if not q or voulu == CRU:  # un aliment cru (fruit, légume) n'est pas un produit emballé : « À choisir »
             return None
         for d in self.catalogue.chercher(" ".join(q), 30):
             if d.get("lot") in LOTS_GENERIQUES or d.get("energie_kcal") is None or douteuse(d):

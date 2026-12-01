@@ -22,11 +22,14 @@
     et pluriel comparés, état de préparation demandé au modèle (`etat` : cuit, cru, boisson, autre ; consigne : le
     nom de l'aliment principal, au singulier, comme une table de composition) et utilisé (« café » boisson → « Café,
     instantané, … prêt à boire », plus « Café, moulu »), Ciqual générique d'abord, règle du catalogue sans état dit
-    (cuit d'abord sauf fruits et légumes), rien de sûr : « À choisir ». Mesure sur le vrai catalogue en lecture
-    seule, vérités écrites avant : 83 noms courants (les 71 de la relecture et d'autres) **100 %** avec l'état
-    (89,2 % sans), 40 noms de contrôle jamais utilisés pour régler **100 %** (90 % sans) ; l'ancien rapprochement :
-    50,6 % et 67,5 %. Objectif de la carte : 90 %. L'écran de vérification reste la garantie (remplacer en un
-    toucher).
+    (cuit d'abord sauf fruits et légumes), rien de sûr : « À choisir » (jamais Open Food Facts pour un aliment dit
+    cru). Mesure sur le vrai catalogue en lecture seule, vérités écrites avant chaque mesure : 83 noms courants (les
+    71 de la relecture et d'autres) **100 %** avec l'état ; trois jeux de contrôle, chacun mesuré une fois avant
+    d'être utilisé : 35/40 (87,5 % ; trois des cinq échecs étaient des vérités mal écrites), 26/30 (86,7 %), puis,
+    jamais réglé, **27/32 (84,4 %)** ; l'ancien rapprochement : 50,6 %, 67,5 %, 56,7 % et 56,2 %. **Objectif de 90 %
+    atteint sur les noms de réglage, pas sur des noms neufs** (84 à 87 %) : reste connu, un ingrédient écrit après la
+    première virgule ne pèse pas (« Galette de riz soufflé, nappée de chocolat », « Riz au lait, au caramel »), et
+    « vin blanc » donne le mousseux. L'écran de vérification reste la garantie (remplacer en un toucher).
   - **I3, double toucher sur « Supprimer »** (deux aliments supprimés, un seul rendu) : une suppression à la fois ;
     après elle, la liste est inerte et ni « Supprimer » ni « Annuler » ne répondent pendant 600 ms (la garde de
     l'écran Santé) ; « Annuler » rend tout ce qui a été supprimé pendant que le bandeau est là (« 2 aliments
