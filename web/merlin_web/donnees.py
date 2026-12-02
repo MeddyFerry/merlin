@@ -732,7 +732,9 @@ class Donnees:
     #   sur l'objectif de base, jamais sur l'objectif réduit par un plan (T10) ;
     # - garde : 3 jours en excès sur 14 jours glissants, J compris : pas de plan, carte « Revoir mon objectif » (T8) ;
     # - premier jour du plan : aujourd'hui si le consommé du jour ≤ objectif de base − 300, sinon demain (T11) ;
-    # - un seul plan : un nouveau remplace l'ancien, dont le solde est abandonné ;
+    # - un seul plan : un nouveau remplace l'ancien, dont le solde est abandonné ; à l'acceptation, tout plan accepté
+    #   plus ancien, même fini, est clos (relecture t_c8ab9189, I4) et un plan ne se recalcule jamais quand un autre a
+    #   un jour aujourd'hui ou après : par jour, au plus un plan, au plus 300 kcal, jamais sous le plancher ;
     # - refus, expiration, annulation : jamais reproposé pour ce jour J (T7a) ;
     # - annulation : aujourd'hui et les jours à venir reviennent à l'objectif de base, les jours passés gardent le leur
     #   (T7b) ; « Annuler » juste après la décision (bandeau) l'efface, et un plan remplacé revient ;
@@ -762,7 +764,7 @@ class Donnees:
         return round(r[0] or 0.0)
 
     @staticmethod
-    def _plan_de(r: sqlite3.Row) -> list[dict]:
+    def _plan_de(r) -> list[dict]:
         """Jours du plan d'une décision, sans ceux d'après sa coupe (annulation, remplacement)."""
         try:
             plan = json.loads(r["plan"]) if r["plan"] else []
@@ -776,16 +778,30 @@ class Donnees:
     def _fenetre(debut: str) -> str:
         return (date.fromisoformat(debut) + timedelta(days=JOURS_MAX - 1)).isoformat()
 
+    def _a_venir(self, rangs, auj: str) -> set:
+        """Jours en excès des plans (acceptés ou coupés) qui ont un jour de réduction aujourd'hui ou après."""
+        return {r["jour_exces"] for r in rangs if r["decision"] in ("accepte", "annule")
+                and any(j["date"] >= auj and j.get("reduction", 0) > 0 for j in self._plan_de(r))}
+
     def _actualiser(self, cx: sqlite3.Connection, user_id: int, base: dict, aujourdhui: date) -> None:
         """Recalcul du plan en cours si le jour en excès ou le réglage a changé depuis son calcul (Fable : « Jour J
         modifié »). Ses jours passés restent ; une note du jour dit « mis à jour » ou « retiré » quand c'est J qui a
-        changé. Écrit seulement quand quelque chose change."""
+        changé. Écrit seulement quand quelque chose change. Un seul plan (relecture t_c8ab9189, I4) : un plan n'est
+        jamais recalculé quand un autre a un jour aujourd'hui ou après (sinon un plan court fini, sa fenêtre encore
+        ouverte, se rallongeait par-dessus le plan en cours)."""
         auj = aujourdhui.isoformat()
-        for r in cx.execute("SELECT * FROM rattrapage WHERE user_id = ? AND decision = 'accepte' AND debut IS NOT NULL",
-                            (user_id,)).fetchall():
+        # le plus récent d'abord : s'il court (ou repart), les plus anciens ne bougent plus
+        rangs = cx.execute("SELECT * FROM rattrapage WHERE user_id = ? ORDER BY le DESC, jour_exces DESC",
+                           (user_id,)).fetchall()
+        a_venir = self._a_venir(rangs, auj)
+        for r in rangs:
+            if r["decision"] != "accepte" or r["debut"] is None:
+                continue
             fin = self._fenetre(r["debut"])
             if fin < auj:
                 continue  # fenêtre passée : le plan ne bouge plus
+            if a_venir - {r["jour_exces"]}:
+                continue  # un autre plan court aujourd'hui ou après : celui-ci ne bouge pas
             try:
                 avant = json.loads(r["entrees"]) if r["entrees"] else {}
             except (TypeError, ValueError):
@@ -807,6 +823,8 @@ class Donnees:
             cx.execute("UPDATE rattrapage SET plan = ?, entrees = ?, note = ?, note_le = ? WHERE user_id = ? AND "
                        "jour_exces = ?", (json.dumps(nouveau), json.dumps(entrees), note, note_le, user_id,
                                           r["jour_exces"]))
+            if any(j["date"] >= auj and j["reduction"] > 0 for j in nouveau):
+                a_venir.add(r["jour_exces"])
 
     def _rangs_rattrapage(self, user_id: int, aujourdhui: date, profil: Optional[dict] = None):
         """(base, décisions) après actualisation du plan en cours ; base None sans réglage complet."""
@@ -924,7 +942,13 @@ class Donnees:
             if r["note_le"] == auj and r["note"] in ("mis_a_jour", "retire"):
                 out.append({"type": r["note"], "jour_exces": r["jour_exces"]})
             plan = [j for j in self._plan_de(r) if j["reduction"] > 0]
-            if (r["decision"] == "accepte" and plan and r["note"] != "retire"
+            # fini de lui-même hier : accepté, ou clos après sa fin par l'acceptation d'un autre plan (I4) ; pas un
+            # plan coupé en cours (annulé, remplacé), dont un jour au moins est à sa coupe ou après
+            entier = r["decision"] == "accepte" or (
+                r["decision"] == "annule" and r["coupe_au"] is not None and bool(plan)
+                and len(plan) == len([j for j in self._plan_de({"plan": r["plan"], "coupe_au": None})
+                                      if j["reduction"] > 0]))
+            if (entier and plan and r["note"] != "retire"
                     and (date.fromisoformat(plan[-1]["date"]) + timedelta(days=1)).isoformat() == auj):
                 out.append({"type": "fin", "jour_exces": r["jour_exces"]})
         return out
@@ -946,18 +970,27 @@ class Donnees:
         auj = aujourdhui.isoformat()
         with self.reserve.connexion() as cx, cx:
             self._utilisateur(cx, user_id)
-            if decision == "accepte" and p["remplace"]:
-                # un seul plan : l'ancien s'arrête aujourd'hui, son solde est abandonné ; ses jours passés restent
-                cx.execute("UPDATE rattrapage SET decision = 'annule', coupe_au = ? WHERE user_id = ? AND jour_exces = ? "
-                           "AND decision = 'accepte'", (auj, user_id, p["remplace"]))
+            clos = None
+            if decision == "accepte":
+                # un seul plan : l'ancien s'arrête aujourd'hui, son solde est abandonné ; ses jours passés restent.
+                # Relecture t_c8ab9189, I4 : tout plan accepté plus ancien dont la fenêtre de recalcul est encore
+                # ouverte est clos, même fini (sans jour à venir) : il ne se recalcule plus, ni ne se rallonge
+                # par-dessus celui-ci. « Annuler » juste après (defaire) le rend tel qu'il était.
+                ouverts = [r["jour_exces"] for r in cx.execute(
+                    "SELECT jour_exces, debut FROM rattrapage WHERE user_id = ? AND decision = 'accepte' AND "
+                    "jour_exces != ? ORDER BY le, jour_exces", (user_id, jour_exces.isoformat())).fetchall()
+                    if r["debut"] is None or self._fenetre(r["debut"]) >= auj or r["jour_exces"] == p["remplace"]]
+                for j in ouverts:
+                    cx.execute("UPDATE rattrapage SET decision = 'annule', coupe_au = ? WHERE user_id = ? AND "
+                               "jour_exces = ? AND decision = 'accepte'", (auj, user_id, j))
+                clos = p["remplace"] or (ouverts[-1] if ouverts else None)
             plan = [{"date": x["date"], "reduction": x["reduction"], "objectif_base": x["objectif_base"]}
                     for x in p["jours"]] if decision == "accepte" else None
             cx.execute("INSERT OR IGNORE INTO rattrapage(user_id, jour_exces, decision, debut, le, plan, entrees, "
                        "remplace) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                        (user_id, jour_exces.isoformat(), decision, p["debut"] if decision == "accepte" else None,
                         _maintenant(), json.dumps(plan) if plan else None,
-                        json.dumps(entrees) if decision == "accepte" and entrees else None,
-                        p["remplace"] if decision == "accepte" else None))
+                        json.dumps(entrees) if decision == "accepte" and entrees else None, clos))
         return p
 
     def annuler_rattrapage(self, user_id: int, jour_exces: date, aujourdhui: Optional[date] = None, *,

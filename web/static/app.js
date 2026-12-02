@@ -1773,6 +1773,25 @@
   }
   menu.addEventListener("click", (e) => { if (e.target === menu) fermeMenu(); }); // toucher le voile ferme
   $("#fermer-menu").addEventListener("click", fermeMenu);
+  // relecture t_c8ab9189, n3 : le menu se ferme dès le premier toucher (« Supprimer », « Dupliquer »…) ; le second
+  // toucher d'un double toucher tombe alors sur l'écran dessous (« + Ajouter à ce repas »), qui partait et emportait
+  // le bandeau « Annuler ». Ce second toucher ne fait rien s'il arrive dans la seconde, à moins de 30 px du premier ;
+  // un toucher ailleurs (« Annuler » du bandeau) répond tout de suite. Clavier (detail 0) : rien ne change.
+  const DOUBLE_MENU = { ms: 1000, px: 30 };
+  let toucherMenu = null, gardeMenu = null;
+  menu.addEventListener("click", (e) => { if (e.detail > 0) toucherMenu = { x: e.clientX, y: e.clientY }; }, true);
+  menu.addEventListener("close", () => {
+    gardeMenu = toucherMenu ? { ...toucherMenu, fin: performance.now() + DOUBLE_MENU.ms } : null;
+    toucherMenu = null;
+  });
+  window.addEventListener("click", (e) => {
+    const g = gardeMenu;
+    if (!g || menu.open || e.detail === 0) return;
+    if (performance.now() > g.fin) { gardeMenu = null; return; }
+    if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > DOUBLE_MENU.px) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
   menu.addEventListener("close", () => { const x = ligneDe(menuLigne); if (x) $(".ouvre-aliment", x).focus({ preventScroll: true }); });
   const ligneDe = (l) => (l ? $(`#repas-lignes [data-ligne="${l.id}"]`) : null);
   $("[data-menu=\"modifier\"]", menu).addEventListener("click", () => { const l = menuLigne; fermeMenu(); if (l) ouvreFiche(l); });
@@ -3591,7 +3610,16 @@
     const x = await api("POST", "/api/rattrapage/annuler", { jour_exces: j });
     if (etat.ecran === "jour" && etat.date === x.jour.date) { etat.jour = x.jour; rendJour(x.jour); }
     await majInfoRattrapage();
-    $("#annonce").textContent = "Rattrapage annulé. Objectifs revenus à la normale.";
+    // relecture t_c8ab9189, n4 : le message se voit, à la place du plan qui vient de partir (et reste lu)
+    const texte = "Rattrapage annulé. Objectifs revenus à la normale.";
+    const z = $("#infobulle-rattrapage");
+    if (z.hidden) {
+      z.textContent = "";
+      z.append(el("p", { class: "petit", id: "rattrapage-annule", tabindex: "-1", texte }));
+      z.hidden = false;
+      $("#rattrapage-annule").focus({ preventScroll: true });
+    }
+    $("#annonce").textContent = texte;
   }));
   // écran Semaine : « Rattrapage du 28/11 : 540 sur 1 080 kcal », quand un jour du plan est dans la semaine affichée
   async function majSemaineRattrapage(lundi) {
