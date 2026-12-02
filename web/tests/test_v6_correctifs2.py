@@ -14,6 +14,9 @@ aujourd'hui ou après. Rejoués : B3, la base qui passe de 1 900 à 1 700 pendan
 (sonde_rattrapage3), le plan retiré puis un autre accepté puis J recorrigé, et les 400 scénarios tirés de B6 (mêmes
 graines que la sonde de la relecture).
 
+n1 : le second nom d'une tête Ciqual « X ou Y » est reconnu (vrai catalogue, lecture seule ; écrit avant le code, rouge
+sur `991960a`).
+
   cd web && python3 -m unittest tests.test_v6_correctifs2 -v
 """
 import json
@@ -25,7 +28,8 @@ from unittest import mock
 from merlin_web import calcul
 from merlin_web.donnees import RattrapageImpossible
 
-from . import test_v6_serveur as v6s  # module : ses classes de test ne doivent pas être rejouées ici
+from . import test_v6_correctifs as v6c  # modules : leurs classes de test ne doivent pas être rejouées ici
+from . import test_v6_serveur as v6s
 
 SAUMON = v6s.SAUMON
 
@@ -256,6 +260,67 @@ class PlansQuiNeSEmpilentPas(v6s.Base):
                 if len(self.a_venir(auj)) > 1:
                     violations.append((s, pas, "plusieurs plans à venir", self.a_venir(auj)))
         self.assertEqual(violations, [])
+
+
+@unittest.skipUnless(v6c.CATALOGUE_REEL.is_file(), f"catalogue réel absent : {v6c.CATALOGUE_REEL}")
+class SecondNomDUneTete(unittest.TestCase):
+    """n1 de la relecture t_c8ab9189 : une tête Ciqual « X ou Y » (« Châtaigne ou marron », « Sandwich grec ou kebab »)
+    a deux noms pour le même aliment ; le second n'était pas reconnu (sonde_ou : 21 sur 76), et le nom partait vers un
+    plat qui le contient (kebab → « Sauce kebab », 433 kcal au lieu de 232). Vrai catalogue, lecture seule."""
+
+    @classmethod
+    def setUpClass(cls):
+        from merlin_catalogue import stockage
+        from merlin_web.rapprochement import Rapprocheur
+        from merlin_web.recherche import Catalogue
+        cls.normaliser = staticmethod(stockage.normaliser)
+        cls.cat = Catalogue(v6c.CATALOGUE_REEL)
+        cls.r = Rapprocheur(cls.cat)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.cat.fermer()
+
+    def tete(self, nom, etat):
+        a = self.r.rapprocher(nom, etat)
+        self.assertIsNotNone(a, nom)
+        return self.normaliser(a["nom"]).replace("œ", "oe")
+
+    def test_1_noms_courants(self):
+        for nom, etat, tete in (("kebab", "autre", "sandwich grec ou kebab"), ("crème glacée", "autre", "glace ou creme glacee"),
+                                ("colin", "cru", "lieu jaune ou colin"), ("colin", "cuit", "lieu jaune ou colin"),
+                                ("pâté impérial", "cuit", "nem ou pate imperial"), ("blettes", "cuit", "bette ou blette")):
+            with self.subTest(nom=nom, etat=etat):
+                self.assertTrue(self.tete(nom, etat).startswith(tete), self.tete(nom, etat))
+
+    def test_2_la_tete_directe_passe_devant(self):
+        """Le second nom ne passe qu'après une fiche dont la tête commence par l'aliment, et seulement pour deux noms
+        courts (« Sauce au fromage pour risotto ou pâtes » n'est pas une autre façon de dire « pâtes »)."""
+        self.assertTrue(self.tete("pâtes", "cuit").startswith("pates seches"))
+        self.assertTrue(self.tete("semoule", "cuit").startswith("semoule ou graine de couscous"))
+        self.assertTrue(self.tete("lait fermenté", "autre").startswith("lait fermente"))
+
+    def test_3_toutes_les_tetes_x_ou_y(self):
+        """La sonde de la relecture (sonde_ou.py), en test : chaque second nom des têtes Ciqual « X ou Y » (un ou deux
+        mots chacun), demandé dans l'état de sa fiche. 21 sur 76 avant ; plancher mesuré : 63."""
+        import re
+        vus, total, bons = set(), 0, 0
+        for (d, *_), (nom_fr, _en) in zip(self.cat.generiques, self.cat.noms_generiques):
+            if not nom_fr or not d["cle"].startswith("ciqual:"):
+                continue
+            tete = nom_fr.split(",")[0].split("(")[0].strip()
+            m = re.fullmatch(r"([\w'’-]+(?: [\w'’-]+)?) ou ([\w'’-]+(?: [\w'’-]+)?)", tete)
+            if not m or m.group(2).lower() in vus:
+                continue
+            vus.add(m.group(2).lower())
+            bas = nom_fr.lower()
+            etat = ("cru" if re.search(r"\bcrue?s?\b", bas) else "cuit" if re.search(r"cuit|bouilli|grill|rôti|frit", bas)
+                    else "autre")
+            a = self.r.rapprocher(m.group(2), etat)
+            total += 1
+            bons += bool(a) and a["nom"].split(",")[0].split("(")[0].strip() == tete
+        self.assertEqual(total, 76)
+        self.assertGreaterEqual(bons, 63)
 
 
 if __name__ == "__main__":
