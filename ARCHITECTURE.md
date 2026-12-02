@@ -400,7 +400,10 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   toucher pendant qu'une suppression est en route est ignoré ; après elle, la liste a bougé (la ligne du dessus arrive
   sous le doigt, le bandeau pousse la liste) : la liste est inerte et ni « Supprimer » ni « Annuler » ne répondent
   pendant `GARDE_TOUCHER` (600 ms, la garde de l'écran Santé) ; « Annuler » rend tout ce qui a été supprimé pendant
-  que le bandeau est là (« 2 aliments supprimés »).
+  que le bandeau est là (« 2 aliments supprimés »). Menu de l'appui long (second tour, relecture t_c8ab9189, n3) :
+  il se ferme au premier toucher ; le second toucher d'un double toucher, s'il arrive dans la seconde à moins de 30 px
+  du premier, ne fait rien (« + Ajouter à ce repas » ne s'ouvre plus et le bandeau « Annuler » reste) ; un toucher
+  ailleurs répond tout de suite, le clavier n'est pas concerné.
 - **Modifier, déplacer, dupliquer** : `PATCH /api/journal/<id> {quantite?, repas?, jour?, prevu?}` (jour : jusqu'à
   13 jours devant ; un jour à venir rend la ligne prévue, un jour passé la confirme ; `prevu: true` rend prévue une
   ligne d'aujourd'hui, jamais d'un jour passé : c'est l'« Annuler » d'une modification, correctifs v6, m4) rend
@@ -431,8 +434,14 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   Rien de sûr : `aliment` vide, l'écran demande de choisir. Mesure sur le vrai catalogue (lecture seule) :
   `tests/noms_photo.py`, 83 noms de réglage (100 % avec l'état) et trois jeux de contrôle mesurés une fois chacun
   avant usage : 87,5 %, 86,7 % puis 84,4 % (jamais réglé) ; l'ancien `_rapproche` : 50,6 % sur les noms de réglage,
-  56 à 68 % sur les contrôles. Limite connue : un ingrédient écrit après la première virgule (« …, nappée de
-  chocolat », « …, au caramel ») ne pèse pas dans le choix. Preuves `preuves/lot-web-v6/correctifs_t_80e4c39d/`. `GET /api/photo` dit si le scan est actif (l'appli le sait avant le toucher : Safari n'ouvre l'appareil
+  56 à 68 % sur les contrôles. Second tour (relecture t_c8ab9189, n1) : le second nom d'une tête « X ou Y » de deux
+  noms courts (« Châtaigne ou marron », « Sandwich grec ou kebab ») est reconnu comme l'aliment, après les têtes qui
+  commencent par lui (classe 5 de `_classe`) ; seuls ses mots comptent en trop. Sonde de la relecture : 21 → 63
+  sur 76 ; jeu neuf de la relecture : 41 → 43 sur 45 ; les autres jeux ne bougent pas. Limites connues : un
+  ingrédient écrit après la première virgule (« …, nappée de chocolat », « …, au caramel ») ne pèse pas dans le
+  choix ; sans fiche qui ait tous les mots, le repli sur le premier mot peut rendre un autre aliment au lieu de « À
+  choisir » (« lait d'amande » → lait de vache, n2) ; un état mal dit par le modèle n'est pas rattrapé ; une tête
+  directe passe devant le second nom (« marron » → « Marron glacé »). Preuves `preuves/lot-web-v6/correctifs_t_80e4c39d/`. `GET /api/photo` dit si le scan est actif (l'appli le sait avant le toucher : Safari n'ouvre l'appareil
   photo que dans le geste). `POST /api/journal/lot {lignes: [{cle, quantite}], repas, jour, lot, origine}` écrit le
   plat d'un coup, tout ou rien (20 lignes au plus ; un réessai du même `lot` rend les mêmes lignes). Côté appli, la
   photo est réduite à 1 600 px (JPEG 0,82, orientation appliquée par `createImageBitmap`) avant l'envoi, affichée
@@ -482,7 +491,12 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   déclenche rien, T10) ; garde (`GARDE_CYCLE`) : 3 jours en excès sur 14 jours glissants, J compris, pas de plan et
   la carte « Revoir mon objectif » (T8) ; premier jour du plan : aujourd'hui si le consommé du jour ≤ objectif de
   base − 300, sinon demain (T11) ; un seul plan : un nouveau remplace l'ancien, dont le solde est abandonné (ses jours
-  passés gardent leur objectif) ; refus, expiration, annulation : jamais reproposé pour ce jour (T7a) ; annulation :
+  passés gardent leur objectif) ; second tour (relecture t_c8ab9189, I4) : à l'acceptation, tout plan accepté plus
+  ancien dont la fenêtre de recalcul est encore ouverte est clos (`coupe_au` = ce jour, même s'il est fini ; colonne
+  `remplace` du nouveau pour que l'« Annuler » du bandeau le rende) et un plan ne se recalcule jamais quand un autre a
+  un jour aujourd'hui ou après : par jour, au plus un plan, au plus 300 kcal retirées, jamais sous le plancher
+  (invariants vérifiés sur l'état de l'appli, `tests/test_v6_correctifs2.py`, 400 scénarios tirés compris) ; la fin
+  d'un plan clos après son dernier jour reste dite ; refus, expiration, annulation : jamais reproposé pour ce jour (T7a) ; annulation :
   aujourd'hui et les jours à venir reviennent à l'objectif de base, les jours passés gardent le leur (T7b, colonne
   `coupe_au`) ; jour J modifié : recalcul avec `deja_rattrape` = réductions des jours de plan passés et `jours_max` =
   jours restants de la fenêtre de 4 jours, sous le seuil le plan est retiré (T7c, T7d) ; même recalcul si le poids,
@@ -494,7 +508,9 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   exces_kcal, kg, jours_parcours, jours, rattrape, abandonne, remplace…), actif, actifs, notes (mis_a_jour, retire,
   fin), plancher}` ; `POST /api/rattrapage {jour_exces, decision: accepte|refuse|vu}` (409 pour « accepte » sans
   plan) ; `POST /api/rattrapage/annuler {jour_exces, defaire?}` (`defaire` : l'« Annuler » du bandeau ; la
-  proposition revient, un plan remplacé aussi). Objectif ajusté (`donnees.ajustements_jours`) : `GET /api/jour` rend
+  proposition revient, un plan remplacé ou clos aussi). Après « Annuler le rattrapage » dans « Comment Merlin
+  calcule », « Rattrapage annulé. Objectifs revenus à la normale. » s'écrit à la place du plan et reste dit au lecteur
+  d'écran (n4). Objectif ajusté (`donnees.ajustements_jours`) : `GET /api/jour` rend
   `cible_kcal` ajustée, `cible_base_kcal`, `ajustement_kcal` et `rattrapages` [{jour_exces, kcal, jour_n,
   jours_total}] ; Semaine, journal et export aussi. Libellés et texte de « Comment Merlin calcule » : ceux de Fable,
   mot pour mot (commentaire 2/3), sauf la phrase du plan quand les réductions diffèrent d'un jour à l'autre

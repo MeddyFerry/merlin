@@ -3,6 +3,42 @@
 ## [Non publié]
 
 ### Corrigé
+- 2026-12-02 — **Correctifs v6, second tour** (ordre de Meddy du 02/12, « Déploie la v6 » ; carte `t_a5591a2e`,
+  branche `lot-web-v6`) : relecture en aveugle `t_c8ab9189` (refusée : I4, n1 à n6). Tests d'abord (`a60cdf0` :
+  `web/tests/test_v6_correctifs2.py`, `test_parcours_v6_correctifs2.py`, `noms_photo.py` ; `3a10960` pour n1), rouges
+  sur le code de `6b9d580` et de `991960a` (preuves `preuves/lot-web-v6/correctifs2_t_a5591a2e/`) :
+  - **I4, deux plans de rattrapage empilés** (objectif à 1 260 kcal pour un plancher de 1 530, −540 kcal par jour) :
+    un plan court fini gardait sa fenêtre de recalcul ouverte et se rallongeait par-dessus le plan en cours quand son
+    jour J était corrigé à la hausse, quand l'objectif de base baissait, ou après avoir été retiré puis ranimé. À
+    l'acceptation d'un plan, tout plan accepté plus ancien dont la fenêtre est ouverte est clos (même fini ; l'« Annuler
+    » du bandeau le rend) ; un plan ne se recalcule jamais quand un autre a un jour aujourd'hui ou après ; la fin d'un
+    plan clos après son dernier jour reste dite. Invariants de Fable vérifiés sur l'état de l'appli, jour par jour (au
+    plus un plan, au plus 300 kcal retirées, jamais sous max(1 500, dépense − 1 000), un seul plan avec un jour à
+    venir) : B3, la base qui passe de 1 900 à 1 700, le plan retiré puis remplacé, les 400 scénarios de B6 (0
+    violation, 6 avant), R4 à l'écran aux deux formats (1 530 à manger, la puce ne nomme qu'un plan : n5 disparaît).
+  - **n1, second nom d'une tête « X ou Y »** (« Châtaigne ou marron », « Sandwich grec ou kebab ») : reconnu comme
+    l'aliment, après les têtes qui commencent par lui, pour deux noms courts seulement (« Sauce au fromage pour risotto
+    ou pâtes » n'en est pas). kebab → « Sandwich grec ou kebab » (232 kcal, plus « Sauce kebab » à 433), crème glacée
+    → « Glace ou crème glacée », colin → « Lieu jaune ou colin », pâté impérial → « Nem ou pâté impérial », blettes →
+    « Bette ou blette ». Sonde de la relecture (`sonde_ou`, en test) : 21 → 63 sur 76. Jeu neuf du relecteur :
+    41 → 43 sur 45 (95,6 %) ; ses deux gains (colin, blettes) étaient cités par la relecture, ce jeu n'est donc plus
+    aveugle pour cette règle. NOMS 83/83, CONTROLE 40/40, CONTROLE_2 28/30, CONTROLE_3 29/32, variantes 14/14 :
+    inchangés.
+  - **n3, menu de l'appui long → « Supprimer » touché deux fois** : le second toucher, dans la seconde et à moins de
+    30 px du premier, ne fait plus rien (il ouvrait « + Ajouter à ce repas » et le bandeau « Annuler » se perdait) ;
+    un toucher ailleurs répond tout de suite. Sonde de la relecture : 8 cas sur 8 conformes (150 à 700 ms, deux
+    formats).
+  - **n4** : « Rattrapage annulé. Objectifs revenus à la normale. » s'écrit dans « Comment Merlin calcule », à la
+    place du plan, et reste dit au lecteur d'écran.
+  - **n6** : deux vérités mal écrites de CONTROLE_3 (« madeleine », « brioche ») corrigées dans `noms_photo.py`, sans
+    toucher au code : 29/32, plancher du test relevé d'autant.
+  - **Limites connues, non corrigées** (n2 et restes de n1, l'écran de vérification reste la garantie : l'aliment se
+    remplace en un toucher) : sans fiche qui ait tous les mots, le repli sur le premier mot peut rendre un autre
+    aliment au lieu de « À choisir » (« lait d'amande » → lait de vache, 48 kcal au lieu de 36) ; un état mal dit par
+    le modèle n'est pas rattrapé (pâtes dites « autre » → « Pâte de fruits ») ; une tête directe passe devant le
+    second nom (« marron » → « Marron glacé », 320 kcal au lieu de 145) ; un ingrédient après la première virgule ne
+    pèse pas. Corriger le repli demande de changer le cœur du choix et de remesurer tous les jeux : laissé pour un
+    prochain lot.
 - 2026-12-01 — **Correctifs du lot web v6** (ordre de Meddy du 01/12 soir, carte `t_80e4c39d`, branche `lot-web-v6`) :
   relecture en aveugle `t_ca680d84` et règle du rattrapage tranchée par Fable (`t_09b2930e`). Tests d'abord
   (`15d57bd` : `web/tests/test_v6_correctifs.py`, `test_parcours_v6_correctifs.py`, `noms_photo.py` ; `test_v6_calcul`,
