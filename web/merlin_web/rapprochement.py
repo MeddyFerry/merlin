@@ -123,7 +123,7 @@ def _neutre(m: str) -> bool:
 
 class Fiche:
     """Ce qu'il faut savoir d'un nom de générique pour le rapprochement."""
-    __slots__ = ("d", "tete", "tete_coeur", "poids_trop", "seg1", "paren", "tous", "etat", "forme", "forme_hors",
+    __slots__ = ("d", "tete", "tete_coeur", "poids_trop", "alts", "seg1", "paren", "tous", "etat", "forme", "forme_hors",
                  "moyen", "fl", "langue", "texte")
 
     def __init__(self, d: dict, nom: str, fl: bool, langue: int):
@@ -155,6 +155,19 @@ class Fiche:
             if m in _VIDES or m in _INDICES_CUIT or m in _INDICES_CRU or _neutre(s):
                 continue
             self.poids_trop[s] = max(poids, self.poids_trop.get(s, 0))
+        # « Châtaigne ou marron », « Sandwich grec ou kebab » : chaque nom de la tête autour de « ou » est l'aliment
+        self.alts: list[list[str]] = []
+        if "ou" in (bruts[0] if bruts else []):
+            part: list[str] = []
+            for m in bruts[0] + ["ou"]:
+                if m == "ou":
+                    if part:
+                        self.alts.append(part)
+                    part = []
+                elif m not in _VIDES:
+                    part.append(singulier(m))
+            if any(len(a) > 2 for a in self.alts):  # « Sauce au fromage pour risotto ou pâtes » : pas deux noms
+                self.alts = []
         self.seg1 = segments[1] if len(segments) > 1 else []
         self.tous = set(_mots(texte))
         brut = set(re.findall(r"\w+", texte))
@@ -212,8 +225,9 @@ def lire_requete(nom: str, etat: Optional[str]) -> tuple[list[str], Optional[str
 def _classe(f: Fiche, q: list[str]) -> Optional[int]:
     """0 : la tête contient tous les mots cherchés et commence par le premier ; 1 : la tête commence par l'aliment,
     les autres mots sont plus loin (« Poulet, filet… ») ; 2 : « Catégorie, aliment » ; 3 : exemple entre
-    parenthèses ; 4 : plusieurs mots, tous dans la tête, l'un d'eux en tête (le plat lui-même) ; None : un ingrédient
-    d'autre chose, ou absent. Les mots neutres cherchés (« nature ») ne décident pas de la classe."""
+    parenthèses ; 4 : plusieurs mots, tous dans la tête, l'un d'eux en tête (le plat lui-même) ; 5 : le second nom
+    d'une tête « X ou Y » (« Châtaigne ou marron » pour « marron »), après les têtes qui commencent par l'aliment ;
+    None : un ingrédient d'autre chose, ou absent. Les mots neutres cherchés (« nature ») ne décident pas de la classe."""
     coeur = [m for m in q if not _neutre(m)] or q
     qs = set(coeur)
     if not qs <= f.tous:
@@ -224,12 +238,22 @@ def _classe(f: Fiche, q: list[str]) -> Optional[int]:
             return 0
         if qs <= set(f.tete) | set(f.seg1):  # « Poulet, filet… » ; pas « Escalope panée, …, dinde »
             return 1
+    if _alt(f, coeur) is not None:  # le second nom d'une tête « X ou Y » (relecture t_c8ab9189, n1), après la tête
+        return 5
     if len(f.tete) == 1 and f.seg1[:1] == coeur[:1] and qs <= set(f.seg1) | set(f.tete):
         return 2
     if coeur[0] in f.paren and qs <= f.paren | set(f.tete):
         return 3
     if len(coeur) > 1 and qs <= set(f.tete) and f.tete[:1] and f.tete[0] in qs:
         return 4
+    return None
+
+
+def _alt(f: Fiche, coeur: list[str]) -> Optional[list[str]]:
+    """Le nom d'après « ou » de la tête qui commence par l'aliment cherché et contient tous ses mots, ou None."""
+    for a in f.alts[1:]:
+        if a[:1] == coeur[:1] and set(coeur) <= set(a):
+            return a
     return None
 
 
@@ -262,10 +286,12 @@ def _cle(f: Fiche, classe: int, q: list[str], voulu: Optional[str], dits: set) -
     forte = len((f.forme_hors - qs) & _FORME_FORTE)
     douce = len((f.forme_hors - qs) & _FORME_DOUCE)
     en_trop = sum(p for m, p in f.poids_trop.items() if m not in qs)
+    if classe == 5:  # « X ou Y » cherché par Y : seuls les mots de Y comptent
+        en_trop = sum(1 for m in _alt(f, [m for m in q if not _neutre(m)] or q) if m not in qs and not _neutre(m))
     neutres_dits = len({m for m in q if _neutre(m)} & f.tous)
     etats_dits = len({_lemme(m) for m in dits} & {_lemme(m) for m in f.forme})
     pen = _penalite_etat(f, voulu)
-    return (0 if classe in (0, 1, 2, 4) else 1, pen == 2, f.d.get("rang", 9), forte, classe, en_trop, pen,
+    return (0 if classe in (0, 1, 2, 4, 5) else 1, pen == 2, f.d.get("rang", 9), forte, classe, en_trop, pen,
             -etats_dits - neutres_dits, douce, 0 if f.moyen else 1, len(f.tous), len(f.texte))
 
 
