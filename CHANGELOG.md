@@ -2,7 +2,183 @@
 
 ## [Non publié]
 
+### Corrigé
+- 2026-12-02 — **Correctifs v6, second tour** (ordre de Meddy du 02/12, « Déploie la v6 » ; carte `t_a5591a2e`,
+  branche `lot-web-v6`) : relecture en aveugle `t_c8ab9189` (refusée : I4, n1 à n6). Tests d'abord (`a60cdf0` :
+  `web/tests/test_v6_correctifs2.py`, `test_parcours_v6_correctifs2.py`, `noms_photo.py` ; `3a10960` pour n1), rouges
+  sur le code de `6b9d580` et de `991960a` (preuves `preuves/lot-web-v6/correctifs2_t_a5591a2e/`) :
+  - **I4, deux plans de rattrapage empilés** (objectif à 1 260 kcal pour un plancher de 1 530, −540 kcal par jour) :
+    un plan court fini gardait sa fenêtre de recalcul ouverte et se rallongeait par-dessus le plan en cours quand son
+    jour J était corrigé à la hausse, quand l'objectif de base baissait, ou après avoir été retiré puis ranimé. À
+    l'acceptation d'un plan, tout plan accepté plus ancien dont la fenêtre est ouverte est clos (même fini ; l'« Annuler
+    » du bandeau le rend) ; un plan ne se recalcule jamais quand un autre a un jour aujourd'hui ou après ; la fin d'un
+    plan clos après son dernier jour reste dite. Invariants de Fable vérifiés sur l'état de l'appli, jour par jour (au
+    plus un plan, au plus 300 kcal retirées, jamais sous max(1 500, dépense − 1 000), un seul plan avec un jour à
+    venir) : B3, la base qui passe de 1 900 à 1 700, le plan retiré puis remplacé, les 400 scénarios de B6 (0
+    violation, 6 avant), R4 à l'écran aux deux formats (1 530 à manger, la puce ne nomme qu'un plan : n5 disparaît).
+  - **n1, second nom d'une tête « X ou Y »** (« Châtaigne ou marron », « Sandwich grec ou kebab ») : reconnu comme
+    l'aliment, après les têtes qui commencent par lui, pour deux noms courts seulement (« Sauce au fromage pour risotto
+    ou pâtes » n'en est pas). kebab → « Sandwich grec ou kebab » (232 kcal, plus « Sauce kebab » à 433), crème glacée
+    → « Glace ou crème glacée », colin → « Lieu jaune ou colin », pâté impérial → « Nem ou pâté impérial », blettes →
+    « Bette ou blette ». Sonde de la relecture (`sonde_ou`, en test) : 21 → 63 sur 76. Jeu neuf du relecteur :
+    41 → 43 sur 45 (95,6 %) ; ses deux gains (colin, blettes) étaient cités par la relecture, ce jeu n'est donc plus
+    aveugle pour cette règle. NOMS 83/83, CONTROLE 40/40, CONTROLE_2 28/30, CONTROLE_3 29/32, variantes 14/14 :
+    inchangés.
+  - **n3, menu de l'appui long → « Supprimer » touché deux fois** : le second toucher, dans la seconde et à moins de
+    30 px du premier, ne fait plus rien (il ouvrait « + Ajouter à ce repas » et le bandeau « Annuler » se perdait) ;
+    un toucher ailleurs répond tout de suite. Sonde de la relecture : 8 cas sur 8 conformes (150 à 700 ms, deux
+    formats).
+  - **n4** : « Rattrapage annulé. Objectifs revenus à la normale. » s'écrit dans « Comment Merlin calcule », à la
+    place du plan, et reste dit au lecteur d'écran.
+  - **n6** : deux vérités mal écrites de CONTROLE_3 (« madeleine », « brioche ») corrigées dans `noms_photo.py`, sans
+    toucher au code : 29/32, plancher du test relevé d'autant.
+  - **Limites connues, non corrigées** (n2 et restes de n1, l'écran de vérification reste la garantie : l'aliment se
+    remplace en un toucher) : sans fiche qui ait tous les mots, le repli sur le premier mot peut rendre un autre
+    aliment au lieu de « À choisir » (« lait d'amande » → lait de vache, 48 kcal au lieu de 36) ; un état mal dit par
+    le modèle n'est pas rattrapé (pâtes dites « autre » → « Pâte de fruits ») ; une tête directe passe devant le
+    second nom (« marron » → « Marron glacé », 320 kcal au lieu de 145) ; un ingrédient après la première virgule ne
+    pèse pas. Corriger le repli demande de changer le cœur du choix et de remesurer tous les jeux : laissé pour un
+    prochain lot.
+- 2026-12-01 — **Correctifs du lot web v6** (ordre de Meddy du 01/12 soir, carte `t_80e4c39d`, branche `lot-web-v6`) :
+  relecture en aveugle `t_ca680d84` et règle du rattrapage tranchée par Fable (`t_09b2930e`). Tests d'abord
+  (`15d57bd` : `web/tests/test_v6_correctifs.py`, `test_parcours_v6_correctifs.py`, `noms_photo.py` ; `test_v6_calcul`,
+  `test_v6_serveur` et `test_parcours_v6` suivent la règle de Fable), rouges sur le code de `61031a5` (preuves
+  `preuves/lot-web-v6/correctifs_t_80e4c39d/`) :
+  - **I1, la clé du fournisseur au journal** : un fichier de clé à deux lignes (clé collée deux fois, commentaire,
+    CRLF) faisait lever `http.client` avec l'en-tête entier, rattrapé par le filet du serveur qui écrivait la trace,
+    clé comprise. Le fichier est lu en retirant BOM et blancs de fin ; une clé qui n'est pas une seule suite de
+    caractères ASCII imprimables sans blanc est refusée (« clé du fournisseur illisible ») sans être citée ni
+    envoyée ; toute autre panne de l'appel (réponse coupée, statut mal formé, en-tête refusé) devient un 502 qui ne
+    porte que le nom du type, levé hors du `except` ; une redirection n'est plus suivie (urllib gardait
+    `Authorization` vers l'autre hôte). Test : aucun morceau de 8 caractères de la clé dans le journal ni dans la
+    réponse, de bout en bout (fausse clé, port local fermé, aucun appel à OpenAI).
+  - **I2, rapprochement photo → catalogue** (environ un sur deux juste sur le vrai catalogue) : nouveau module
+    `merlin_web/rapprochement.py` : aliment simple (l'aliment reconnu est l'aliment principal de la fiche, jamais un
+    ingrédient d'un plat : « carottes » → « Carotte, cuite (aliment moyen) », plus « Boeuf aux carottes »), singulier
+    et pluriel comparés, état de préparation demandé au modèle (`etat` : cuit, cru, boisson, autre ; consigne : le
+    nom de l'aliment principal, au singulier, comme une table de composition) et utilisé (« café » boisson → « Café,
+    instantané, … prêt à boire », plus « Café, moulu »), Ciqual générique d'abord, règle du catalogue sans état dit
+    (cuit d'abord sauf fruits et légumes), rien de sûr : « À choisir » (jamais Open Food Facts pour un aliment dit
+    cru). Mesure sur le vrai catalogue en lecture seule, vérités écrites avant chaque mesure : 83 noms courants (les
+    71 de la relecture et d'autres) **100 %** avec l'état ; trois jeux de contrôle, chacun mesuré une fois avant
+    d'être utilisé : 35/40 (87,5 % ; trois des cinq échecs étaient des vérités mal écrites), 26/30 (86,7 %), puis,
+    jamais réglé, **27/32 (84,4 %)** ; l'ancien rapprochement : 50,6 %, 67,5 %, 56,7 % et 56,2 %. **Objectif de 90 %
+    atteint sur les noms de réglage, pas sur des noms neufs** (84 à 87 %) : reste connu, un ingrédient écrit après la
+    première virgule ne pèse pas (« Galette de riz soufflé, nappée de chocolat », « Riz au lait, au caramel »), et
+    « vin blanc » donne le mousseux. L'écran de vérification reste la garantie (remplacer en un toucher).
+    Règles générales du module (`Rapprocheur`, construit une fois par serveur, sous verrou, à la première photo) :
+    - mots comparés au singulier et au masculin (« yaourt grec » = « Yaourt à la grecque ») ;
+    - « filet de cabillaud », « escalope de dinde » : repli sur l'aliment quand le morceau n'a pas de fiche ;
+    - le mot après « ou » est un synonyme (« Yaourt ou lait fermenté ») ;
+    - « pâté » reste distinct de « pâte » ;
+    - « chips » = chips de pomme de terre ;
+    - exemples entre parenthèses comptés seulement dans la tête de la fiche : « Biscuit…, fourré aux fruits (ex :
+      orange, cerise…) » n'est plus une cerise ;
+    - une forme entre parenthèses n'est pas la forme de l'aliment : « Pain complet (à la farine T150) » n'est pas
+      une farine.
+
+    `merlin_web/recherche.py` : `Catalogue.noms_generiques`, les noms bruts (français, anglais) des génériques dans
+    l'ordre de `generiques`, chargés avec eux ; le rapprochement lit leurs segments. La recherche ne change pas.
+  - **I3, double toucher sur « Supprimer »** (deux aliments supprimés, un seul rendu) : une suppression à la fois ;
+    après elle, la liste est inerte et ni « Supprimer » ni « Annuler » ne répondent pendant 600 ms (la garde de
+    l'écran Santé) ; « Annuler » rend tout ce qui a été supprimé pendant que le bandeau est là (« 2 aliments
+    supprimés » → « 2 aliments sont revenus. »). Vérifié aux lignes 1, 2 et dernière, à 150, 300 et 500 ms, sur le
+    bouton de la ligne et sur le rouge révélé, aux deux formats.
+  - **Mineurs** : m1, « 1 jours » (la règle de Fable donne au moins 2 jours, et le texte accorde le nombre) ; m2,
+    l'excès se mesure toujours sur l'objectif de base (décision de Fable) ; m3, la corbeille se vide aussi à la
+    lecture d'un jour et à l'ouverture de la base ; m4, « Annuler » après la modification d'une ligne prévue la rend
+    prévue (`PATCH … {prevu: true}`, jamais pour un jour passé) ; m5, l'URL locale de la photo est révoquée même après
+    « Enregistrer » ; m6, après « Enregistrer au … », l'écran d'arrivée ne répond pas pendant 600 ms (un double
+    toucher n'ouvre plus « + Ajouter », « Annuler » reste) ; m7, un nom reconnu long et sans espace passe à la ligne.
+
+### Modifié
+- 2026-12-01 — **Rattraper un excès : règle tranchée par Fable** (carte `t_09b2930e`, décision finale ; carte
+  `t_80e4c39d`), qui remplace la règle provisoire du lot v6 : `calcul.plan_rattrapage` est sa fonction de référence
+  (`rattrapage_ref.py`, sha256 `6da23f8a…29f7`) reprise mot pour mot ; seuil 300 kcal sur l'objectif de base ; au
+  plus 300 kcal de moins par jour sur 2 à 4 jours ; plancher max(1 500, dépense − 1 000) (plus le métabolisme de
+  base : le profil « perdre » des tests, 1 812 kcal, se rattrape désormais à 282 kcal par jour) ; plafond de 1 % du
+  poids sur les 7 jours qui commencent au premier jour du plan ; moins de 200 kcal : pas de plan ; 3e excès en 14
+  jours : pas de rattrapage et « Revoir mon objectif » ; premier jour du plan aujourd'hui ou demain (T11) ; un seul
+  plan, un nouveau remplace l'ancien ; annulation : les jours passés gardent leur objectif ; jour J corrigé :
+  recalcul (`deja_rattrape`, `jours_max`), plan retiré sous le seuil ; protéines inchangées. Ses 14 cas, ses quatre
+  invariants (et 5 000 cas tirés au hasard) et ses 5 cas d'état de l'appli (T7a, T7b, T8, T10, T11) sont des tests.
+  Libellés et texte de « Comment Merlin calcule » de Fable, mot pour mot (« Rattraper en douceur » · « Reprendre
+  normalement », « Rattrapage en place jusqu'au … », « Objectif 1 530 kcal · rattrapage du 28/11 (−270), jour 2 sur
+  4 », « Rattrapage du 28/11 : 540 sur 1 080 kcal » sur la Semaine, « Annuler le rattrapage ? … » · « Garder le
+  plan », fin, refus, jour corrigé, plan remplacé), ses sources dans la feuille. Seul écart : quand les réductions
+  diffèrent d'un jour à l'autre (273 et 272), la phrase du plan dit « 272 à 273 kcal de moins par jour » (la sienne
+  suppose une réduction égale). Table `rattrapage` : le plan gardé jour par jour et ce qui l'a calculé (`plan`,
+  `entrees`), `coupe_au`, `remplace`, `note`, `note_le` (base du lot v6 : colonnes ajoutées à l'ouverture).
+
 ### Ajouté
+- 2026-12-01 — **Lot web v6** (demandes de Meddy du 01/12 sur Telegram, carte `t_c85a5502`, branche `lot-web-v6`
+  partie de `5dd215a`). Tests d'abord (`web/tests/test_v6_calcul.py`, `test_v6_serveur.py`, parcours navigateur
+  `test_parcours_v6.py` à 430 × 932 et 375 × 812), rouges sur `5dd215a` (preuves `preuves/lot-web-v6/`) :
+  - **Gestes sur un aliment d'un repas**, d'après les conventions établies (Apple HIG : Gestures, Lists and tables,
+    Swipe actions, menus contextuels ; WWDC 2018 « Designing Fluid Interfaces » ; Material 3 : Gestures, Swipe to
+    dismiss) : **toucher** → la fiche de l'aliment (quantité, kcal, protéines, lipides, glucides, source ; quantité,
+    repas et jour modifiables ; « Enregistrer » met à jour le repas et l'anneau, « Annuler » sur le bandeau) ;
+    **balayer vers la gauche** → « Supprimer » révélé en rouge (balayage complet : supprimé) ; **appui long** → menu
+    Modifier, Dupliquer, Déplacer vers…, Supprimer ; **tirer vers le bas** sur le jour → actualisé. Après une
+    suppression, « Supprimé · Annuler » 5 s : la ligne revient telle quelle (même identifiant, mêmes valeurs
+    enregistrées ; corbeille côté serveur, 10 minutes, puis vidée). Chaque geste a son alternative visible : la ligne
+    se touche (la fiche fait tout ce que fait le menu), « Supprimer » est sur chaque ligne (« Retirer » jusqu'ici ;
+    effacé le temps que le rouge est révélé, pour qu'il n'y en ait qu'un ; la ligne glisse d'un bord à l'autre de la
+    carte),
+    l'onglet « Jour » touché sur le jour l'actualise. Le geste commencé sur une ligne appartient à la ligne (le
+    balayage du jour l'ignore). Glisser-déposer vers un autre repas : écarté (un repas par écran, rien de fiable où
+    déposer sur un téléphone) ; « Déplacer vers… » le fait. Pas de double toucher (zoom de Safari, rien de standard).
+  - **Anneau en trois niveaux** : l'écart d'abord (« à manger », « au-dessus » ; maquette v3), puis à chaque toucher
+    ce qui est mangé, l'objectif du jour (« objectif ajusté » s'il l'est), et l'écart de nouveau ; trois points
+    disent le niveau, le nom du bouton et la zone vivante le disent à VoiceOver ; fondu de 0,22 s, aucun avec
+    « réduire les animations » ; le niveau revient à l'écart quand le jour change.
+  - **Photo d'un plat** : bouton appareil photo dans l'ajout (maquette v3, écran 12) et dans le repas (à côté de
+    « + Ajouter à ce repas », et sous Merlin qui a faim) : l'appareil photo s'ouvre tout de suite
+    (`capture=environment`), la galerie reste possible. La photo est réduite sur le téléphone (1 600 px, JPEG) et
+    envoyée une fois au module `reconnaissance`, qui ne rend que {nom, quantité en g ou ml, confiance} ; chaque nom
+    est rapproché du catalogue (Ciqual, puis USDA, puis OFF ; cuit d'abord sauf fruits et légumes) et les kcal et
+    macros viennent du catalogue, jamais du modèle (décision du 26/11). Écran de vérification (maquette v3,
+    écran 14) : quantité modifiable, aliment remplaçable ou à choisir, retiré, ajouté, total en direct, une action
+    principale « Enregistrer au midi · 542 kcal » (coupée tant qu'un aliment est à choisir : la raison est écrite
+    au-dessus, « Choisis « … » dans le catalogue, ou retire-le du plat. ») ; rien n'est écrit avant ; « Annuler » ensuite. Quand tout est
+    juste, 3 touchers : le bouton, le déclencheur de l'appareil photo, « Enregistrer au … » (mesuré par le parcours). Sans fournisseur : le bouton reste, l'écran dit
+    « Scan photo pas encore activé » et propose la recherche. La photo n'est gardée nulle part (ni fichier, ni base,
+    `store: false` chez le fournisseur) ; JPEG, PNG ou WEBP seulement (contenu vérifié), 4 Mio au plus.
+  - **Fournisseur de vision : OpenAI** (décision de Meddy du 01/12, transmise sur la carte) : Responses API, image
+    en entrée (data URL), sortie structurée JSON Schema `strict` ({nom, quantite, unite g|ml, confiance} seulement),
+    une seule requête par photo, 25 s au plus, aucune nouvelle tentative automatique, bibliothèque standard (urllib),
+    aucune dépendance ajoutée. Modèle par défaut **`gpt-6-luna`** : d'après la page officielle du modèle (consultée
+    le 01/12/2026), « le plus efficace, pour des tâches ciblées en volume », texte et image en entrée, sorties
+    structurées, 0,10 $ et 0,50 $ le million de jetons en entrée et en sortie : un modèle multimodal économique pour
+    une tâche courte et cadrée ; effort de raisonnement `low` (valeurs admises par la même page). Ce choix ne compare
+    pas toute la gamme : le modèle se change par `MERLIN_VISION_MODELE`. Réglages : `MERLIN_VISION_CLE_FICHIER`
+    (chemin du fichier de la clé, prévu `/opt/data/.config/merlin/openai_api_key`, droits 600, posé par Meddy ; la clé
+    n'est lue qu'au moment d'un appel, jamais affichée ni journalisée), `MERLIN_VISION_MODELE`,
+    `MERLIN_VISION_FOURNISSEUR` (`openai` ou `aucun`). Aucun appel réel pendant le lot : tests sur un faux
+    fournisseur et sur une fausse ouverture d'URL. Une panne du fournisseur n'écrit au journal du serveur
+    (« scan photo : … ») que sa nature : code HTTP, type d'erreur réseau, statut de la réponse coupé à 20 caractères,
+    refus, sortie illisible ou absente, clé absente ; jamais la clé, l'image ni le texte de la réponse. L'écran dit
+    seulement « Merlin n'a pas pu analyser la photo. Réessaie, ou cherche l'aliment. » (502).
+  - **Rattraper un excès** : quand hier ou avant-hier dépasse son objectif (+ 5 %, comme l'anneau), une carte
+    propose une fois, sans reproche, « Rattraper sur les prochains jours ? » avec le plan ; `calcul.plan_rattrapage`
+    (fonction pure) répartit l'excès sur 2 à 4 jours, au plus 300 kcal de moins par jour, jamais sous le métabolisme
+    de base (Mifflin-St Jeor), le déficit de chaque semaine (lundi → dimanche) sous 1 % du poids (7 700 kcal/kg) ; ce
+    qui ne tient pas est laissé de côté, et la carte le dit. Accepter : objectifs ajustés (« Objectif ajusté −273 »
+    sous l'anneau, dans l'anneau, la Semaine, le journal et l'export), expliqués dans « Comment Merlin calcule », d'où
+    chaque rattrapage s'annule ; « Annuler » du bandeau défait la décision ; refuser ne change rien. Le plan suit le
+    jour en excès (recalculé à chaque lecture). Aucune dépense adaptative. Quand la cible est déjà sous le
+    métabolisme de base (profil « perdre » des tests : cible 1 812 kcal, métabolisme 1 840), rien ne peut se
+    rattraper : la carte le dit (« Compris »).
+  - API : `PATCH /api/journal/<id>` accepte `repas` et `jour` (et rend `avant`), `DELETE /api/journal/<id>` rend la
+    ligne, `POST /api/journal/restaurer`, `POST /api/journal/<id>/dupliquer`, `POST /api/journal/lot`, `GET` et
+    `POST /api/photo`, `GET` et `POST /api/rattrapage`, `POST /api/rattrapage/annuler` ; `GET /api/jour` rend
+    `cible_base_kcal`, `ajustement_kcal` et `rattrapages`. Schéma de la base : version 7 (`journal_corbeille`,
+    `rattrapage`). Coquille hors ligne `merlin-coquille-v10`.
+  - Deux anciens tests suivent le nouveau nom du bouton (« Supprimer ») : `test_parcours_retour` et
+    `test_parcours_v4_report` ; deux autres attendent le schéma 7 (`test_v4_sante`, `test_v5_service`) ;
+    `test_parcours_relecture_v2` (session perdue) attend que la page soit au repos avant de perdre la session : le
+    jour lit la proposition de rattrapage après son affichage, et cette lecture (401) rechargeait la page avant le
+    toucher du test (3 échecs sur 6 sans l'attente, 8 réussites sur 8 avec ; 6 sur 6 sur `5dd215a`).
 - 2026-11-27 — **Lot web v5** (demandes de Meddy du 27/11, carte `t_61c27ccd`, branche `lot-web-v5` partie de
   `bf10ce5`) : « retourner sur les jours précédents pour voir ce que j'ai mangé » et « ajouter des repas pour le
   lundi, le mardi… anticiper sur la semaine ». Tests rouges d'abord (`web/tests/test_v5_service.py`, parcours

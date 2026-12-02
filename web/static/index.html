@@ -228,6 +228,8 @@
       <ul class="bilan-liste" id="bilan-liste"></ul>
       <button class="bouton-carte" id="fermer-bilan">Fermer</button>
     </article>
+    <!-- lot web v6 : tirer vers le bas sur le jour l'actualise (l'onglet « Jour », touché sur le jour, aussi) -->
+    <p class="tirer" id="tirer" aria-hidden="true"><span class="tirer-rond"></span><span id="tirer-texte">Tire pour actualiser</span></p>
     <div class="jour-contenu" id="jour-contenu">
     <!-- le jour venu, un repas prévu demande doucement s'il a bien été mangé (lot web v5) -->
     <article class="carte a-confirmer" id="a-confirmer" aria-labelledby="t-a-confirmer" hidden>
@@ -235,21 +237,40 @@
       <h2 class="titre-carte" id="t-a-confirmer">Tu as bien mangé ça&nbsp;?</h2>
       <ul class="a-confirmer-liste" id="a-confirmer-liste"></ul>
     </article>
+    <!-- lot web v6 : un jour passé au moins 300 kcal au-dessus de son objectif, Merlin propose une fois, sans
+         reproche, d'en rattraper une partie ; libellés de Fable (carte t_09b2930e, commentaire 2/3), mot pour mot -->
+    <article class="carte rattrapage" id="rattrapage" aria-labelledby="t-rattrapage" hidden>
+      <p class="puce avenir"><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15 C 6 11, 8 11, 10.5 13.5 C 13 16, 15 15.5 17 12 L 20.5 7.5 M15.8 7.2 L 20.7 7.3 L 20.4 12"/></svg><span id="rattrapage-quand">Hier</span></p>
+      <h2 class="titre-carte" id="t-rattrapage">&nbsp;</h2>
+      <p class="petit encre-douce" id="rattrapage-texte"></p>
+      <p class="petit" id="rattrapage-plan" hidden></p>
+      <p class="petit encre-douce" id="rattrapage-abandon" hidden></p>
+      <p class="petit encre-douce" id="rattrapage-remplace" hidden></p>
+      <div class="rattrapage-actions">
+        <button type="button" class="bouton-carte" data-rattrapage="revoir" hidden>Revoir mon objectif</button>
+        <button type="button" class="bouton-carte" data-rattrapage="accepte">Rattraper en douceur</button>
+        <button type="button" class="bouton-carte" data-rattrapage="refuse">Reprendre normalement</button>
+        <button type="button" class="bouton-carte" data-rattrapage="vu" hidden>OK</button>
+      </div>
+    </article>
     <div class="anneau-cadre">
     <button type="button" class="fleche-jour" id="jour-precedent" aria-label="Jour d'avant">‹</button>
-    <div class="anneau" id="anneau">
+    <!-- lot web v6 : l'anneau se touche ; il dévoile pas à pas l'écart, le mangé, l'objectif, puis l'écart de nouveau -->
+    <button type="button" class="anneau" id="anneau" data-niveau="0" aria-describedby="anneau-aide">
       <svg width="250" height="250" viewBox="0 0 250 250" aria-hidden="true">
         <circle class="fond" cx="125" cy="125" r="112" fill="none" stroke-width="12"/>
         <circle class="arc" id="arc" cx="125" cy="125" r="112" fill="none" stroke-width="12" stroke-linecap="round" stroke-dasharray="704" stroke-dashoffset="704"/>
       </svg>
-      <div class="centre"><b class="num" id="reste">—</b><span class="gris" id="reste-libelle">à manger</span></div>
-    </div>
+      <span class="centre" aria-hidden="true"><b class="num" id="reste">—</b><span class="gris" id="reste-libelle">à manger</span><span class="niveaux"><i class="on"></i><i></i><i></i></span></span>
+    </button>
+    <span class="sr" id="anneau-aide">Touche l'anneau pour voir ce que tu as mangé, puis ton objectif du jour.</span>
     <button type="button" class="fleche-jour" id="jour-suivant" aria-label="Jour d'après">›</button>
     </div>
     <!-- moment 4 : cible atteinte à ± 5 % (anneau menthe) ; moment 3 : protéines atteintes (badge menthe) -->
     <div class="etats">
       <p class="puce succes etat-anneau" id="etat-anneau" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 L 10 17 L 19 7"/></svg>Cible atteinte</p>
       <p class="puce avenir" id="puce-prevu" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7.5 C 5 6.4, 5.6 5.8, 6.7 5.8 L 17.3 5.8 C 18.4 5.8, 19 6.4, 19 7.5 L 19 18 C 19 19.1, 18.4 19.6, 17.3 19.6 L 6.7 19.6 C 5.6 19.6, 5 19.1, 5 18 Z M5 10 L 19 10 M9 4 L 9 7.4 M15 4 L 15 7.4"/></svg>Jour à venir : tu prévois</p>
+      <button type="button" class="puce ajuste" id="puce-ajuste" data-info aria-haspopup="dialog" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8 C 8 8, 11 9.5, 13.5 12 C 16 14.5, 17.5 16, 20 16 M16.5 19.2 L 20.3 16 L 16.8 12.6"/></svg><span id="puce-ajuste-texte">Objectif ajusté</span></button>
       <span class="puce succes" id="badge-proteines" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 L 10 17 L 19 7"/></svg>Protéines atteintes</span>
     </div>
     <!-- hub du jour (lot web v4) : protéines, lipides, glucides, dépense active, pas, poids ; posé par app.js -->
@@ -279,9 +300,11 @@
     <div class="champ">
       <input id="recherche" type="search" placeholder="saumon…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Chercher un aliment" aria-describedby="aide-recherche">
       <button type="button" class="effacer" data-efface="recherche" aria-label="Effacer" hidden>×</button>
+      <button class="rond" id="ouvre-photo" type="button" aria-label="Photo d'un plat"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
       <button class="rond" data-go="scan" aria-label="Scanner un code-barres"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5h3M17 5h3v2M20 17v2h-3M7 19H4v-2M7 9v6M10 9v6M13 9v6M16 9v6"/></svg></button>
     </div>
-    <p class="aide" id="aide-recherche">Un mot suffit : saumon, skyr, pain… ou scanne le code-barres.</p>
+    <p class="aide" id="aide-recherche">Un mot suffit : saumon, skyr, pain… ou scanne le code-barres, ou prends ton plat en photo.</p>
+    <button type="button" class="bouton lien" id="ouvre-galerie" hidden>Ou choisis une photo du plat dans ta galerie</button>
     <p class="detail etat-recherche" id="etat-recherche" aria-live="polite"></p>
     <p class="erreur" data-erreur="ajout" role="alert"></p>
     <!-- repas vide (lot web v4) : reprendre le même repas d'hier, un repas récent, un habituel ; un toucher pour
@@ -369,6 +392,7 @@
       <p class="faim-texte">Merlin a faim…</p>
       <p class="faim-sous">Rien de noté pour ce repas.</p>
       <button class="bouton plein" id="faim-ajouter">+ Ajouter un aliment</button>
+      <button class="bouton second" id="faim-photo"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Photo du plat</button>
     </div>
     <!-- repas prévu, jour venu (lot web v5) : « Tu as bien mangé ça ? », quantités modifiables -->
     <article class="carte a-confirmer" id="repas-confirmer" aria-labelledby="t-repas-confirmer" hidden>
@@ -380,8 +404,70 @@
     </article>
     <div id="repas-lignes" class="liste-repas carte"></div>
     <p class="erreur" data-erreur="repas" role="alert"></p>
-    <div class="bas collant" id="repas-bas"><button class="bouton plein" id="ajouter-au-repas">+ Ajouter à ce repas</button>
+    <p class="aide aide-gestes" id="aide-gestes">Touche un aliment pour sa fiche. Glisse-le vers la gauche pour le supprimer, appuie longtemps pour plus d'actions.</p>
+    <div class="bas collant" id="repas-bas"><div class="bas-ligne"><button class="bouton plein" id="ajouter-au-repas">+ Ajouter à ce repas</button>
+      <button class="rond rond-grand" id="photo-repas" aria-label="Photo du plat pour ce repas"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button></div>
       <button class="bouton second" id="copier-repas">Copier ce repas vers…</button></div>
+  </section>
+
+  <!-- FICHE D'UN ALIMENT (lot web v6) : ce qui est noté, modifiable (quantité, repas, jour) -->
+  <section class="screen" data-id="aliment" aria-labelledby="t-aliment">
+    <button class="retour" data-retour>‹ Retour</button>
+    <h1 class="nom-portion" id="t-aliment" tabindex="-1">&nbsp;</h1>
+    <p class="source" id="aliment-marque"></p>
+    <div class="saisie-grande"><input id="aliment-quantite" class="num" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="Quantité" aria-describedby="aliment-unite"><span id="aliment-unite">g</span></div>
+    <p class="unite"><b class="num kcal-portion" id="aliment-kcal">0</b> kcal</p>
+    <p class="macros-fiche"><span><b class="num" id="aliment-prot">—</b> g prot.</span><span><b class="num" id="aliment-lip">—</b> g lip.</span><span><b class="num" id="aliment-gluc">—</b> g gluc.</span></p>
+    <p class="source" id="aliment-source"></p>
+    <div class="repas-choix" role="group" aria-label="Repas">
+      <button class="pastille" data-aliment-repas="matin" aria-pressed="false">Matin</button>
+      <button class="pastille" data-aliment-repas="midi" aria-pressed="false">Midi</button>
+      <button class="pastille" data-aliment-repas="soir" aria-pressed="false">Soir</button>
+      <button class="pastille" data-aliment-repas="collation" aria-pressed="false">Collation</button>
+    </div>
+    <label class="champ-jour"><span>Jour</span><input type="date" id="aliment-jour" required></label>
+    <p class="erreur" data-erreur="aliment" role="alert"></p>
+    <div class="bas">
+      <button class="bouton plein" id="aliment-enregistrer">Enregistrer</button>
+      <div class="actions-fiche"><button class="bouton lien" id="aliment-dupliquer">Dupliquer</button><button class="bouton lien danger" id="aliment-supprimer">Supprimer</button></div>
+    </div>
+  </section>
+
+  <!-- PHOTO D'UN PLAT (lot web v6, maquette v3, écran 14) : l'IA reconnaît, le catalogue compte ; rien n'est écrit
+       avant « Enregistrer au … » ; la photo n'est pas gardée -->
+  <section class="screen" data-id="photo" aria-labelledby="t-photo">
+    <button class="retour" data-retour>‹ Retour</button>
+    <h1 class="titre titre-moyen" id="t-photo" tabindex="-1">Ton assiette</h1>
+    <div class="photo-cadre" id="photo-cadre" hidden><img id="photo-image" alt="Ta photo du plat"></div>
+    <p class="doux attente-photo" id="photo-attente" role="status" hidden>Merlin regarde ton assiette…</p>
+    <div class="carte photo-etat" id="photo-inactif" hidden>
+      <h2 class="titre-carte">Scan photo pas encore activé</h2>
+      <p class="petit">La reconnaissance des plats n'est pas encore branchée sur ce Merlin. Cherche l'aliment : un mot suffit.</p>
+    </div>
+    <div class="carte photo-etat" id="photo-panne" hidden>
+      <p id="photo-panne-texte"></p>
+      <button type="button" class="bouton-carte" id="photo-reprendre">Reprendre une photo</button>
+    </div>
+    <div id="photo-verif" hidden>
+      <p class="detail" id="photo-aide">Touche une quantité pour la corriger, « Remplacer » si Merlin s'est trompé.</p>
+      <ul class="photo-lignes carte" id="photo-lignes"></ul>
+      <button type="button" class="bouton lien" id="photo-ajouter">+ Ajouter un aliment</button>
+      <div class="repas-choix" role="group" aria-label="Repas">
+        <button class="pastille" data-photo-repas="matin" aria-pressed="false">Matin</button>
+        <button class="pastille" data-photo-repas="midi" aria-pressed="false">Midi</button>
+        <button class="pastille" data-photo-repas="soir" aria-pressed="false">Soir</button>
+        <button class="pastille" data-photo-repas="collation" aria-pressed="false">Collation</button>
+      </div>
+    </div>
+    <p class="erreur" data-erreur="photo" role="alert"></p>
+    <div class="bas collant">
+      <p class="aide photo-manque" id="photo-manque" role="status" hidden></p>
+      <button class="bouton magie" id="photo-enregistrer" aria-describedby="photo-manque" hidden>Enregistrer</button>
+      <button class="bouton plein" id="photo-chercher" hidden>Chercher un aliment</button>
+      <button class="bouton lien" id="photo-galerie" hidden>Choisir une photo de la galerie</button>
+    </div>
+    <input type="file" id="photo-camera" accept="image/*" capture="environment" hidden>
+    <input type="file" id="photo-fichier" accept="image/*" hidden>
   </section>
 
   <!-- COPIER CE REPAS VERS… (lot web v4) : autre repas, demain, ou plusieurs jours d'un coup (meal prep) -->
@@ -435,6 +521,8 @@
       <svg class="barres" id="barres" viewBox="0 0 330 150" role="img" aria-label="Calories de la semaine"></svg>
       <div class="grand num grand-moyen cercle" id="moyenne">—</div>
       <p class="unite" id="moyenne-texte">&nbsp;</p>
+      <!-- lot web v6 : le rattrapage en cours (Fable : « Rattrapage du 28/11 : 540 sur 1 080 kcal ») -->
+      <p class="petit semaine-rattrapage" id="semaine-rattrapage" hidden></p>
       <div id="semaine-liste" class="semaine-liste"></div>
     </div>
     <p class="erreur" data-erreur="semaine" role="alert"></p>
@@ -633,6 +721,29 @@
 <div class="toast" id="toast" role="status" hidden><p id="toast-texte"></p><button class="bouton lien" id="toast-annuler" type="button">Annuler</button></div>
 <p class="sr" id="annonce" role="status" aria-live="polite"></p>
 
+<!-- lot web v6 : appui long sur un aliment (Apple HIG, menus contextuels ; Material 3) ; chaque action est aussi dans
+     la fiche de l'aliment, qui s'ouvre d'un toucher -->
+<dialog class="feuille menu-aliment" id="menu-aliment" aria-labelledby="t-menu-aliment">
+  <div class="poignee" aria-hidden="true"></div>
+  <h2 id="t-menu-aliment" tabindex="-1">&nbsp;</h2>
+  <div class="menu-actions" id="menu-principal">
+    <button type="button" class="menu-ligne" data-menu="modifier">Modifier</button>
+    <button type="button" class="menu-ligne" data-menu="dupliquer">Dupliquer</button>
+    <button type="button" class="menu-ligne" data-menu="deplacer">Déplacer vers…</button>
+    <button type="button" class="menu-ligne danger" data-menu="supprimer">Supprimer</button>
+  </div>
+  <div class="menu-actions" id="menu-deplacer" hidden></div>
+  <div class="bas"><button type="button" class="bouton lien" id="fermer-menu">Annuler</button></div>
+</dialog>
+<!-- lot web v6 : choisir ou remplacer un aliment du plat photographié -->
+<dialog class="feuille" id="photo-cherche" aria-labelledby="t-photo-cherche">
+  <div class="poignee" aria-hidden="true"></div>
+  <h2 id="t-photo-cherche" tabindex="-1">Choisir l'aliment</h2>
+  <div class="champ"><input type="search" id="photo-recherche" placeholder="saumon…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Chercher un aliment"></div>
+  <p class="detail" id="photo-recherche-etat" aria-live="polite"></p>
+  <div class="resultats" id="photo-resultats"></div>
+  <div class="bas"><button type="button" class="bouton lien" id="fermer-photo-cherche">Fermer</button></div>
+</dialog>
 <dialog class="feuille" id="infobulle" aria-labelledby="t-infobulle">
   <div class="poignee" aria-hidden="true"></div>
   <h2 id="t-infobulle" tabindex="-1">Comment Merlin calcule</h2>
@@ -641,14 +752,37 @@
     <li><b>Ta journée</b> : ce chiffre est multiplié par un coefficient d'activité, de 1,2 (sédentaire) à 1,9 (extrêmement actif). Ces coefficients sont une convention d'usage courant. On obtient ta dépense du jour.</li>
     <li><b>Pour perdre</b> : Merlin retire un déficit plafonné à 1&nbsp;% de ton poids par semaine, en comptant qu'1&nbsp;kg de masse grasse vaut environ 7&nbsp;700&nbsp;kcal. C'est une approximation : le vrai chiffre change d'une personne et d'un moment à l'autre.</li>
     <li><b>Lipides et glucides</b> : les protéines d'abord (1,8&nbsp;g par kg), puis les lipides, 1&nbsp;g par kg de poids visé, puis les glucides pour le reste. C'est un repère d'usage courant, pas une norme : règle-les dans Moi → Objectif, en grammes ou en %. Ils ne prennent jamais la place des protéines.</li>
+    <!-- texte de Fable (carte t_09b2930e, commentaire 2/3), mot pour mot ; {plancher} calculé -->
+    <li><b>Rattraper un excès</b>
+      <p>Quand un jour dépasse son objectif d'au moins 300&nbsp;kcal, Merlin propose de reprendre une partie de l'écart sur les 2 à 4 jours suivants. Rien ne change sans ton accord, et tu peux annuler à tout moment.</p>
+      <ul class="puces-info">
+        <li>Au plus 300&nbsp;kcal de moins par jour.</li>
+        <li>Jamais sous 1&nbsp;500&nbsp;kcal, et jamais plus de 1&nbsp;000&nbsp;kcal de déficit sur un jour.<span id="info-plancher" hidden> Pour toi : pas sous <span id="info-plancher-kcal"></span>&nbsp;kcal.</span></li>
+        <li>Sur 7 jours, le déficit reste sous le plafond de 1&nbsp;% du poids.</li>
+        <li>Ce qui ne tient pas dans ces limites n'est pas rattrapé. Un jour d'excès pèse peu (7&nbsp;700&nbsp;kcal ≈ 1&nbsp;kg) ; se restreindre fort après un écart prépare l'écart suivant.</li>
+        <li>Sous 300&nbsp;kcal, rien n'est proposé : c'est la marge d'erreur du comptage.</li>
+        <li>Après 3 excès en 14 jours, Merlin ne propose plus de rattraper : il suggère de revoir l'objectif.</li>
+        <li>L'activité physique n'entre pas dans le calcul : la dépense reste métabolisme de base × coefficient d'activité.</li>
+      </ul>
+      <p class="petit">Sources : Westenhoefer et al. 1999 (contrôle flexible et rigide) ; Polivy et Herman 2020 (restriction et excès) ; AHA/ACC/TOS 2013 et NHLBI 1998 (1&nbsp;500 à 1&nbsp;800&nbsp;kcal/j pour un homme, déficit de 500 à 1&nbsp;000&nbsp;kcal/j) ; NICE NG246 2025 (régimes à moins de 1&nbsp;200&nbsp;kcal réservés au suivi spécialisé) ; HAS 2011 (régimes trop restrictifs, discours non culpabilisant) ; Urban et al. 2010 (précision des calories affichées).</p></li>
     <li><b>Une estimation</b> : environ ±10&nbsp;% selon les personnes. Ce n'est pas un avis médical.</li>
   </ol>
+  <div class="infobulle-rattrapage" id="infobulle-rattrapage" hidden></div>
+  <!-- « Annuler le rattrapage » : une question d'abord (Fable, commentaire 2/3) -->
+  <div class="carte rattrapage-question" id="rattrapage-question" role="group" aria-labelledby="rattrapage-question-texte" hidden>
+    <p id="rattrapage-question-texte">Annuler le rattrapage&nbsp;? Tes objectifs reviennent à la normale dès aujourd'hui.</p>
+    <div class="rattrapage-actions">
+      <button type="button" class="bouton-carte" id="rattrapage-garder">Garder le plan</button>
+      <button type="button" class="bouton-carte" id="rattrapage-annuler">Annuler le rattrapage</button>
+    </div>
+  </div>
   <h3>Sources</h3>
   <ul class="sources">
     <li>Mifflin MD, St Jeor ST et al., « A new predictive equation for resting energy expenditure in healthy individuals », <i>Am J Clin Nutr</i> 1990;51(2):241-247. <a href="https://doi.org/10.1093/ajcn/51.2.241" target="_blank" rel="noopener noreferrer">doi:10.1093/ajcn/51.2.241</a></li>
     <li>Frankenfield D, Roth-Yousey L, Compher C, revue systématique des équations du métabolisme de repos, <i>J Am Diet Assoc</i> 2005;105(5):775-789. <a href="https://doi.org/10.1016/j.jada.2005.02.005" target="_blank" rel="noopener noreferrer">doi:10.1016/j.jada.2005.02.005</a></li>
     <li>FAO/OMS/UNU, « Human energy requirements », consultation d'experts de 2001 (niveaux d'activité physique). <a href="https://www.fao.org/4/y5686e/y5686e00.htm" target="_blank" rel="noopener noreferrer">fao.org</a></li>
     <li>Hall KD, « What is the required energy deficit per unit weight loss? », <i>Int J Obes</i> 2008;32:573-576 (limites de la règle des 7&nbsp;700&nbsp;kcal). <a href="https://doi.org/10.1038/sj.ijo.0803720" target="_blank" rel="noopener noreferrer">doi:10.1038/sj.ijo.0803720</a></li>
+    <li>Rattraper un excès (règle tranchée le 01/12/2026) : Westenhoefer J, Stunkard AJ, Pudel V, <i>Int J Eat Disord</i> 1999 (<a href="https://pubmed.ncbi.nlm.nih.gov/10349584/" target="_blank" rel="noopener noreferrer">PubMed 10349584</a>) ; Polivy J, Herman CP, <i>Front Nutr</i> 2020 (<a href="https://www.frontiersin.org/journals/nutrition/articles/10.3389/fnut.2020.00030/full" target="_blank" rel="noopener noreferrer">frontiersin.org</a>) ; AHA/ACC/TOS 2013 (<a href="https://www.ahajournals.org/doi/pdf/10.1161/01.cir.0000437739.71477.ee" target="_blank" rel="noopener noreferrer">ahajournals.org</a>) ; NHLBI 1998 (<a href="https://www.nhlbi.nih.gov/files/docs/guidelines/ob_gdlns.pdf" target="_blank" rel="noopener noreferrer">nhlbi.nih.gov</a>) ; NICE NG246 2025 (<a href="https://www.nice.org.uk/guidance/ng246/chapter/physical-activity-and-diet" target="_blank" rel="noopener noreferrer">nice.org.uk</a>) ; HAS 2011 (<a href="https://www.has-sante.fr/jcms/c_964938/fr/surpoids-et-obesite-de-l-adulte-prise-en-charge-medicale-de-premier-recours" target="_blank" rel="noopener noreferrer">has-sante.fr</a>) ; Urban LE et al., <i>J Am Diet Assoc</i> 2010 (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC2838242/" target="_blank" rel="noopener noreferrer">PMC2838242</a>).</li>
     <li>Données des aliments : <a href="https://www.anses.fr/fr/content/la-table-de-composition-nutritionnelle-des-aliments-ciqual" target="_blank" rel="noopener noreferrer">Anses Ciqual 2025</a>, <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener noreferrer">USDA FoodData Central</a>, <a href="https://fr.openfoodfacts.org/" target="_blank" rel="noopener noreferrer">Open Food Facts</a>.</li>
   </ul>
   <div class="bas"><button class="bouton plein" id="fermer-infobulle">Fermer</button></div>

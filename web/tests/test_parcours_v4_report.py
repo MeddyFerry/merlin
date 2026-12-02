@@ -50,10 +50,10 @@ TOUCHABLE = """(() => { const of = window.fetch;
     return r; }; })()"""
 ARME = "([sel, toucher]) => { window.__n1.sel = sel; window.__n1.toucher = toucher; }"
 
-# n3 : centre du « Retirer » de chaque ligne du repas affiché, par aliment
+# n3 : centre du « Retirer » de chaque ligne du repas affiché, par aliment (« Supprimer » depuis le lot web v6)
 RETIRER = """() => [...document.querySelectorAll('.screen.on #repas-lignes .ligne')].map((l) => {
   const b = l.querySelector('.retirer'), r = b.getBoundingClientRect();
-  return { nom: b.getAttribute('aria-label').replace(/^Retirer /, ''), x: r.left + r.width / 2, y: r.top + r.height / 2 }; })"""
+  return { nom: b.getAttribute('aria-label').replace(/^(?:Retirer|Supprimer) /, ''), x: r.left + r.width / 2, y: r.top + r.height / 2 }; })"""
 BANDEAU_PARTI = """(() => { const t = document.querySelector('#toast');
   return t.hidden || getComputedStyle(t).visibility === 'hidden'; })()"""
 ECRAN = "document.querySelector('.screen.on').dataset.id"

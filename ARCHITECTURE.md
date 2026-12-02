@@ -375,6 +375,151 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   erreur) : `preuves/lot-web-v5/essais/etats_vues.py`.
 - Écran ajouté : `calendrier`. Coquille hors ligne `merlin-coquille-v8`.
 
+### Lot web v6 (Meddy, 01/12) : gestes sur un aliment, anneau progressif, photo d'un plat, rattrapage
+
+- **Gestes sur une ligne d'aliment** (appli, `ligneAliment`, `gesteLigne`) : conventions établies, rien d'inventé.
+  Sources : Apple Human Interface Guidelines (Gestures ; Lists and tables ; Swipe actions ; Context menus) ; WWDC 2018
+  « Designing Fluid Interfaces » (le contenu suit le doigt, on change d'avis en cours de geste) ; Material Design 3
+  (Gestures ; Swipe to dismiss). Un geste se décide après 10 px : plus large que haut, la ligne glisse (le reste
+  défile) ; immobile 500 ms, appui long. La ligne garde son geste : les lignes sont dans l'écran du repas, où aucun
+  balayage de jour (`balayable`, v5 : jour, bandeau, Semaine, calendrier) n'écoute, et le tirer pour actualiser
+  ignore un toucher parti d'une ligne (`[data-ligne]`) ; le bord gauche (`BORD`) reste au retour. Le contenu de
+  la ligne suit le doigt ; « Supprimer » est révélé à 92 px (freiné au-delà) ; au-delà de 55 % de la largeur,
+  supprimé. Le toucher qui suit un appui long n'ouvre pas la fiche (`sansClic`). Chaque geste a son alternative
+  visible : toucher la ligne ouvre la fiche (Modifier, Dupliquer, Supprimer, repas et jour pour déplacer),
+  « Supprimer » est sur chaque ligne (nom VoiceOver « Supprimer <aliment> ») ; le bouton révélé est caché à VoiceOver
+  (doublon). Glisser-déposer vers un autre repas : écarté (un repas par écran sur un téléphone, aucune cible où
+  déposer de façon fiable) ; « Déplacer vers… » dans le menu. Double toucher : aucun (zoom de Safari, pas d'usage
+  établi sur une ligne). Tirer pour actualiser : en haut du jour, 80 px, indicateur qui suit le doigt (immobile
+  avec « réduire les animations ») ; relit le jour et sa semaine.
+- **Corbeille** (schéma 7, `journal_corbeille`) : `DELETE /api/journal/<id>` déplace la ligne (JSON de la ligne
+  entière) dans la corbeille et la rend ; `POST /api/journal/restaurer {ids}` la remet telle quelle (même `id`,
+  mêmes valeurs enregistrées) tant qu'elle y est ; la corbeille se vide de ce qui a plus de 10 minutes
+  (`CORBEILLE_DELAI`) à chaque suppression, à chaque lecture d'un jour et à l'ouverture de la base (correctifs v6,
+  m3). L'appli propose « Annuler » 5 s (`montreToast(…, 5000)`). Une suppression à la fois (correctifs v6, I3) : un
+  toucher pendant qu'une suppression est en route est ignoré ; après elle, la liste a bougé (la ligne du dessus arrive
+  sous le doigt, le bandeau pousse la liste) : la liste est inerte et ni « Supprimer » ni « Annuler » ne répondent
+  pendant `GARDE_TOUCHER` (600 ms, la garde de l'écran Santé) ; « Annuler » rend tout ce qui a été supprimé pendant
+  que le bandeau est là (« 2 aliments supprimés »). Menu de l'appui long (second tour, relecture t_c8ab9189, n3) :
+  il se ferme au premier toucher ; le second toucher d'un double toucher, s'il arrive dans la seconde à moins de 30 px
+  du premier, ne fait rien (« + Ajouter à ce repas » ne s'ouvre plus et le bandeau « Annuler » reste) ; un toucher
+  ailleurs répond tout de suite, le clavier n'est pas concerné.
+- **Modifier, déplacer, dupliquer** : `PATCH /api/journal/<id> {quantite?, repas?, jour?, prevu?}` (jour : jusqu'à
+  13 jours devant ; un jour à venir rend la ligne prévue, un jour passé la confirme ; `prevu: true` rend prévue une
+  ligne d'aujourd'hui, jamais d'un jour passé : c'est l'« Annuler » d'une modification, correctifs v6, m4) rend
+  `avant` (pour « Annuler ») ;
+  `POST /api/journal/<id>/dupliquer {id_client}` recopie les valeurs enregistrées (un réessai du même `id_client`
+  ne la double pas).
+- **Anneau en trois niveaux** (appli, `#anneau` est un `<button>`, `data-niveau` 0, 1, 2) : l'écart (« à manger »,
+  « au-dessus »), le mangé, l'objectif ; chaque toucher passe au suivant ; trois points ; nom accessible et
+  `#annonce` le disent ; fondu de 0,22 s coupé par « réduire les animations » ; retour au niveau 0 à chaque
+  changement de jour. Le compte animé garde un jeton (`compteEnCours`) : le dernier parti gagne.
+- **Photo d'un plat** (module `merlin_web/reconnaissance.py`, interface unique `actif()` et `reconnaitre(image,
+  type_mime) → [{nom, quantite, unite, confiance, etat}]`). Règle du 26/11 : l'IA reconnaît, le moteur calcule. Le serveur
+  (`POST /api/photo`, corps = l'image, `Content-Type` JPEG, PNG ou WEBP vérifié sur les premiers octets, 4 Mio au
+  plus) ne lit pas la photo si le fournisseur n'est pas actif (503 « Scan photo pas encore activé ») ; sinon il la
+  garde en mémoire le temps d'une requête au fournisseur, puis l'oublie (ni fichier, ni base). `valider_sortie` ne
+  garde que {nom, quantite, unite g|ml, confiance, etat ∈ {cuit, cru, boisson, autre}} valides (tout autre champ,
+  des calories par exemple, est jeté) ; chaque nom est rapproché du catalogue par `merlin_web/rapprochement.py`
+  (correctifs v6, relecture t_ca680d84, I2 ; `Rapprocheur`, index des génériques construit à la première photo) et
+  les kcal et macros sont ceux de la fiche. Règles, dans l'ordre : **aliment simple** (le nom reconnu est l'aliment
+  principal de la fiche : la tête du nom, avant la première virgule, commence par lui, ou la convention de Ciqual
+  « Catégorie, aliment », ou l'exemple entre parenthèses ; jamais un plat qui le contient, « Boeuf aux carottes »
+  pour « carottes ») ; **Ciqual d'abord**, puis USDA (génériques), puis Open Food Facts (même règle sur le nom du
+  produit) ; **état** demandé au modèle (`etat`) ou lu dans le nom (« grillé ») : la fiche du même état d'abord, une
+  forme qui n'est pas d'assiette derrière (poudre, moulu, sec, à cuire…) ; sans état dit, la règle du catalogue :
+  cuit d'abord, sauf fruits et légumes ; puis le moins de mots en trop. Singulier et pluriel se comparent
+  (« carottes » = « Carotte », féminins irréguliers ramenés au masculin) ; les exemples entre parenthèses ne comptent
+  que dans la tête, les formes (farine, poudre) hors parenthèses ; jamais Open Food Facts pour un aliment dit cru.
+  Rien de sûr : `aliment` vide, l'écran demande de choisir. Mesure sur le vrai catalogue (lecture seule) :
+  `tests/noms_photo.py`, 83 noms de réglage (100 % avec l'état) et trois jeux de contrôle mesurés une fois chacun
+  avant usage : 87,5 %, 86,7 % puis 84,4 % (jamais réglé) ; l'ancien `_rapproche` : 50,6 % sur les noms de réglage,
+  56 à 68 % sur les contrôles. Second tour (relecture t_c8ab9189, n1) : le second nom d'une tête « X ou Y » de deux
+  noms courts (« Châtaigne ou marron », « Sandwich grec ou kebab ») est reconnu comme l'aliment, après les têtes qui
+  commencent par lui (classe 5 de `_classe`) ; seuls ses mots comptent en trop. Sonde de la relecture : 21 → 63
+  sur 76 ; jeu neuf de la relecture : 41 → 43 sur 45 ; les autres jeux ne bougent pas. Limites connues : un
+  ingrédient écrit après la première virgule (« …, nappée de chocolat », « …, au caramel ») ne pèse pas dans le
+  choix ; sans fiche qui ait tous les mots, le repli sur le premier mot peut rendre un autre aliment au lieu de « À
+  choisir » (« lait d'amande » → lait de vache, n2) ; un état mal dit par le modèle n'est pas rattrapé ; une tête
+  directe passe devant le second nom (« marron » → « Marron glacé »). Preuves `preuves/lot-web-v6/correctifs_t_80e4c39d/`. `GET /api/photo` dit si le scan est actif (l'appli le sait avant le toucher : Safari n'ouvre l'appareil
+  photo que dans le geste). `POST /api/journal/lot {lignes: [{cle, quantite}], repas, jour, lot, origine}` écrit le
+  plat d'un coup, tout ou rien (20 lignes au plus ; un réessai du même `lot` rend les mêmes lignes). Côté appli, la
+  photo est réduite à 1 600 px (JPEG 0,82, orientation appliquée par `createImageBitmap`) avant l'envoi, affichée
+  par une URL locale (gardée à part : révoquée en quittant l'écran, même après « Enregistrer », correctifs v6, m5).
+  Après « Enregistrer au … », l'écran d'arrivée est inerte pendant `GARDE_TOUCHER` : un double toucher n'y ouvre
+  rien (m6).
+- **Fournisseur OpenAI** (décision de Meddy du 01/12) : `OpenAI(cle_fichier, modele, ouvrir=<ouvreur urllib sans
+  redirection>, delai_s=25)`, bibliothèque standard seulement. Une requête `POST https://api.openai.com/v1/responses` par photo,
+  aucune nouvelle tentative ; corps : `model`, `store: false`, `reasoning.effort: low`, `max_output_tokens`,
+  `input` = un message `user` avec la consigne (`input_text` : l'aliment principal, au singulier, comme une table de
+  composition le nommerait ; l'état à part) et l'image (`input_image`, data URL base64, `detail: auto`),
+  `text.format` = `json_schema` strict (`aliments` : tableau d'objets {nom, quantite, unite ∈ {g, ml}, confiance,
+  etat ∈ {cuit, cru, boisson, autre}}, `additionalProperties: false`, tous les champs requis). Réponse lue : `status == "completed"`, puis le
+  premier `output_text` du message (un `refusal` ou une sortie illisible : « Merlin n'a pas pu analyser la photo »,
+  502). Sources (consultées le 01/12/2026) : Responses API, créer une réponse
+  (https://developers.openai.com/api/reference/resources/responses/methods/create) ; Images and vision
+  (https://developers.openai.com/api/docs/guides/images-vision : `input_image`, data URL, `detail`, types PNG,
+  JPEG, WEBP, GIF non animé) ; Structured outputs
+  (https://developers.openai.com/api/docs/guides/structured-outputs : `text.format`, `json_schema`, `strict`,
+  `additionalProperties: false`, champs tous requis, `refusal`) ; modèle `gpt-6-luna`
+  (https://developers.openai.com/api/docs/models/gpt-6-luna : texte et image en entrée, sorties structurées,
+  `reasoning.effort` de `none` à `max`). Réglages (`web.env` ou environnement) : `MERLIN_VISION_FOURNISSEUR`
+  (`openai` par défaut, `aucun`), `MERLIN_VISION_CLE_FICHIER` (chemin du fichier de la clé ; prévu
+  `/opt/data/.config/merlin/openai_api_key`, droits 600, posé par Meddy), `MERLIN_VISION_MODELE` (défaut
+  `gpt-6-luna`). La clé : `actif()` ne regarde que la taille du fichier ; le contenu n'est lu qu'au moment d'un
+  appel, jamais gardé, jamais écrit dans un message ni un journal (les erreurs ne disent que le code HTTP ou le type
+  d'erreur). Correctifs v6 (relecture t_ca680d84, I1) : le fichier est lu en retirant BOM et blancs de fin ; une clé
+  qui n'est pas une seule suite de caractères ASCII imprimables sans blanc (deux lignes, commentaire, blanc au
+  milieu, accent) est refusée (« clé du fournisseur illisible ») sans être citée ni envoyée ; toute autre panne de
+  l'appel (réponse coupée, en-tête refusé…) devient `ReconnaissanceIndisponible` avec le seul nom de son type, levée
+  hors du `except` (ni cause ni contexte vers une trace) : 502, jamais 500 ; une redirection n'est pas suivie
+  (urllib garderait l'en-tête `Authorization` vers l'autre hôte). Tests : faux fournisseur (`Faux`), fausse ouverture
+  d'URL, serveurs locaux (redirection, port fermé), aucun appel réel.
+- **Rattrapage d'un excès** : règle tranchée par Fable (carte `t_09b2930e`, 01/12/2026, décision finale ; ordre de
+  Meddy du 01/12 soir, correctifs v6, carte `t_80e4c39d`), qui remplace la règle provisoire du lot (plancher au
+  métabolisme de base, semaine civile, plans cumulés). `calcul.plan_rattrapage(consomme_j, objectif_j,
+  objectifs_suivants, depense, poids, deja_rattrape=0, jours_max=4)` est sa fonction de référence
+  (`rattrapage_ref.py`, sha256 `6da23f8a…29f7`) reprise mot pour mot, avec ses paramètres : `SEUIL_EXCES` 300 kcal
+  sur l'objectif de base ; `REDUC_MAX_JOUR` 300 ; `JOURS_MIN`, `JOURS_MAX` 2 et 4 (le moins de jours possible) ;
+  plancher max(`PLANCHER_ABS` 1 500, dépense − `DEFICIT_JOUR_MAX` 1 000) ; plafond `PLAFOND_PCT` 1 % du poids ×
+  7 700 kcal sur les 7 jours qui commencent au premier jour du plan ; `PLAN_MIN` 200 kcal (en dessous : pas de plan,
+  `pas_de_marge`) ; parts égales plafonnées jour par jour, le reste aux premiers jours. Ses 14 cas et ses quatre
+  invariants sont dans `tests/test_v6_correctifs.py` (`RegleDeFable`) et, sur 5 000 cas tirés au hasard, dans
+  `tests/test_v6_calcul.py`. L'état de l'appli (`donnees.py`, « Règles autour de la fonction » de Fable) :
+  proposé de J+1 à J+3 (`VALIDITE_JOURS`), une fois, pour le jour passé le plus récent au moins 300 kcal au-dessus de
+  son objectif **de base** (jamais de l'objectif réduit par un plan : manger son objectif normal un jour de plan ne
+  déclenche rien, T10) ; garde (`GARDE_CYCLE`) : 3 jours en excès sur 14 jours glissants, J compris, pas de plan et
+  la carte « Revoir mon objectif » (T8) ; premier jour du plan : aujourd'hui si le consommé du jour ≤ objectif de
+  base − 300, sinon demain (T11) ; un seul plan : un nouveau remplace l'ancien, dont le solde est abandonné (ses jours
+  passés gardent leur objectif) ; second tour (relecture t_c8ab9189, I4) : à l'acceptation, tout plan accepté plus
+  ancien dont la fenêtre de recalcul est encore ouverte est clos (`coupe_au` = ce jour, même s'il est fini ; colonne
+  `remplace` du nouveau pour que l'« Annuler » du bandeau le rende) et un plan ne se recalcule jamais quand un autre a
+  un jour aujourd'hui ou après : par jour, au plus un plan, au plus 300 kcal retirées, jamais sous le plancher
+  (invariants vérifiés sur l'état de l'appli, `tests/test_v6_correctifs2.py`, 400 scénarios tirés compris) ; la fin
+  d'un plan clos après son dernier jour reste dite ; refus, expiration, annulation : jamais reproposé pour ce jour (T7a) ; annulation :
+  aujourd'hui et les jours à venir reviennent à l'objectif de base, les jours passés gardent le leur (T7b, colonne
+  `coupe_au`) ; jour J modifié : recalcul avec `deja_rattrape` = réductions des jours de plan passés et `jours_max` =
+  jours restants de la fenêtre de 4 jours, sous le seuil le plan est retiré (T7c, T7d) ; même recalcul si le poids,
+  le coefficient ou l'objectif de base change ; jour de plan non tenu : rien. Le plan est gardé jour par jour
+  (`rattrapage.plan`) avec ce qui l'a calculé (`entrees` : consommé de J, objectif de base, dépense, poids) : il ne
+  bouge que si ces entrées changent, ses jours passés jamais. Protéines : l'objectif en grammes ne baisse pas, la
+  réduction passe par la règle des macros (`macros_du_profil` sur l'objectif ajusté : lipides au poids visé, les
+  glucides prennent le reste). API : `GET /api/rattrapage` → `{proposition (type plan, pas_de_marge ou garde ;
+  exces_kcal, kg, jours_parcours, jours, rattrape, abandonne, remplace…), actif, actifs, notes (mis_a_jour, retire,
+  fin), plancher}` ; `POST /api/rattrapage {jour_exces, decision: accepte|refuse|vu}` (409 pour « accepte » sans
+  plan) ; `POST /api/rattrapage/annuler {jour_exces, defaire?}` (`defaire` : l'« Annuler » du bandeau ; la
+  proposition revient, un plan remplacé ou clos aussi). Après « Annuler le rattrapage » dans « Comment Merlin
+  calcule », « Rattrapage annulé. Objectifs revenus à la normale. » s'écrit à la place du plan et reste dit au lecteur
+  d'écran (n4). Objectif ajusté (`donnees.ajustements_jours`) : `GET /api/jour` rend
+  `cible_kcal` ajustée, `cible_base_kcal`, `ajustement_kcal` et `rattrapages` [{jour_exces, kcal, jour_n,
+  jours_total}] ; Semaine, journal et export aussi. Libellés et texte de « Comment Merlin calcule » : ceux de Fable,
+  mot pour mot (commentaire 2/3), sauf la phrase du plan quand les réductions diffèrent d'un jour à l'autre
+  (« 272 à 273 kcal de moins par jour… ») : sa phrase suppose une réduction égale. Sources de Fable : Westenhoefer et
+  al. 1999, Polivy et Herman 2020, AHA/ACC/TOS 2013, NHLBI 1998, NICE NG246 2025, HAS 2011, Urban et al. 2010 (liens
+  dans « Comment Merlin calcule »). Aucune dépense adaptative (consigne du 26/11).
+- Schéma 7 (`journal_corbeille`, `rattrapage`) ; écrans ajoutés : `aliment` (fiche), `photo` (vérification) ;
+  feuilles : `#menu-aliment`, `#photo-cherche`. Coquille hors ligne `merlin-coquille-v10`.
+
 ## Sécurité
 
 - Données de santé : chiffrement au repos et en transit, journal d'accès,
@@ -394,6 +539,6 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
 | web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11 ; v2 (retour, sauvegarde, compte Google, export, effets) fusionnée ; correctifs de sa relecture (N1 à N3, m1 à m12, Q4) approuvés ; v3 en service (b0c2286) ; correctifs de sa relecture (branche `correctifs-v3`) puis retour partout, « C'est noté » qui invite et « Merlin a faim » (branche `retour-v3`, 27/11) approuvés et fusionnés dans `main` (52ca668) ; v4 (reprendre un repas, hub du jour, Poids, pont Apple Santé ; branche `lot-web-v4`, 27/11) relu (`t_578495a7`, changements demandés), correctifs approuvés (`t_1a4091cb`, f85ad6a) ; report de `retour-v3` et mineurs n1 à n3 (branche `lot-web-v4-report`) en relecture |
 | 5 | Appli iPhone (maquette v3) | à faire, sur le Mac (Xcode) |
 | 6 | HealthKit, Apple Watch | à faire, sur le Mac |
-| 7 | Photo et voix | à faire |
+| 7 | Photo et voix | photo : lot web v6 (OpenAI, actif quand la clé est posée) ; voix : à faire |
 | 8 | Import de l'historique MyFitnessPal (export RGPD) | à faire |
 | 9 | Déploiement, sauvegardes, supervision | à faire, après choix de l'hébergement |

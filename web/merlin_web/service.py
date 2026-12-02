@@ -51,7 +51,8 @@ def jour_resume(date_iso: str, lignes: list[dict], pesees: list[dict], sante: Op
     futur = date.fromisoformat(date_iso) > aujourdhui
     j = {"date": date_iso, "futur": futur, "prevu": any(x["prevu"] for x in lignes), "nb_lignes": len(lignes),
          **{n: _somme(x[n] for x in lignes) for n in ("energie_kcal", "proteines_g", "lipides_g", "glucides_g")},
-         "cible_kcal": cibles["cible_kcal"], "cible_proteines_g": cibles["cible_proteines_g"],
+         "cible_kcal": cibles["cible_kcal"], "cible_base_kcal": cibles.get("cible_base_kcal", cibles["cible_kcal"]),
+         "ajustement_kcal": cibles.get("ajustement_kcal", 0.0), "cible_proteines_g": cibles["cible_proteines_g"],
          "cible_lipides_g": cibles["lipides_g"], "cible_glucides_g": cibles["glucides_g"], "repas": repas,
          "poids_kg": pesees[-1]["poids_kg"] if pesees else None, "pesees": pesees, "sante": sante}
     j["mange_kcal"] = j["energie_kcal"]
@@ -93,6 +94,15 @@ def journal(donnees: Donnees, uid: int, du: Optional[date], au: Optional[date], 
         dates = [(du + timedelta(days=i)).isoformat() for i in range(n)]
     else:
         dates = sorted(set(lignes) | set(pesees) | set(sante))
-    base["jours"] = [jour_resume(d, lignes.get(d, []), pesees.get(d, []), sante.get(d), cibles, aujourdhui)
+    # lot web v6 : objectif ajusté par un rattrapage accepté, jour par jour (le même chiffre que l'écran du jour)
+    adj = donnees.ajustements_jours(uid, profil, aujourdhui) if profil else {}
+
+    def cibles_du(d: str) -> dict:
+        retrait = adj.get(d, {}).get("kcal", 0.0)
+        if not retrait or cibles["cible_kcal"] is None:
+            return cibles
+        return {**cibles, "cible_kcal": cibles["cible_kcal"] - retrait, "cible_base_kcal": cibles["cible_kcal"],
+                "ajustement_kcal": -retrait}
+    base["jours"] = [jour_resume(d, lignes.get(d, []), pesees.get(d, []), sante.get(d), cibles_du(d), aujourdhui)
                      for d in dates]
     return base

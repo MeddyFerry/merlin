@@ -782,3 +782,103 @@ button.pastille-hub{cursor:pointer;width:100%}
 .quantite-ligne{height:44px}
 .case{min-height:44px}
 .dates input{min-height:44px}
+
+/* ---- lot web v6 (Meddy, 01/12/2026) : gestes sur un aliment, anneau progressif, photo d'un plat, rattrapage ---- */
+/* anneau : un bouton ; trois points disent le niveau (l'écart, le mangé, l'objectif) ; un fondu court au changement */
+button.anneau{display:block;background:none;border:0;padding:0;color:inherit;cursor:pointer;border-radius:50%;touch-action:manipulation}
+button.anneau:focus-visible{border-radius:50%}
+.anneau .centre > .gris{font-size:14px}
+.anneau .niveaux{display:flex;gap:5px;margin-top:8px}
+.anneau .niveaux i{width:6px;height:6px;border-radius:3px;background:var(--brume);opacity:.45}
+.anneau .niveaux i.on{background:var(--creme);opacity:1;width:14px}
+.anneau .centre.change{animation:niveau-anneau .22s ease-out}
+@keyframes niveau-anneau{from{opacity:.2;transform:scale(.96)}to{opacity:1;transform:none}}
+/* objectif ajusté par un rattrapage : il ouvre « Comment Merlin calcule » ; zone touchée de 44 px */
+.puce.ajuste{background:var(--info);position:relative}
+.puce.ajuste::after{content:"";position:absolute;inset:-7px 0}
+/* rattraper un excès (libellés de Fable) : une carte, deux réponses à égalité, sans reproche */
+.rattrapage{margin:12px 0 4px;padding:16px 18px 10px}
+.rattrapage .titre-carte{font-family:var(--titre);font-size:24px;line-height:1.1;margin-top:10px}
+.rattrapage .petit{margin-top:6px;line-height:1.4}
+.plan{list-style:none;margin-top:6px}
+.plan li{display:flex;justify-content:space-between;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--creme-2);font-size:15px}
+.plan li:last-child{border-bottom:0}
+.rattrapage-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px 18px;flex-wrap:wrap}
+.rattrapage-actions .bouton-carte{margin:6px 0 0}
+.bouton-carte.fort{border:2px solid var(--violet-txt);border-radius:22px;padding:8px 18px}
+.rattrapage.arrive{animation:pose .45s cubic-bezier(.2,1.25,.4,1) both}
+/* tirer pour actualiser : l'indicateur descend avec le doigt (rien ne bouge avec « réduire les animations ») */
+.tirer{position:absolute;left:0;right:0;top:calc(6px + env(safe-area-inset-top));z-index:3;margin:0 auto;width:max-content;display:flex;align-items:center;gap:8px;
+  padding:6px 12px;border-radius:999px;background:var(--nuit-2);color:var(--brume);font-size:13px;opacity:0;pointer-events:none;transition:opacity .15s}
+.tirer.tire,.tirer.charge{opacity:1}
+.tirer-rond{width:14px;height:14px;border-radius:50%;border:2px solid var(--brume);border-top-color:transparent}
+.tirer.pret .tirer-rond{border-color:var(--violet-nuit);border-top-color:transparent}
+.tirer.charge .tirer-rond{animation:tourne .8s linear infinite}
+@keyframes tourne{to{transform:rotate(360deg)}}
+/* un aliment d'un repas : le contenu suit le doigt ; « Supprimer » révélé dessous, à droite (Mail, Rappels) */
+/* la ligne glisse d'un bord à l'autre de la carte (listes groupées d'iOS) ; le séparateur reste en retrait */
+.liste-repas{overflow:hidden}
+.liste-repas .ligne.aliment{position:relative;display:block;padding:0;margin:0 -18px;width:auto;border-bottom:0;overflow:hidden;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.liste-repas .ligne.aliment::after{content:"";position:absolute;z-index:2;left:18px;right:18px;bottom:0;border-bottom:1px solid var(--creme-2);pointer-events:none}
+.liste-repas .ligne.aliment.prevu::after{border-bottom-style:dashed}
+.liste-repas .ligne.aliment:last-child::after{content:none}
+.ligne.aliment.revele .retirer{visibility:hidden}
+.ligne-glisse{position:relative;z-index:1;display:flex;align-items:center;gap:10px;padding:0 18px;background-color:var(--creme);background-image:var(--papier);
+  transition:transform .25s cubic-bezier(.2,.9,.3,1)}
+.ouvre-aliment{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 0;text-align:left;color:var(--nuit);font-size:16px}
+.ouvre-aliment .nom{flex:1;min-width:0}
+.ligne.aliment.touchee .ouvre-aliment{opacity:.6}
+.supprimer-revele{position:absolute;right:0;top:0;bottom:0;width:92px;z-index:0;background:var(--corail);color:var(--nuit);font-weight:700;font-size:14px}
+.aide-gestes{margin-top:12px}
+/* repas : photo du plat à côté de « + Ajouter à ce repas » ; sous Merlin qui a faim aussi */
+.bas-ligne{display:flex;align-items:center;gap:10px}
+.bas-ligne .bouton{flex:1}
+.rond.rond-grand{width:56px;height:56px;border-radius:28px}
+.faim .bouton.second{margin-top:10px}
+.bouton .ico{flex:none}
+/* fiche d'un aliment */
+.macros-fiche{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:14px;color:var(--brume)}
+.macros-fiche b{color:var(--creme)}
+.champ-jour{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:6px;font-size:14px;color:var(--brume)}
+.champ-jour input{min-height:44px;border-radius:12px;border:1.5px solid var(--brume);background:transparent;color:var(--creme);padding:0 10px;font-size:16px;color-scheme:dark}
+.actions-fiche{display:flex;justify-content:center;gap:8px}
+.actions-fiche .bouton.lien{width:auto;padding:0 18px}
+.bouton.lien.danger{color:var(--corail)}
+/* menu d'un aliment (appui long) et recherche du scan : feuilles du bas */
+.menu-actions{display:flex;flex-direction:column}
+.menu-ligne{min-height:52px;padding:0 4px;text-align:left;font-size:17px;font-weight:600;color:var(--nuit);border-bottom:1px solid var(--creme-2)}
+.menu-ligne:last-child{border-bottom:0}
+.menu-ligne.danger{color:var(--corail-txt)}
+dialog.feuille .bouton.lien{color:var(--violet-txt);font-weight:700}
+dialog.feuille .champ{border:1.5px solid var(--encre-douce);margin-top:4px}
+dialog.feuille .gris,dialog.feuille .detail{color:var(--encre-douce)}
+dialog.feuille .resultats .ligne{color:var(--nuit)}
+.infobulle-rattrapage{margin-top:6px}
+.puces-info{margin:6px 0 0 18px}
+.puces-info li{margin-top:4px}
+.rattrapage-question{margin-top:10px;padding:14px 16px 8px}
+.semaine-rattrapage{margin:10px 0 0;text-align:center;color:var(--brume)}
+.puce.ajuste{white-space:normal;text-align:left;max-width:100%}
+.infobulle-rattrapage .petit{margin-top:6px;line-height:1.4}
+/* photo d'un plat (maquette v3, écran 14) : la photo, puis ce que Merlin a reconnu, modifiable */
+.photo-cadre{margin-top:12px;border-radius:22px;overflow:hidden;background:var(--nuit-2)}
+.photo-cadre img{display:block;width:100%;height:180px;object-fit:cover}
+.attente-photo{text-align:center;margin-top:18px;animation:fantome 1s ease-in-out infinite alternate}
+.photo-etat{margin-top:16px;padding:16px 18px 10px}
+.photo-etat .titre-carte{font-family:var(--titre);font-size:22px;line-height:1.15}
+.photo-etat .petit{margin-top:6px;line-height:1.4}
+#photo-panne p{font-size:15px;line-height:1.4}
+.photo-lignes{list-style:none;margin-top:10px;padding:2px 14px}
+.photo-ligne{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px 0;border-bottom:1px solid var(--creme-2)}
+.photo-ligne:last-child{border-bottom:0}
+.photo-ligne .nom{flex:1 0 100%;min-width:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}  /* m7 : un nom sans espace passe à la ligne */
+.photo-ligne .nom small{display:block;font-weight:400;font-size:12.5px;color:var(--encre-douce)}
+.photo-ligne.a-choisir .nom{color:var(--dore-txt)}
+.saisie-ligne{display:flex;align-items:center;gap:4px}
+.saisie-ligne .unite-ligne{color:var(--encre-douce);font-size:13px}
+.quantite-photo{width:72px;height:44px;border-radius:12px;border:1.5px solid var(--encre-douce);background:transparent;text-align:right;padding:0 8px;font-weight:700;font-size:16px;color:var(--nuit)}
+.photo-ligne .kcal-ligne{flex:1;font-size:14px;color:var(--encre-douce);white-space:nowrap}
+.photo-ligne .pastille{margin:0}
+.retirer-element{width:44px;height:44px;border-radius:22px;color:var(--corail-txt);font-size:22px;font-weight:700;line-height:1}
+#photo-ajouter{margin-top:4px}
+.photo-manque{margin:0 0 8px;text-align:center;color:var(--dore);overflow-wrap:anywhere}

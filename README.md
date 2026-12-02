@@ -193,6 +193,38 @@ python3 -m merlin_web \
     macros, cibles, poids, énergie active et au repos, pas), ou CSV « Jours » ; une même fonction,
     `merlin_web/service.py` (`journal(du, au)`), sert l'export, l'API (`GET /api/journal?du=&au=`,
     `GET /api/semaine?lundi=`) et servira le serveur MCP.
+- Lot web v6 (Meddy, 01/12) :
+  - **Un aliment d'un repas** : le toucher ouvre sa fiche (quantité, kcal, protéines, lipides, glucides, source ;
+    quantité, repas et jour modifiables ; « Enregistrer », puis « Annuler » sur le bandeau). Le balayer vers la
+    gauche révèle « Supprimer » (balayage complet : supprimé) ; « Supprimé · Annuler » 5 s le remet tel quel.
+    L'appui long ouvre un menu : Modifier, Dupliquer, Déplacer vers…, Supprimer. « Supprimer » est aussi sur chaque
+    ligne (VoiceOver). Tirer vers le bas en haut du jour l'actualise.
+  - **Anneau** : l'écart à l'objectif d'abord ; le toucher montre ce qui est mangé, puis l'objectif du jour, puis
+    l'écart de nouveau ; trois petits points disent où on en est.
+  - **Photo d'un plat** : bouton appareil photo dans l'ajout et dans le repas ; Merlin reconnaît les aliments et
+    leur quantité, le catalogue donne les calories ; on vérifie (quantités, remplacer, retirer, ajouter, total en
+    direct) puis « Enregistrer au … » ; « Annuler » ensuite. La photo n'est gardée nulle part. Pour l'activer, poser
+    la clé OpenAI dans un fichier (droits 600) et son chemin dans `web.env`, puis relancer le service :
+
+    ```bash
+    # /opt/data/.config/merlin/web.env
+    MERLIN_VISION_CLE_FICHIER=/opt/data/.config/merlin/openai_api_key
+    # facultatif : MERLIN_VISION_MODELE=gpt-6-luna (défaut) ; MERLIN_VISION_FOURNISSEUR=aucun pour couper
+    ```
+
+    Sans ce réglage, ou avec un fichier absent ou vide, l'écran dit « Scan photo pas encore activé » et propose la
+    recherche.
+  - **Rattraper un excès** (règle tranchée par Fable, carte `t_09b2930e`) : quand un jour passé dépasse son objectif
+    de base d'au moins 300 kcal, une carte propose une fois, de J+1 à J+3, d'en reprendre une partie sur 2 à 4 jours
+    (300 kcal de moins par jour au plus, jamais sous max(1 500, dépense − 1 000), 1 % du poids sur 7 jours) ; ce
+    qui ne tient pas est laissé de côté, et la carte le dit. « Rattraper en douceur » ou « Reprendre normalement » ;
+    sans réponse, rien ne change. Accepté, l'objectif de chaque jour du plan le dit (« Objectif 1 530 kcal ·
+    rattrapage du 28/11 (−270), jour 2 sur 4 ») ; un seul plan à la fois ; « Annuler le rattrapage » dans « Comment
+    Merlin calcule », après une question. Au 3e excès en 14 jours, pas de rattrapage : la carte propose de revoir
+    l'objectif.
+  - **Photo d'un plat, rapprochement** : chaque aliment reconnu est rapproché de sa fiche simple dans le catalogue
+    (l'aliment lui-même, pas un plat qui le contient), dans l'état dit par le modèle (cuit, cru, boisson prête à
+    boire), Ciqual d'abord ; rien de sûr : « À choisir ».
 
 ## Apple Santé : dépense, pas et poids
 

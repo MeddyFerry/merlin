@@ -253,6 +253,9 @@ class ConnexionGoogleV2(Navigateur):
 
     def test_2_session_perdue_recharge_la_page(self):
         ctx, page, erreurs, documents = self.se_connecter()
+        # depuis le lot web v6, le jour lit encore la proposition de rattrapage après son affichage : la page doit
+        # être au repos avant que la session se perde, sinon cette lecture (401) recharge la page avant le toucher
+        page.wait_for_load_state("networkidle")
         with self.db.reserve.connexion() as cx, cx:
             cx.execute("DELETE FROM session")
         page.locator(".screen.on").get_by_role("button", name="Semaine").tap()
