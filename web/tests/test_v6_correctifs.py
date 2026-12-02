@@ -364,9 +364,10 @@ class RapprochementReel(unittest.TestCase):
     def test_2b_jeux_de_controle_2_et_3_plancher_mesure(self):
         """CONTROLE_2 et CONTROLE_3 (noms_photo.py) ont chacun été mesurés une fois avant d'être utilisés (86,7 % et
         84,4 %, sous l'objectif) ; CONTROLE_2 a ensuite servi au réglage. Ceci n'est pas l'objectif de 90 % : c'est le
-        plancher mesuré à la remise (28/30 et 27/32), pour qu'aucun changement ne le fasse baisser sans le dire."""
+        plancher mesuré à la remise (28/30 et 27/32), pour qu'aucun changement ne le fasse baisser sans le dire. Relecture
+        t_c8ab9189 (n6) : deux vérités de CONTROLE_3 étaient mal écrites ; corrigées, le plancher est 29/32."""
         self.assertGreaterEqual(30 - len(self.mesure(noms_photo.CONTROLE_2)[1]), 28)
-        self.assertGreaterEqual(32 - len(self.mesure(noms_photo.CONTROLE_3)[1]), 27)
+        self.assertGreaterEqual(32 - len(self.mesure(noms_photo.CONTROLE_3)[1]), 29)
 
     def test_3_pieges_de_la_relecture(self):
         for nom, etat, pas in (("carottes", "cuit", "boeuf"), ("tomates", "cru", "caviar"), ("fraises", "cru", "tarte"),

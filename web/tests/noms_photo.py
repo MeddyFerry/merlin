@@ -182,6 +182,8 @@ CONTROLE_2 = (
 # règles générales (exemples entre parenthèses de la tête seulement, formes hors parenthèses, féminins irréguliers,
 # pas d'Open Food Facts pour un aliment dit cru) : il a servi au réglage à son tour. CONTROLE_3 : 32 noms courants
 # absents des trois jeux, vérités écrites le 01/12 avant toute mesure ; mesuré une fois, rien n'est réglé dessus.
+# Relecture t_c8ab9189 (n6) : deux vérités étaient mal écrites (espace avant la virgule : « madeleine , pur
+# beurre », « brioche , sans précision ») ; corrigées le 02/12, sans toucher au code : 29/32 au lieu de 27/32.
 CONTROLE_3 = (
     ("figues", "cru", r"^figue, crue"),
     ("prunes", "cru", r"^prune\b.*\bcrue"),
@@ -209,8 +211,8 @@ CONTROLE_3 = (
     ("polenta", "cuit", r"^polenta ou semoule de mais, cuite"),
     ("galette de riz", "autre", r"^galette de riz (complet )?souffle$"),
     ("pain d'épices", "autre", r"^pain d'epices, preemballe"),
-    ("madeleine", "autre", r"^madeleine (ordinaire|, pur beurre)"),
-    ("brioche", "autre", r"^brioche (nature|, sans precision)"),
+    ("madeleine", "autre", r"^madeleine( ordinaire|, pur beurre)"),
+    ("brioche", "autre", r"^brioche( nature|, sans precision)"),
     ("riz au lait", "autre", r"^riz au lait vanille"),
     ("falafels", "cuit", r"^falafel"),
     ("tempeh", "autre", r"^tempeh$"),
