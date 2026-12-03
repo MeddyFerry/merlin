@@ -7,9 +7,11 @@
 - Cible = DEJ − déficit (perte) ou + surplus (prise). Déficit borné à 1 % du poids
   par semaine, à 7 700 kcal par kg (approximation).
 - Aucune valeur n'est arrondie ici : l'arrondi se fait seulement à l'affichage.
-- Dépense réelle (lot web v7, accord de Meddy du 03/12/2026) : un bonus d'activité du jour (`bonus_activite`, crédit
-  seulement) s'ajoute à l'objectif de base, et un recalage hebdomadaire du coefficient (`proposition_recalage`) est
-  proposé le lundi, appliqué seulement avec l'accord de Meddy ; l'objectif de base reste MB × coefficient − déficit.
+- Dépense réelle (lot web v7, accord de Meddy du 03/12/2026 ; règle de Fable, carte t_a6f5023b) : un bonus d'activité
+  du jour (`bonus_du_jour`, crédit seulement) s'ajoute à l'objectif du jour (`budget_jour`) ; l'excès d'un jour se
+  mesure bonus compris (`exces_du_jour`) ; chaque lundi, le bilan observé de 28 jours (`bilan_observe`, repas + pente
+  du poids) juge le niveau d'activité et le palier voisin est proposé (`proposition_hebdo`), appliqué seulement avec
+  l'accord de Meddy ; l'objectif de base reste MB × coefficient − déficit.
 - Rattraper un excès (lot web v6, Meddy, 01/12/2026 ; règle tranchée par Fable, carte t_09b2930e) : `plan_rattrapage`
   reprend une partie de l'excès d'un jour passé (au moins 300 kcal au-dessus de l'objectif de base) sur 2 à 4 jours,
   au plus 300 kcal de moins par jour, jamais sous max(1 500, dépense − 1 000), et le déficit des 7 jours qui
