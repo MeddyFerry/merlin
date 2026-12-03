@@ -1265,9 +1265,12 @@ class Donnees:
         kcal = sum(bonus)
         semaine = {"kcal": kcal, "jours": len(bonus), "texte": calcul_mod.LIBELLES_V7["semaine_bonus"].format(
             kcal=kcal, jours=len(bonus), s="s" if len(bonus) > 1 else "") if kcal else None}
+        mb = ((profil or {}).get("calcul") or {}).get("mb")
+        seuil = round(calcul_mod.PART_SEUIL_PALIER * calcul_mod.PAS_COEF * mb) \
+            if isinstance(mb, (int, float)) and not isinstance(mb, bool) else None  # « au moins {215} kcal » (Fable)
         return {"lundi": lundi.isoformat(), "proposition": proposition, "bilan": calc["bilan"] if calc else None,
                 "decision": decision, "annulable": self.recalage_annulable(user_id, aujourdhui, profil),
-                "semaine_bonus": semaine}
+                "semaine_bonus": semaine, "seuil_palier_kcal": seuil}
 
     def proposition_recalage(self, user_id: int, aujourdhui: date) -> Optional[dict]:
         lundi = self.lundi_de(aujourdhui)
