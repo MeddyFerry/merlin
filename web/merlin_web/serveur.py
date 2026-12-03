@@ -560,9 +560,15 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 raise ErreurHttp(404, "pas de rattrapage à annuler pour ce jour")
             return self._json(200, {"jour": srv.donnees.jour(uid, auj, auj), **self._etat_rattrapage(uid, auj)})
         if chemin == "/api/recalage" and m == "GET":
-            return self._json(200, self._etat_recalage(uid, srv.aujourdhui()))
+            # lot web v7 (règle de Fable, t_a6f5023b) : proposition du lundi, bilan de la semaine, retour en arrière
+            auj = srv.aujourdhui()
+            lundi = None
+            if q.get("lundi"):
+                lundi = _jour(q.get("lundi"), srv.fuseau)
+                if lundi.weekday() != 0:
+                    raise ErreurHttp(400, "lundi : la date doit être un lundi")
+            return self._json(200, srv.donnees.etat_recalage(uid, auj, lundi))
         if chemin == "/api/recalage" and m == "POST":
-            # lot web v7 : recalage hebdomadaire du coefficient, accepté ou refusé (une fois par semaine)
             corps, auj = self._corps(), srv.aujourdhui()
             if corps.get("lundi") in (None, "") or corps.get("decision") in (None, ""):
                 raise ErreurHttp(400, "lundi et decision attendus")
@@ -577,15 +583,29 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 raise ErreurHttp(409, str(e)) from None
             return self._json(200, {**r, "jour": srv.donnees.jour(uid, auj, auj)})
         if chemin == "/api/recalage/annuler" and m == "POST":
+            # « Annuler » juste après la décision (defaire) ; sinon « Revenir à … », pendant 4 semaines
             corps, auj = self._corps(), srv.aujourdhui()
             if corps.get("lundi") in (None, ""):
                 raise ErreurHttp(400, "lundi attendu")
-            r = srv.donnees.annuler_recalage(uid, _jour(corps.get("lundi"), srv.fuseau), auj)
+            defaire = corps.get("defaire", False)
+            if not isinstance(defaire, bool):
+                raise ErreurHttp(400, "defaire : true ou false")
+            r = srv.donnees.annuler_recalage(uid, _jour(corps.get("lundi"), srv.fuseau), auj, defaire=defaire)
             if r is None:
                 raise ErreurHttp(404, "pas de recalage à annuler pour cette semaine")
             return self._json(200, {"annule": {k: r[k] for k in ("lundi", "de", "vers", "decision")},
-                                    "profil": r["profil"], "jour": srv.donnees.jour(uid, auj, auj),
-                                    **self._etat_recalage(uid, auj)})
+                                    "texte": r["texte"], "profil": r["profil"], "jour": srv.donnees.jour(uid, auj, auj),
+                                    **srv.donnees.etat_recalage(uid, auj)})
+        if chemin == "/api/bonus" and m == "PUT":
+            # lot web v7 : interrupteur « Bonus d'activité » (Fable : allumé par défaut), à partir d'aujourd'hui
+            actif = self._corps().get("actif")
+            if not isinstance(actif, bool):
+                raise ErreurHttp(400, "actif : true ou false")
+            auj = srv.aujourdhui()
+            profil = srv.donnees.ecrire_bonus(uid, actif, auj)
+            if profil is None:
+                raise ErreurHttp(409, "pas encore de réglage")
+            return self._json(200, {"profil": profil, "jour": srv.donnees.jour(uid, auj, auj)})
         md = _DUPLIQUER.match(chemin)
         if md and m == "POST":
             id_client = self._corps().get("id_client")
@@ -812,14 +832,6 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 "actifs": actifs, "notes": d.notes_rattrapage(uid, auj),
                 # « Pour toi : pas sous {plancher} kcal » (Comment Merlin calcule)
                 "plancher": max(calcul.PLANCHER_ABS, base["depense"] - calcul.DEFICIT_JOUR_MAX) if base else None}
-
-    def _etat_recalage(self, uid: int, auj: date) -> dict:
-        """Recalage hebdomadaire du coefficient (lot web v7) : la proposition de la semaine (tant que rien n'est
-        décidé) et la décision de la semaine, s'il y en a une."""
-        d = self.server.donnees
-        lundi = d.lundi_de(auj)
-        return {"lundi": lundi.isoformat(), "proposition": d.proposition_recalage(uid, auj),
-                "decision": d.decision_recalage(uid, lundi)}
 
     def _rapproche(self, x: dict) -> dict:
         """L'IA reconnaît, le moteur calcule (décision du 26/11) : le nom reconnu est rapproché du catalogue par
