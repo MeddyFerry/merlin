@@ -847,6 +847,7 @@
     ligne("Protéines", `${ent(c.proteines_g)} g`);
     if (c.date_visee) ligne(`${dec(c.poids_vise_kg)} kg`, `vers le ${dateFr(c.date_visee, { day: "numeric", month: "long", year: "numeric" })}`);
     rendMacros();
+    rendBonusReglage();
   };
   // lot web v5 (Q2, décision Jarvis : la meilleure expérience) : lipides et glucides visés, en automatique (lipides
   // 1 g par kg de poids visé, glucides le reste), en grammes ou en % de la cible ; les protéines passent d'abord.
@@ -995,6 +996,7 @@
     await points;
     await bilanDuLundi();
     if (n === lectureJour) await chargeRattrapage(); // lot web v6 : « Rattraper sur les prochains jours ? »
+    if (n === lectureJour) await chargeRecalage(); // lot web v7 : la proposition du lundi (Fable)
     setTimeout(montreBulle, 450); // première utilisation : trois bulles, une fois
   };
   // tête du jour : date, « Aujourd'hui », flèches, bandeau ; posée avant l'arrivée des données
@@ -1164,7 +1166,8 @@
     $("#reste").compteEnCours = ($("#reste").compteEnCours || 0) + 1;
     $("#reste").textContent = "—";
     $("#puce-ajuste").hidden = true;
-    $("#rattrapage").hidden = true;
+    $("#puce-activite").hidden = $("#etat-activite").hidden = true; // lot web v7
+    $("#rattrapage").hidden = $("#recalage").hidden = true;
     $("#arc").style.strokeDashoffset = String(CIRC);
     $("#anneau").classList.remove("atteinte", "depasse");
     delete $('.screen[data-id="jour"]').dataset.date;
@@ -1197,6 +1200,7 @@
     else if (niveauAnneau === 0) compte($("#reste"), null, reste);
     poseNiveauAnneau(j);
     rendAjuste(j);
+    rendActivite(j);
     if (!futur) scintilleAnneau(j, de != null ? 1100 : 150); // après le remplissage de l'arc
     rendHub(j, de != null);
     // lignes visiblement touchables (test d'interface du 26/11) : chevron, et « + ajouter » sur un repas vide ; un
@@ -1231,14 +1235,19 @@
   function niveauxAnneau(j) {
     const reste = j.reste_kcal, dessus = reste != null && reste < 0, futur = !!j.futur;
     const ajuste = j.ajustement_kcal != null && j.ajustement_kcal < -0.5;
+    const t = j.activite_textes || {}, bonus = j.bonus_kcal > 0 && !!t.ligne && j.objectif_kcal != null;
     const ecart = reste == null ? null : Math.abs(reste);
     return [
       { n: ecart, libelle: futur && !dessus ? "à prévoir" : dessus ? "au-dessus" : "à manger",
         dit: ecart == null ? "Pas d'objectif" : dessus ? `${ent(ecart)} kcal au-dessus de ton objectif` : `${ent(ecart)} kcal ${futur ? "à prévoir" : "à manger"}` },
       { n: j.mange_kcal, libelle: futur ? "prévues" : "mangées",
         dit: `${ent(j.mange_kcal)} kcal ${futur ? "prévues" : "mangées"}${j.cible_kcal ? ` sur ${ent(j.cible_kcal)}` : ""}` },
-      { n: j.cible_kcal, libelle: ajuste ? "objectif ajusté" : "objectif du jour",
-        dit: `Ton objectif du jour : ${ent(j.cible_kcal)} kcal${ajuste ? `, ajusté de −${ent(-j.ajustement_kcal)}` : ""}` },
+      // lot web v7 : avec un bonus d'activité, le budget du jour, et l'objectif de base reste lisible dessous
+      // (« 2 530 + 110 activité ») ; VoiceOver entend la ligne d'objectif de Fable
+      bonus ? { n: j.cible_kcal, libelle: `${ent(j.objectif_kcal)} + ${ent(j.bonus_kcal)} activité`,
+        dit: `Ton budget du jour : ${t.ligne}${ajuste ? `, objectif ajusté de −${ent(-j.ajustement_kcal)}` : ""}` }
+        : { n: j.cible_kcal, libelle: ajuste ? "objectif ajusté" : "objectif du jour",
+          dit: `Ton objectif du jour : ${ent(j.cible_kcal)} kcal${ajuste ? `, ajusté de −${ent(-j.ajustement_kcal)}` : ""}` },
     ];
   }
   function poseNiveauAnneau(j, change = false) {
@@ -1271,9 +1280,26 @@
     const b = $("#puce-ajuste"), a = j.ajustement_kcal || 0, x = (j.rattrapages || [])[0];
     b.hidden = !(a < -0.5);
     if (b.hidden) return;
-    $("#puce-ajuste-texte").textContent = x
-      ? `Objectif ${ent(j.cible_kcal)} kcal · rattrapage du ${dateFr(x.jour_exces, { day: "2-digit", month: "2-digit" })} (−${ent(x.kcal)}), jour ${x.jour_n} sur ${x.jours_total}`
-      : `Objectif ${ent(j.cible_kcal)} kcal (−${ent(-a)})`;
+    // lot web v7 : l'objectif du plan (sans le bonus), et le bonus au bout de la même puce (Fable : « … jour 2 sur 4 ·
+    // +110 activité ») : une seule puce sous l'anneau
+    const o = j.objectif_kcal != null ? j.objectif_kcal : j.cible_kcal, puce = (j.activite_textes || {}).puce;
+    $("#puce-ajuste-texte").textContent = (x
+      ? `Objectif ${ent(o)} kcal · rattrapage du ${dateFr(x.jour_exces, { day: "2-digit", month: "2-digit" })} (−${ent(x.kcal)}), jour ${x.jour_n} sur ${x.jours_total}`
+      : `Objectif ${ent(o)} kcal (−${ent(-a)})`) + (puce ? ` · ${puce}` : "");
+  }
+  // Bonus d'activité du jour (lot web v7, règle et libellés de Fable, carte t_a6f5023b, textes faits par le serveur) :
+  // la puce « +110 activité » ouvre « Comment Merlin calcule » sur l'activité ; un jour de plan, la puce du rattrapage
+  // la porte ; un jour calme, coupé ou sans Apple Santé : rien (ni zéro ni signe moins) ; historique court, donnée en
+  // attente ou périmée, valeur illisible : une ligne grise, discrète, le jour même.
+  function rendActivite(j) {
+    const t = j.activite_textes || {}, ajuste = (j.ajustement_kcal || 0) < -0.5;
+    const b = $("#puce-activite");
+    $("#puce-activite-texte").textContent = t.puce || "";
+    b.hidden = !t.puce || ajuste || !!j.futur;
+    b.setAttribute("aria-label", t.ligne ? `${t.ligne}. Comment Merlin calcule` : "Comment Merlin calcule");
+    const e = $("#etat-activite");
+    e.textContent = t.etat || "";
+    e.hidden = !t.etat || !!j.futur;
   }
 
   // « Tu as bien mangé ça ? » (lot web v5) : le jour venu, chaque repas prévu demande sa confirmation ; « Oui » la
@@ -2736,6 +2762,7 @@
     if (n !== lectureSemaine || etat.ecran !== "semaine") return;
     rendSemaine(r.jours);
     await majSemaineRattrapage(lundi); // lot web v6 : le rattrapage en cours (Fable)
+    await majSemaineActivite(lundi); // lot web v7 : bonus de la semaine, bilan des 4 semaines, « Revenir à … »
   };
   function changeSemaineVue(sens) {
     const lundi = plusJours(etat.semaineLundi || lundiDe(aujourdhui()), 7 * sens);
@@ -3511,7 +3538,7 @@
   function rendRattrapage(p) {
     const carte = $("#rattrapage");
     etat.rattrapage = p;
-    if (!p || etat.ecran !== "jour" || etat.date !== aujourdhui()) { carte.hidden = true; return; }
+    if (!p || etat.ecran !== "jour" || etat.date !== aujourdhui()) { carte.hidden = true; rendRecalage(etat.recalage); return; }
     const ecart = joursEntre(p.jour_exces, aujourdhui());
     $("#rattrapage-quand").textContent = ecart === 1 ? "Hier" : ecart === 2 ? "Avant-hier" : `Il y a ${ecart} jours`;
     const pire = `Ça arrive, et ça pèse peu : au pire ${kgFr(p.kg)} kg`;
@@ -3521,7 +3548,7 @@
       $("#t-rattrapage").textContent = "3 jours au-dessus de l'objectif en 2 semaines";
       $("#rattrapage-texte").textContent = "Pas de rattrapage proposé cette fois : enchaîner excès et restriction entretient le cycle. Ton objectif est peut-être trop serré ; un déficit plus petit, tenu tous les jours, avance plus vite.";
     } else {
-      $("#t-rattrapage").textContent = `${jourNomme(p.jour_exces)} : ${ent(p.exces_kcal)} kcal au-dessus de l'objectif`;
+      $("#t-rattrapage").textContent = `${jourNomme(p.jour_exces)} : ${ent(p.exces_kcal)} kcal au-dessus de l'objectif${p.mention_bonus || ""}`;
       if (p.type === "pas_de_marge") {
         $("#rattrapage-texte").textContent = `${pire}. Tes objectifs des prochains jours sont déjà au plus bas raisonnable : rien à rattraper, tu reprends comme d'habitude.`;
       } else {
@@ -3546,6 +3573,7 @@
     const etaitCache = carte.hidden;
     carte.hidden = false;
     carte.classList.toggle("arrive", etaitCache && !reduit());
+    rendRecalage(etat.recalage); // lot web v7 : une carte à la fois, le rattrapage d'abord
   }
   for (const b of $$("[data-rattrapage]")) b.addEventListener("click", action(async () => {
     const p = etat.rattrapage;
@@ -3636,6 +3664,143 @@
     z.hidden = !(a && a.jours.some((j) => j.date >= lundi && j.date <= fin));
     if (!z.hidden) z.textContent = `Rattrapage du ${jourCourt(a.jour_exces)} : ${ent(a.fait)} sur ${ent(a.rattrape)} kcal`;
   }
+
+  // ---------- dépense réelle (lot web v7, Meddy, Telegram du 03/12 : « un double mécanisme journalier et hebdo »).
+  // Règle, libellés et infobulle de Fable (carte t_a6f5023b), textes faits par le serveur (calcul.LIBELLES_V7).
+  // Dans « Comment Merlin calcule » : la ligne d'objectif et le détail du jour affiché, la référence, le seuil du lundi.
+  async function majInfoActivite() {
+    const j = etat.jour, t = (j && j.activite_textes) || {}, z = $("#infobulle-activite");
+    z.textContent = "";
+    if (t.ligne) z.append(el("p", { class: "gras", texte: t.ligne }));
+    if (t.detail) z.append(el("p", { class: "petit", texte: t.detail }));
+    z.hidden = !z.childNodes.length;
+    const ref = j && j.bonus ? j.bonus.reference : null;
+    $("#info-reference").hidden = ref == null;
+    if (ref != null) $("#info-reference-kcal").textContent = ent(ref);
+    let r;
+    try {
+      r = await api("GET", "/api/recalage");
+    } catch (e) {
+      if (e instanceof HorsLigne || e instanceof NonConnecte) throw e;
+      return; // le texte générique reste
+    }
+    if (r.seuil_palier_kcal != null) $("#info-seuil").textContent = `${ent(r.seuil_palier_kcal)}\u00a0kcal`;
+  }
+  // Proposition du lundi : le palier voisin, d'après le bilan observé des 4 semaines (repas + pesées) ; une carte non
+  // bloquante sur le jour, visible la semaine tant que rien n'est décidé, jamais en même temps que celle du
+  // rattrapage ; « Passer à … » · « Garder … », à égalité ; chaque geste se défait (« Annuler », 5 s).
+  async function chargeRecalage() {
+    if (etat.date !== aujourdhui()) { etat.recalage = null; rendRecalage(null); return; }
+    let r;
+    try {
+      r = await api("GET", "/api/recalage");
+    } catch (e) {
+      if (e instanceof HorsLigne || e instanceof NonConnecte) throw e;
+      rendRecalage(null); // une proposition en plus : son échec ne gêne pas le jour
+      return;
+    }
+    etat.recalage = r.proposition;
+    rendRecalage(r.proposition);
+  }
+  function rendRecalage(p) {
+    const carte = $("#recalage");
+    if (!p || etat.ecran !== "jour" || etat.date !== aujourdhui() || !$("#rattrapage").hidden) { carte.hidden = true; return; }
+    $("#t-recalage").textContent = p.textes.titre;
+    $("#recalage-texte").textContent = p.textes.texte;
+    $('[data-recalage="accepte"]').textContent = p.textes.accepter;
+    $('[data-recalage="refuse"]').textContent = p.textes.refuser;
+    $("#recalage-sans").textContent = p.textes.sans_reponse;
+    const etaitCache = carte.hidden;
+    carte.hidden = false;
+    carte.classList.toggle("arrive", etaitCache && !reduit());
+  }
+  function suisLeJour(x) {
+    if (x.profil) etat.profil = x.profil;
+    if (x.jour && etat.ecran === "jour" && etat.date === x.jour.date) { etat.jour = x.jour; rendJour(x.jour); }
+  }
+  for (const b of $$("[data-recalage]")) b.addEventListener("click", action(async () => {
+    const p = etat.recalage;
+    if (!p) return;
+    const decision = b.dataset.recalage;
+    const r = await api("POST", "/api/recalage", { lundi: p.lundi, decision });
+    etat.recalage = null;
+    rendRecalage(null);
+    suisLeJour(r);
+    $("#t-jour").focus({ preventScroll: true });
+    $("#annonce").textContent = r.texte;
+    montreToast(r.texte, null, "jour", async () => { // défait : comme si rien n'avait été touché, la carte revient
+      const x = await api("POST", "/api/recalage/annuler", { lundi: p.lundi, defaire: true });
+      suisLeJour(x);
+      etat.recalage = x.proposition;
+      rendRecalage(x.proposition);
+      montreToast(decision === "accepte" ? p.textes.annule : "La proposition est revenue.", null, "jour");
+    }, 5000);
+  }, "jour"));
+  // écran Semaine : « Bonus d'activité cette semaine : +420 kcal sur 3 jours », le bilan des 4 semaines (aucun pour
+  // une semaine à venir), et « Revenir à … » pendant 4 semaines après un niveau accepté
+  let annulable = null;
+  async function majSemaineActivite(lundi) {
+    const z = $("#semaine-activite");
+    let r;
+    try {
+      r = await api("GET", `/api/recalage?lundi=${lundi}`);
+    } catch (e) {
+      if (e instanceof HorsLigne || e instanceof NonConnecte) throw e;
+      z.hidden = true;
+      return;
+    }
+    if (etat.ecran !== "semaine" || (etat.semaineLundi || lundiDe(aujourdhui())) !== lundi) return;
+    const tb = r.semaine_bonus && r.semaine_bonus.texte, tl = r.bilan && r.bilan.texte;
+    $("#semaine-bonus").textContent = tb || "";
+    $("#semaine-bonus").hidden = !tb;
+    $("#semaine-bilan").textContent = tl || "";
+    $("#semaine-bilan").hidden = !tl;
+    rendRevenir($("#semaine-revenir"), r.annulable);
+    z.hidden = !tb && !tl && !r.annulable;
+  }
+  function rendRevenir(b, a) {
+    annulable = a || null;
+    b.textContent = a ? a.texte : "";
+    b.hidden = !a;
+  }
+  for (const [b, zone] of [[$("#semaine-revenir"), "semaine"], [$("#reglage-revenir"), "calculdetail"]]) b.addEventListener("click", action(async () => {
+    const a = annulable;
+    if (!a) return;
+    const ecran = etat.ecran;
+    const x = await api("POST", "/api/recalage/annuler", { lundi: a.lundi });
+    if (x.profil) etat.profil = x.profil;
+    rendRevenir(b, x.annulable);
+    $("#annonce").textContent = x.texte;
+    montreToast(x.texte, null, ecran);
+    if (ecran === "semaine") await ENTREES.semaine();
+    else if (ecran === "calculdetail") ENTREES.calculdetail();
+  }, zone));
+  // Moi → Objectif : l'interrupteur « Bonus d'activité » (allumé par défaut) ; il bascule tout de suite, l'écriture
+  // suit (en cas d'échec, il revient et l'erreur se dit) ; coupé, plus de bonus à partir d'aujourd'hui
+  function rendBonusReglage() {
+    const p = etat.profil, z = $("#bonus-reglage");
+    z.hidden = !p;
+    if (!p) return;
+    $("#bonus-actif").setAttribute("aria-checked", String(p.bonus_actif !== false));
+    action(async () => {
+      const r = await api("GET", "/api/recalage");
+      if (etat.ecran === "calculdetail") rendRevenir($("#reglage-revenir"), r.annulable);
+    }, "calculdetail")();
+  }
+  $("#bonus-actif").addEventListener("click", action(async () => {
+    const b = $("#bonus-actif"), voulu = b.getAttribute("aria-checked") !== "true";
+    b.setAttribute("aria-checked", String(voulu));
+    let r;
+    try {
+      r = await api("PUT", "/api/bonus", { actif: voulu });
+    } catch (e) {
+      b.setAttribute("aria-checked", String(!voulu));
+      throw e;
+    }
+    etat.profil = r.profil;
+    if (etat.jour && r.jour && etat.jour.date === r.jour.date) etat.jour = r.jour;
+    $("#annonce").textContent = voulu ? "Bonus d'activité allumé." : "Bonus d'activité coupé.";
+  }, "calculdetail"));
 
   // ---------- photo d'un plat (lot web v6, maquette v3 écran 14) : l'IA reconnaît, le moteur calcule. Bouton appareil
   // photo dans l'ajout et dans le repas : l'appareil photo s'ouvre tout de suite (capture=environment) ; la galerie
@@ -3915,6 +4080,7 @@
   const dlg = $("#infobulle");
   function montreFeuille() {
     action(majInfoRattrapage)(); // lot web v6 : rattrapages en cours, annulables
+    action(majInfoActivite)(); // lot web v7 : la ligne d'objectif et le détail du jour, la référence, le seuil
     if (!dlg.open) { if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", ""); }
     dlg.scrollTop = 0;
     $("#t-infobulle").focus({ preventScroll: true }); // lecture depuis le haut
@@ -3927,6 +4093,10 @@
   function ouvreInfo(ev) {
     ouvreur = ev.currentTarget;
     montreFeuille();
+    // lot web v7 : la puce « +N activité » ouvre la feuille sur l'activité (lecture depuis cette partie)
+    if (ouvreur && ouvreur.dataset.info === "activite") {
+      $("#info-activite").scrollIntoView({ block: "start", behavior: reduit() ? "auto" : "smooth" });
+    }
     nav.couche = true;
     pousse(etat.ecran, { couche: "infobulle" }); // au plus une au-dessus de la borne : la feuille ne s'empile pas
   }

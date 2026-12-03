@@ -882,3 +882,22 @@ dialog.feuille .resultats .ligne{color:var(--nuit)}
 .retirer-element{width:44px;height:44px;border-radius:22px;color:var(--corail-txt);font-size:22px;font-weight:700;line-height:1}
 #photo-ajouter{margin-top:4px}
 .photo-manque{margin:0 0 8px;text-align:center;color:var(--dore);overflow-wrap:anywhere}
+
+/* lot web v7 (Fable, carte t_a6f5023b) : bonus d'activité du jour, proposition du lundi, bilan de la semaine,
+   interrupteur. La puce : lavande (famille du violet), ni menthe de victoire ni corail d'alerte. */
+.puce.activite{background:var(--lavande);position:relative;z-index:1} /* sa zone de 44 px passe devant le hub */
+.puce.activite::after{content:"";position:absolute;inset:-7px 0}
+.etat-activite{margin:2px 0 6px;text-align:center;color:var(--brume)}
+.recalage-sans{text-align:right;margin-top:2px}
+.infobulle-activite{margin:8px 0 6px;padding:10px 12px;border-radius:14px;background:var(--creme-2)}
+.infobulle-activite .gras{font-weight:700}
+.semaine-activite{margin:10px 0 0;text-align:center;color:var(--brume)}
+.semaine-activite p + p{margin-top:6px}
+.semaine-activite .bouton-carte{margin:4px auto 0;color:var(--violet-nuit)}
+.bonus-reglage{margin-top:16px;padding:6px 16px 8px}
+.bonus-reglage .bouton-carte{margin:4px 0 0}
+.interrupteur{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:52px;color:var(--nuit);font-size:17px;font-weight:700;text-align:left}
+.interrupteur .bascule{position:relative;flex:none;width:52px;height:32px;border-radius:16px;background:var(--creme-2);border:2px solid var(--encre-douce)}
+.interrupteur .bascule::after{content:"";position:absolute;top:2px;left:2px;width:24px;height:24px;border-radius:50%;background:var(--encre-douce);transition:transform .15s ease}
+.interrupteur[aria-checked="true"] .bascule{background:var(--violet);border-color:var(--violet)}
+.interrupteur[aria-checked="true"] .bascule::after{transform:translateX(20px);background:var(--blanc)}
