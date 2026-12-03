@@ -31,7 +31,7 @@ from zoneinfo import ZoneInfo
 from . import RACINE_DEPOT, calcul, export, moments, poids, reconnaissance, sante, service
 from .comptes import ConnexionRefusee, Nonces
 from .donnees import (DUREE_SESSION, LOT_MAX, UTILISATEUR_DEFAUT, CleDejaPrise, Donnees, EntreeInvalide,
-                      RattrapageImpossible)
+                      RattrapageImpossible, RecalageImpossible)
 from .portions import Portions
 from .rapprochement import Rapprocheur
 from .recherche import Catalogue
@@ -559,6 +559,33 @@ class Gestionnaire(BaseHTTPRequestHandler):
             if not srv.donnees.annuler_rattrapage(uid, _jour(corps.get("jour_exces"), srv.fuseau), auj, defaire=defaire):
                 raise ErreurHttp(404, "pas de rattrapage à annuler pour ce jour")
             return self._json(200, {"jour": srv.donnees.jour(uid, auj, auj), **self._etat_rattrapage(uid, auj)})
+        if chemin == "/api/recalage" and m == "GET":
+            return self._json(200, self._etat_recalage(uid, srv.aujourdhui()))
+        if chemin == "/api/recalage" and m == "POST":
+            # lot web v7 : recalage hebdomadaire du coefficient, accepté ou refusé (une fois par semaine)
+            corps, auj = self._corps(), srv.aujourdhui()
+            if corps.get("lundi") in (None, "") or corps.get("decision") in (None, ""):
+                raise ErreurHttp(400, "lundi et decision attendus")
+            lundi = _jour(corps.get("lundi"), srv.fuseau)
+            if lundi.weekday() != 0:
+                raise ErreurHttp(400, "lundi : la date doit être un lundi")
+            try:
+                r = srv.donnees.decider_recalage(uid, lundi, str(corps.get("decision")), auj)
+            except EntreeInvalide as e:
+                raise ErreurHttp(400, str(e)) from None
+            except RecalageImpossible as e:
+                raise ErreurHttp(409, str(e)) from None
+            return self._json(200, {**r, "jour": srv.donnees.jour(uid, auj, auj)})
+        if chemin == "/api/recalage/annuler" and m == "POST":
+            corps, auj = self._corps(), srv.aujourdhui()
+            if corps.get("lundi") in (None, ""):
+                raise ErreurHttp(400, "lundi attendu")
+            r = srv.donnees.annuler_recalage(uid, _jour(corps.get("lundi"), srv.fuseau), auj)
+            if r is None:
+                raise ErreurHttp(404, "pas de recalage à annuler pour cette semaine")
+            return self._json(200, {"annule": {k: r[k] for k in ("lundi", "de", "vers", "decision")},
+                                    "profil": r["profil"], "jour": srv.donnees.jour(uid, auj, auj),
+                                    **self._etat_recalage(uid, auj)})
         md = _DUPLIQUER.match(chemin)
         if md and m == "POST":
             id_client = self._corps().get("id_client")
@@ -785,6 +812,14 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 "actifs": actifs, "notes": d.notes_rattrapage(uid, auj),
                 # « Pour toi : pas sous {plancher} kcal » (Comment Merlin calcule)
                 "plancher": max(calcul.PLANCHER_ABS, base["depense"] - calcul.DEFICIT_JOUR_MAX) if base else None}
+
+    def _etat_recalage(self, uid: int, auj: date) -> dict:
+        """Recalage hebdomadaire du coefficient (lot web v7) : la proposition de la semaine (tant que rien n'est
+        décidé) et la décision de la semaine, s'il y en a une."""
+        d = self.server.donnees
+        lundi = d.lundi_de(auj)
+        return {"lundi": lundi.isoformat(), "proposition": d.proposition_recalage(uid, auj),
+                "decision": d.decision_recalage(uid, lundi)}
 
     def _rapproche(self, x: dict) -> dict:
         """L'IA reconnaît, le moteur calcule (décision du 26/11) : le nom reconnu est rapproché du catalogue par

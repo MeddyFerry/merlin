@@ -17,7 +17,9 @@ les lignes déjà notées pour un jour à venir le deviennent), préférences de
 pour « Annuler ») et rattrapages d'un excès (`rattrapage` : jour en excès, décision, premier jour du plan, plan gardé
 jour par jour, ce qui l'a calculé, jour de coupe d'une annulation ou d'un remplacement ; règle de Fable, carte
 t_09b2930e : les jours passés d'un plan gardent leur objectif, le plan se recalcule quand le jour en excès ou le
-réglage change).
+réglage change) ; 8 = lot web v7 : coefficient d'activité par jour (`activite_jour` : à partir de quel jour quel
+coefficient ; un jour passé garde le sien, donc son objectif de base) et recalage hebdomadaire du coefficient
+(`recalage` : semaine, palier de départ et proposé, décision).
 Une base d'une version plus récente que ce code est refusée, jamais « remise » à la sienne (m12).
 """
 from __future__ import annotations
@@ -38,8 +40,9 @@ from merlin_catalogue.modele import NUTRIMENTS_PRINCIPAUX
 from . import moments
 from . import repas as repas_mod
 
-from .calcul import (GARDE_CYCLE, JOURS_MAX, KCAL_PAR_KG, SEUIL_EXCES, VALIDITE_JOURS, Reglage, macros_du_profil,
-                     plan_rattrapage, valider_macros)
+from . import calcul as calcul_mod
+from .calcul import (COEFFICIENTS, GARDE_CYCLE, JOURS_MAX, KCAL_PAR_KG, REFERENCE_JOURS, SEUIL_EXCES, VALIDITE_JOURS,
+                     Reglage, macros_du_profil, plan_rattrapage, valider_macros)
 from .reserve import Reserve
 
 REPAS = ("matin", "midi", "soir", "collation")
@@ -153,6 +156,25 @@ CREATE TABLE IF NOT EXISTS rattrapage (
   note_le TEXT,
   PRIMARY KEY (user_id, jour_exces)
 );
+CREATE TABLE IF NOT EXISTS activite_jour (
+  user_id INTEGER NOT NULL REFERENCES utilisateur(id),
+  jour TEXT NOT NULL,
+  activite TEXT NOT NULL,
+  origine TEXT NOT NULL,
+  le TEXT NOT NULL,
+  PRIMARY KEY (user_id, jour)
+);
+CREATE TABLE IF NOT EXISTS recalage (
+  user_id INTEGER NOT NULL REFERENCES utilisateur(id),
+  lundi TEXT NOT NULL,
+  de TEXT NOT NULL,
+  vers TEXT NOT NULL,
+  decision TEXT NOT NULL CHECK (decision IN ('accepte', 'refuse', 'vu')),
+  jour TEXT,
+  le TEXT NOT NULL,
+  entrees TEXT,
+  PRIMARY KEY (user_id, lundi)
+);
 """
 # colonnes ajoutées après le lot web : la base de Meddy existe déjà, on la complète
 _COLONNES_AJOUTEES = {"utilisateur": (("google_sub", "TEXT"), ("email", "TEXT")),
@@ -170,11 +192,17 @@ _INDEX_AJOUTES = ("CREATE UNIQUE INDEX IF NOT EXISTS utilisateur_google ON utili
                   # clé d'idempotence d'un ajout : un réessai après une réponse perdue ne double pas la ligne
                   "CREATE UNIQUE INDEX IF NOT EXISTS journal_id_client ON journal(user_id, id_client) "
                   "WHERE id_client IS NOT NULL")
-VERSION_SCHEMA = 7
+VERSION_SCHEMA = 8
+DEBUT_DES_TEMPS = "0001-01-01"           # coefficient d'avant le premier changement noté (lot web v7)
 CORBEILLE_DELAI = timedelta(minutes=10)  # « Supprimé · Annuler » : la ligne revient telle quelle dans ce délai
 LOT_MAX = 20                             # aliments d'un plat enregistré d'un coup (scan photo)
 ORIGINES_LOT = ("photo", "web")
 DECISIONS_RATTRAPAGE = ("accepte", "refuse", "vu")
+DECISIONS_RECALAGE = ("accepte", "refuse")
+# ce qu'un jour dit de son objectif (lot web v7), le même dans le jour, la semaine, le journal et l'export
+OBJECTIF_JOUR = ("cible_kcal", "cible_base_kcal", "ajustement_kcal", "rattrapages", "activite", "activite_libelle",
+                 "coefficient", "objectif_kcal", "bonus_kcal", "bonus", "budget_kcal", "depense_kcal", "garde_fou",
+                 "texte_bonus")
 
 
 class EntreeInvalide(ValueError):
@@ -187,6 +215,10 @@ class CleDejaPrise(ValueError):
 
 class RattrapageImpossible(ValueError):
     """Rattrapage refusé : pas de proposition pour ce jour, ou rien à rattraper dans les bornes."""
+
+
+class RecalageImpossible(ValueError):
+    """Recalage refusé : rien de proposé cette semaine, ou déjà décidé (lot web v7)."""
 
 
 class BaseTropRecente(RuntimeError):
@@ -274,14 +306,18 @@ class Donnees:
 
     # --- profil et cible
     def ecrire_profil(self, user_id: int, reglage: Reglage, calcul: dict, *, jour: Optional[date] = None,
-                      garder_brouillon: bool = False) -> dict:
+                      garder_brouillon: bool = False, origine: str = "reglage", noter_pesee: bool = True) -> dict:
         """Écrit le réglage et sa cible ; un poids différent de la dernière pesée devient une pesée
         du jour, notée à la main (une pesée reçue de Santé ce jour-là part : la saisie manuelle prime, relecture v4,
         m5) ; le brouillon du réglage, devenu inutile, est effacé, sauf quand c'est une pesée qui
-        met le profil à jour (`garder_brouillon`) : un réglage refait et en cours reste (relecture v2, m7)."""
+        met le profil à jour (`garder_brouillon`) : un réglage refait et en cours reste (relecture v2, m7).
+        Lot web v7 : un coefficient d'activité changé vaut à partir de ``jour`` (``origine`` : « reglage » ou
+        « recalage ») ; les jours d'avant gardent le leur. Un premier profil (ou un profil réécrit après effacement)
+        repart sans historique de coefficient. ``noter_pesee`` False (recalage du coefficient) : aucune pesée."""
         jour = jour or date.today()
         with self.reserve.connexion() as cx, cx:
             self._utilisateur(cx, user_id)
+            self._noter_activite(cx, user_id, reglage.activite, jour, origine)
             cx.execute(
                 """INSERT INTO profil(user_id, reglage, calcul, cible_kcal, cible_proteines_g, maj)
                    VALUES (?, ?, ?, ?, ?, ?)
@@ -291,7 +327,8 @@ class Donnees:
                 (user_id, json.dumps(reglage.vers_dict()), json.dumps(calcul), calcul["cible_kcal"],
                  calcul["proteines_g"], _maintenant()))
             derniere = self._derniere_pesee(cx, user_id)
-            if derniere is None or not math.isclose(derniere["poids_kg"], reglage.poids_kg, abs_tol=1e-9):
+            if noter_pesee and (derniere is None or not math.isclose(derniere["poids_kg"], reglage.poids_kg,
+                                                                      abs_tol=1e-9)):
                 # poids saisi au réglage : une pesée manuelle ; celle reçue de Santé le même jour part, comme pour
                 # une pesée notée à la main (relecture v4, m5 : une seule pesée ce jour-là)
                 cx.execute("DELETE FROM pesee WHERE user_id = ? AND jour = ? AND origine = 'sante'",
@@ -301,6 +338,52 @@ class Donnees:
             if not garder_brouillon:
                 cx.execute("DELETE FROM brouillon WHERE user_id = ?", (user_id,))
         return self.lire_profil(user_id)  # type: ignore[return-value]
+
+    @staticmethod
+    def _noter_activite(cx: sqlite3.Connection, user_id: int, activite: str, jour: date, origine: str) -> None:
+        """Coefficient d'activité par jour (lot web v7) : la table garde « à partir de tel jour, tel coefficient ».
+        Sans changement de coefficient, rien n'est écrit ; au premier changement, le coefficient d'avant est noté
+        depuis le début des temps, pour que les jours passés le gardent."""
+        r = cx.execute("SELECT reglage FROM profil WHERE user_id = ?", (user_id,)).fetchone()
+        if r is None:
+            cx.execute("DELETE FROM activite_jour WHERE user_id = ?", (user_id,))  # nouveau profil : de zéro
+            return
+        try:
+            avant = json.loads(r["reglage"]).get("activite")
+        except (TypeError, ValueError, AttributeError):
+            avant = None
+        if avant not in COEFFICIENTS or avant == activite:
+            return
+        maintenant = _maintenant()
+        if cx.execute("SELECT 1 FROM activite_jour WHERE user_id = ? LIMIT 1", (user_id,)).fetchone() is None:
+            cx.execute("INSERT INTO activite_jour(user_id, jour, activite, origine, le) VALUES (?, ?, ?, ?, ?)",
+                       (user_id, DEBUT_DES_TEMPS, avant, "depart", maintenant))
+        j = jour.isoformat()
+        cx.execute("""INSERT INTO activite_jour(user_id, jour, activite, origine, le) VALUES (?, ?, ?, ?, ?)
+                      ON CONFLICT(user_id, jour) DO UPDATE SET activite = excluded.activite, origine = excluded.origine,
+                        le = excluded.le""", (user_id, j, activite, origine, maintenant))
+        # un retour au coefficient d'avant le même jour (« Annuler », réglage refait deux fois) : la ligne du jour,
+        # devenue inutile, part ; le dernier changement redevient celui d'avant
+        prec = cx.execute("SELECT activite FROM activite_jour WHERE user_id = ? AND jour < ? ORDER BY jour DESC LIMIT 1",
+                          (user_id, j)).fetchone()
+        if prec is not None and prec["activite"] == activite:
+            cx.execute("DELETE FROM activite_jour WHERE user_id = ? AND jour = ?", (user_id, j))
+
+    @staticmethod
+    def _activites(cx: sqlite3.Connection, user_id: int) -> list[tuple[str, str]]:
+        """(jour, coefficient) des changements de coefficient, dans l'ordre (vide : le coefficient du profil)."""
+        return [(r["jour"], r["activite"]) for r in cx.execute(
+            "SELECT jour, activite FROM activite_jour WHERE user_id = ? ORDER BY jour", (user_id,))
+            if r["activite"] in COEFFICIENTS]
+
+    @staticmethod
+    def _activite_du(changements: list[tuple[str, str]], jour: str, defaut: str) -> str:
+        act = defaut
+        for j, a in changements:
+            if j > jour:
+                break
+            act = a
+        return act
 
     def lire_profil(self, user_id: int) -> Optional[dict]:
         with self.reserve.connexion() as cx:
@@ -540,12 +623,11 @@ class Donnees:
             lignes = [self._ligne(r) for r in cx.execute(
                 "SELECT * FROM journal WHERE user_id = ? AND jour = ? ORDER BY id", (user_id, jour.isoformat()))]
         profil = self.lire_profil(user_id)
-        cible_base = profil["cible_kcal"] if profil else None
         # lot web v6 : objectif ajusté par un rattrapage accepté (règle de Fable : « Objectif 1 530 kcal · rattrapage
-        # du 28/11 (−270), jour 2 sur 4 »)
-        adj = self.ajustements_jours(user_id, profil, aujourdhui).get(jour.isoformat()) if profil else None
-        retrait = adj["kcal"] if adj else 0.0
-        cible = None if cible_base is None else cible_base - retrait
+        # du 28/11 (−270), jour 2 sur 4 ») ; lot web v7 : coefficient en vigueur ce jour-là, bonus d'activité et budget
+        # du jour, du même calcul que la semaine et le journal (`objectifs_jours`)
+        o = self.objectifs_jours(user_id, jour, jour, aujourdhui, profil)[jour.isoformat()]
+        cible = o["cible_kcal"]
         cible_p = profil["cible_proteines_g"] if profil else None
         repas = {}
         for nom in REPAS:
@@ -556,10 +638,7 @@ class Donnees:
         mange = _somme(x["energie_kcal"] for x in lignes)
         j = {
             "date": jour.isoformat(),
-            "cible_kcal": cible,
-            "cible_base_kcal": cible_base,
-            "ajustement_kcal": -retrait if retrait else 0.0,
-            "rattrapages": adj["rattrapages"] if adj else [],
+            **{k: o[k] for k in OBJECTIF_JOUR},
             "mange_kcal": mange,
             "reste_kcal": None if cible is None else cible - mange,
             "proteines_g": _somme(x["proteines_g"] for x in lignes),
@@ -570,10 +649,9 @@ class Donnees:
         j.update(moments.resume_jour(j))
         # hub du jour (lot web v4) : lipides et glucides consommés et visés, données d'Apple Santé, poids du jour.
         # Un jour de rattrapage : les protéines ne baissent pas, la réduction se prend sur lipides et glucides selon
-        # la règle des macros (Fable, t_09b2930e, S18)
-        cibles = macros_du_profil(dict(profil, cible_kcal=cible) if profil and retrait else profil)
+        # la règle des macros (Fable, t_09b2930e, S18) ; un bonus d'activité (v7) va de même aux glucides
         j.update({"lipides_g": _somme(x["lipides_g"] for x in lignes), "glucides_g": _somme(x["glucides_g"] for x in lignes),
-                  "cible_lipides_g": cibles["lipides_g"], "cible_glucides_g": cibles["glucides_g"]})
+                  "cible_lipides_g": o["cible_lipides_g"], "cible_glucides_g": o["cible_glucides_g"]})
         j["macros"] = {"proteines": moments.etat_macro(cible_p, j["proteines_g"], minimum=True),
                        "lipides": moments.etat_macro(j["cible_lipides_g"], j["lipides_g"]),
                        "glucides": moments.etat_macro(j["cible_glucides_g"], j["glucides_g"])}
@@ -874,6 +952,197 @@ class Donnees:
                                          "jours_total": len(plan)})
         return out
 
+    # --- objectif, bonus et budget de chaque jour (lot web v7) : un seul calcul pour le jour, la semaine, le journal,
+    # l'export et le futur serveur MCP
+    @staticmethod
+    def _bases_par_activite(profil: dict, aujourdhui: date) -> dict[str, dict]:
+        """Pour chaque coefficient : objectif de base (MB × coefficient − déficit, le calcul du réglage) et dépense
+        (MB × coefficient), avec le poids et le reste du réglage en cours. Le coefficient du profil reprend sa cible
+        enregistrée telle quelle."""
+        r = profil.get("reglage") or {}
+        out: dict[str, dict] = {}
+        for act in COEFFICIENTS:
+            if act == r.get("activite"):
+                c = profil.get("calcul") or {}
+                out[act] = {"cible": profil["cible_kcal"], "dej": c.get("dej")}
+                continue
+            try:
+                c = calcul_mod.calculer(calcul_mod.valider_reglage(dict(r, activite=act)), aujourdhui)
+            except (calcul_mod.ReglageInvalide, TypeError, KeyError):
+                continue
+            out[act] = {"cible": c["cible_kcal"], "dej": c["dej"]}
+        return out
+
+    def objectifs_jours(self, user_id: int, du: date, au: date, aujourdhui: Optional[date] = None,
+                        profil: Optional[dict] = None) -> dict[str, dict]:
+        """Pour chaque jour de ``du`` à ``au`` : coefficient en vigueur ce jour-là, objectif de base, rattrapage (v6),
+        objectif (base − rattrapage), bonus d'activité (Apple Santé) et sa cause, budget du jour (objectif + bonus) ;
+        ``cible_kcal`` = le budget (anneau, reste, état du jour) ; cibles de protéines, lipides et glucides du budget.
+        Sans profil : tout à None."""
+        aujourdhui = aujourdhui or self.aujourdhui()
+        profil = profil if profil is not None else self.lire_profil(user_id)
+        n = (au - du).days + 1
+        jours = [(du + timedelta(days=i)) for i in range(max(0, n))]
+        defaut = ((profil or {}).get("reglage") or {}).get("activite")
+        if not profil or defaut not in COEFFICIENTS:
+            vide = {"activite": None, "activite_libelle": None, "coefficient": None, "cible_base_kcal": None,
+                    "ajustement_kcal": 0.0, "rattrapages": [], "objectif_kcal": None, "bonus_kcal": 0, "bonus": None,
+                    "budget_kcal": None, "cible_kcal": None, "depense_kcal": None, "cible_proteines_g": None,
+                    "cible_lipides_g": None, "cible_glucides_g": None, "texte_bonus": "", "garde_fou": None}
+            return {d.isoformat(): dict(vide) for d in jours}
+        adj = self.ajustements_jours(user_id, profil, aujourdhui)
+        debut = du - timedelta(days=REFERENCE_JOURS)
+        with self.reserve.connexion() as cx:
+            changements = self._activites(cx, user_id)
+            actives = {r["jour"]: r["energie_active_kcal"] for r in cx.execute(
+                "SELECT jour, energie_active_kcal FROM sante_jour WHERE user_id = ? AND jour BETWEEN ? AND ? AND "
+                "energie_active_kcal IS NOT NULL", (user_id, debut.isoformat(), au.isoformat()))}
+            avant = cx.execute("SELECT MAX(jour) FROM sante_jour WHERE user_id = ? AND jour < ? AND "
+                               "energie_active_kcal IS NOT NULL", (user_id, debut.isoformat())).fetchone()[0]
+        reliee = self.sante_reliee(user_id)
+        bases = self._bases_par_activite(profil, aujourdhui)
+        poids = (profil.get("reglage") or {}).get("poids_kg")
+        proteines = profil.get("cible_proteines_g")
+        derniere = date.fromisoformat(avant) if avant else None
+        k = debut
+        out: dict[str, dict] = {}
+        for d in jours:
+            while k <= d:  # dernier jour, jusqu'à d, où une énergie active est arrivée
+                if k.isoformat() in actives:
+                    derniere = k
+                k += timedelta(days=1)
+            iso = d.isoformat()
+            act = self._activite_du(changements, iso, defaut)
+            if act not in bases:
+                act = defaut
+            base = bases[act]
+            x = adj.get(iso)
+            retrait = x["kcal"] if x else 0.0
+            hist = [actives.get((d - timedelta(days=i)).isoformat()) for i in range(REFERENCE_JOURS, 0, -1)]
+            b = calcul_mod.bonus_activite(actives.get(iso), hist, jour=d, aujourd_hui=aujourdhui,
+                                          derniere_donnee=derniere, sante_reliee=reliee)
+            bud = calcul_mod.budget_jour(base["cible"], retrait, b["kcal"], base["dej"], poids)
+            cible = bud["budget_kcal"]
+            m = macros_du_profil(profil if cible == profil["cible_kcal"] else dict(profil, cible_kcal=cible))
+            out[iso] = {"activite": act, "activite_libelle": calcul_mod.LIBELLES_ACTIVITE[act],
+                        "coefficient": COEFFICIENTS[act], "cible_base_kcal": base["cible"],
+                        "ajustement_kcal": -retrait if retrait else 0.0, "rattrapages": x["rattrapages"] if x else [],
+                        "objectif_kcal": bud["objectif_kcal"], "bonus_kcal": bud["bonus_kcal"], "bonus": b,
+                        "garde_fou": bud["garde_fou"], "budget_kcal": cible, "cible_kcal": cible,
+                        "depense_kcal": base["dej"], "cible_proteines_g": proteines,
+                        "cible_lipides_g": m["lipides_g"], "cible_glucides_g": m["glucides_g"],
+                        "texte_bonus": calcul_mod.texte_bonus(b, bud["objectif_kcal"], cible)}
+        return out
+
+    # --- recalage hebdomadaire du coefficient d'activité (lot web v7) : proposé le lundi, visible la semaine tant que
+    # rien n'est décidé, une fois ; accepter change le coefficient à partir de ce jour-là (les jours passés gardent le
+    # leur) ; « Annuler » juste après défait
+    def _recalage_calcule(self, user_id: int, lundi: date, aujourdhui: date,
+                          profil: Optional[dict] = None) -> Optional[dict]:
+        profil = profil if profil is not None else self.lire_profil(user_id)
+        r = (profil or {}).get("reglage") or {}
+        activite = r.get("activite")
+        if not profil or activite not in COEFFICIENTS:
+            return None
+        mb = (profil.get("calcul") or {}).get("mb")
+        if not isinstance(mb, (int, float)) or isinstance(mb, bool) or not math.isfinite(mb):
+            return None
+        debut = lundi - timedelta(days=calcul_mod.RECALAGE_JOURS)
+        with self.reserve.connexion() as cx:
+            changements = self._activites(cx, user_id)
+            actives = {x["jour"]: x["energie_active_kcal"] for x in cx.execute(
+                "SELECT jour, energie_active_kcal FROM sante_jour WHERE user_id = ? AND jour BETWEEN ? AND ? AND "
+                "energie_active_kcal IS NOT NULL", (user_id, debut.isoformat(), (lundi - timedelta(days=1)).isoformat()))}
+            refus = cx.execute("SELECT MAX(lundi) FROM recalage WHERE user_id = ? AND decision = 'refuse' AND lundi < ?",
+                               (user_id, lundi.isoformat())).fetchone()[0]
+        vrais = [k for k, (j, _) in enumerate(changements) if j != DEBUT_DES_TEMPS]
+        dernier = date.fromisoformat(changements[vrais[-1]][0]) if vrais else None
+        precedent = None
+        if vrais and vrais[-1] > 0 and (lundi - dernier).days <= calcul_mod.RECALAGE_MEMOIRE_JOURS:  # type: ignore[operator]
+            precedent = changements[vrais[-1] - 1][1]
+        # un refus vaut un changement pour le délai : la même question ne revient pas la semaine d'après
+        if refus and (dernier is None or refus > dernier.isoformat()):
+            dernier = date.fromisoformat(refus)
+        hist = [actives.get((debut + timedelta(days=i)).isoformat()) for i in range(calcul_mod.RECALAGE_JOURS)]
+        p = calcul_mod.proposition_recalage(hist, mb, activite, lundi=lundi, dernier_changement=dernier,
+                                            precedent=precedent)
+        if p is None:
+            return None
+        bases = self._bases_par_activite(profil, aujourdhui)
+        if p["vers"] not in bases:
+            return None
+        p.update(objectif_de_kcal=bases[activite]["cible"], objectif_vers_kcal=bases[p["vers"]]["cible"])
+        e = calcul_mod._entier_fr
+        v = {**p, "moyenne": e(p["moyenne_kcal"]), "implicite_de": e(p["implicite_de_kcal"]),
+             "implicite_vers": e(p["implicite_vers_kcal"]), "objectif_de": e(p["objectif_de_kcal"]),
+             "objectif_vers": e(p["objectif_vers_kcal"])}
+        L = calcul_mod.LIBELLES_V7
+        p["textes"] = {"titre": L["recalage_titre_" + p["sens"]], "texte": L["recalage_texte"].format(**v),
+                       "effet": L["recalage_effet"].format(**v), "accepter": L["accepter"].format(**v),
+                       "refuser": L["refuser"].format(**v), "accepte": L["accepte"].format(**v),
+                       "refuse": L["refuse"].format(**v), "annule": L["annule"].format(**v)}
+        return p
+
+    @staticmethod
+    def lundi_de(d: date) -> date:
+        return d - timedelta(days=d.weekday())
+
+    def decision_recalage(self, user_id: int, lundi: date) -> Optional[dict]:
+        with self.reserve.connexion() as cx:
+            r = cx.execute("SELECT lundi, de, vers, decision, jour, le FROM recalage WHERE user_id = ? AND lundi = ?",
+                           (user_id, lundi.isoformat())).fetchone()
+        return dict(r) if r else None
+
+    def proposition_recalage(self, user_id: int, aujourdhui: date) -> Optional[dict]:
+        """La proposition de la semaine (calculée sur les jours d'avant son lundi), tant que rien n'est décidé."""
+        lundi = self.lundi_de(aujourdhui)
+        if self.decision_recalage(user_id, lundi) is not None:
+            return None
+        return self._recalage_calcule(user_id, lundi, aujourdhui)
+
+    def _profil_avec_activite(self, user_id: int, profil: dict, activite: str, aujourdhui: date) -> dict:
+        r = calcul_mod.valider_reglage(dict(profil["reglage"], activite=activite))
+        return self.ecrire_profil(user_id, r, calcul_mod.calculer(r, aujourdhui), jour=aujourdhui,
+                                  garder_brouillon=True, origine="recalage", noter_pesee=False)
+
+    def decider_recalage(self, user_id: int, lundi: date, decision: str, aujourdhui: date) -> dict:
+        """Accepter (le coefficient du profil passe au palier proposé, à partir d'aujourd'hui) ou refuser ; la décision
+        est gardée, la proposition ne revient pas. Lève EntreeInvalide, ou RecalageImpossible (rien de proposé)."""
+        if decision not in DECISIONS_RECALAGE:
+            raise EntreeInvalide("decision : " + ", ".join(DECISIONS_RECALAGE))
+        if lundi != self.lundi_de(aujourdhui):
+            raise RecalageImpossible("pas de proposition pour cette semaine")
+        p = self.proposition_recalage(user_id, aujourdhui)
+        if p is None:
+            raise RecalageImpossible("pas de proposition pour cette semaine")
+        with self.reserve.connexion() as cx, cx:
+            self._utilisateur(cx, user_id)
+            n = cx.execute("INSERT OR IGNORE INTO recalage(user_id, lundi, de, vers, decision, jour, le, entrees) "
+                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                           (user_id, lundi.isoformat(), p["de"], p["vers"], decision, aujourdhui.isoformat(),
+                            _maintenant(), json.dumps({k: p[k] for k in ("moyenne_kcal", "jours", "seuil_kcal",
+                                                                         "implicite_de_kcal", "implicite_vers_kcal")})
+                            )).rowcount
+        if not n:
+            raise RecalageImpossible("déjà décidé")
+        profil = self.lire_profil(user_id)
+        if decision == "accepte" and profil:
+            profil = self._profil_avec_activite(user_id, profil, p["vers"], aujourdhui)
+        return {"recalage": p, "decision": decision, "profil": profil}
+
+    def annuler_recalage(self, user_id: int, lundi: date, aujourdhui: date) -> Optional[dict]:
+        """« Annuler » juste après la décision : la décision s'efface ; acceptée, le coefficient d'avant revient à
+        partir d'aujourd'hui (le même jour, comme si rien n'avait changé). None : rien à annuler."""
+        d = self.decision_recalage(user_id, lundi)
+        if d is None:
+            return None
+        profil = self.lire_profil(user_id)
+        if d["decision"] == "accepte" and profil and profil["reglage"].get("activite") == d["vers"]:
+            profil = self._profil_avec_activite(user_id, profil, d["de"], aujourdhui)
+        with self.reserve.connexion() as cx, cx:
+            cx.execute("DELETE FROM recalage WHERE user_id = ? AND lundi = ?", (user_id, lundi.isoformat()))
+        return {**d, "profil": profil}
+
     def _plan_propose(self, user_id: int, jour_exces: date, aujourdhui: date, base: Optional[dict], rangs) -> Optional[dict]:
         """Proposition pour un jour J passé (J+1 à J+3) encore sans décision, au moins 300 kcal au-dessus de
         l'objectif de base, plus récent que le jour du plan en cours ; None sinon. ``type`` : « plan »,
@@ -1056,16 +1325,15 @@ class Donnees:
                    FROM journal WHERE user_id = ? AND jour BETWEEN ? AND ? GROUP BY jour""",
                 (user_id, debut.isoformat(), fin.isoformat())).fetchall()
         par_jour = {r["jour"]: r for r in rows}
-        profil = self.lire_profil(user_id)
-        cible = profil["cible_kcal"] if profil else None
-        adj = self.ajustements_jours(user_id, profil, aujourdhui) if profil else {}
+        obj = self.objectifs_jours(user_id, debut, fin, aujourdhui)  # lot web v7 : le budget de chaque jour
         out = []
         for i in range(n):
             j = (debut + timedelta(days=i)).isoformat()
             r = par_jour.get(j)
             out.append({"date": j, "mange_kcal": (r["kcal"] or 0.0) if r else 0.0,
                         "proteines_g": (r["prot"] or 0.0) if r else 0.0, "lignes": r["n"] if r else 0,
-                        "cible_kcal": None if cible is None else cible - adj.get(j, {}).get("kcal", 0.0)})
+                        "cible_kcal": obj[j]["cible_kcal"], "objectif_kcal": obj[j]["objectif_kcal"],
+                        "bonus_kcal": obj[j]["bonus_kcal"]})
         return out
 
     def recents(self, user_id: int, n: int = 8, *, jusqu_a: Optional[date] = None) -> list[dict]:

@@ -7,7 +7,9 @@
 - Cible = DEJ − déficit (perte) ou + surplus (prise). Déficit borné à 1 % du poids
   par semaine, à 7 700 kcal par kg (approximation).
 - Aucune valeur n'est arrondie ici : l'arrondi se fait seulement à l'affichage.
-- Pas de dépense adaptative tant que Meddy ne l'a pas demandée.
+- Dépense réelle (lot web v7, accord de Meddy du 03/12/2026) : un bonus d'activité du jour (`bonus_activite`, crédit
+  seulement) s'ajoute à l'objectif de base, et un recalage hebdomadaire du coefficient (`proposition_recalage`) est
+  proposé le lundi, appliqué seulement avec l'accord de Meddy ; l'objectif de base reste MB × coefficient − déficit.
 - Rattraper un excès (lot web v6, Meddy, 01/12/2026 ; règle tranchée par Fable, carte t_09b2930e) : `plan_rattrapage`
   reprend une partie de l'excès d'un jour passé (au moins 300 kcal au-dessus de l'objectif de base) sur 2 à 4 jours,
   au plus 300 kcal de moins par jour, jamais sous max(1 500, dépense − 1 000), et le déficit des 7 jours qui
@@ -375,6 +377,189 @@ def plan_rattrapage(consomme_j, objectif_j, objectifs_suivants, depense, poids,
         "plancher": plancher,
         "marge_hebdo": marge_hebdo,
     }
+
+
+# --- dépense réelle (lot web v7, Meddy, Telegram du 03/12/2026 : « un double mécanisme journalier et hebdo »).
+# Deux mécanismes, tous deux sur l'énergie active reçue d'Apple Santé (`sante_jour`) :
+# 1. journalier : un bonus d'activité, crédit seulement, s'ajoute à l'objectif de base du jour (budget du jour) ;
+# 2. hebdomadaire : chaque lundi, si l'énergie active des jours d'avant est nettement plus haute ou plus basse que celle
+#    que suppose le coefficient d'activité, Merlin propose le palier voisin (accord de Meddy, annulable).
+# Paramètres PROVISOIRES (proposition de Jarvis) en attendant la règle de Fable (carte t_a6f5023b).
+BONUS_PART = 0.5            # part de l'écart d'énergie active créditée (montres optimistes, activité habituelle déjà
+                            # comptée dans le coefficient)
+BONUS_PLAFOND = 300         # kcal de bonus par jour, au plus
+REFERENCE_JOURS = 14        # la référence : moyenne de l'énergie active des 14 jours d'avant (le jour exclu)
+REFERENCE_MIN_JOURS = 7     # jours avec une donnée dans la fenêtre, au moins ; sinon pas de bonus (historique court)
+SANTE_PERIMEE_JOURS = 2     # plus de 2 jours sans donnée : données périmées, pas de bonus
+EFFET_THERMIQUE = 0.10      # part de la dépense due à la digestion des repas
+RECALAGE_JOURS = 14         # jours d'avant le lundi lus pour le recalage
+RECALAGE_MIN_JOURS = 10     # jours avec une donnée, au moins
+RECALAGE_DELAI_JOURS = 14   # un palier au plus toutes les deux semaines (réglage refait compris)
+RECALAGE_MARGE = 0.25       # au-delà du milieu entre deux paliers, d'un quart de leur écart : écart net
+RECALAGE_MARGE_RETOUR = 0.5  # vers le palier qu'on vient de quitter : jusqu'à son énergie active (pas d'aller-retour)
+RECALAGE_MEMOIRE_JOURS = 56  # le palier quitté compte comme « précédent » pendant 8 semaines
+PALIERS = tuple(COEFFICIENTS)  # du plus bas au plus haut
+
+# libellés du lot v7, regroupés (provisoires jusqu'à la règle de Fable) ; {n}, {objectif}… remplis par `texte_bonus` et par l'appli
+LIBELLES_V7 = {
+    "puce": "+{n} activité",
+    "puce_aria": "Bonus d'activité : {n} kcal de plus aujourd'hui, en plus de ton objectif de {objectif} kcal. "
+                 "Touche pour voir le calcul.",
+    "niveau_budget": "objectif + activité",
+    "infobulle": "Aujourd'hui : {active} kcal d'énergie active, contre {reference} en moyenne sur tes {jours} derniers "
+                 "jours. Merlin en crédite la moitié : +{n} kcal, au plus {plafond}. Ton objectif reste {objectif} kcal ; "
+                 "ton budget du jour est {budget} kcal.",
+    "plafonne": " Bonus plafonné à {plafond} kcal.",
+    "sous_la_reference": "Aujourd'hui, ton énergie active ({active} kcal) ne dépasse pas ta moyenne ({reference} kcal) : "
+                         "pas de bonus, et jamais de malus. Ton objectif reste {objectif} kcal.",
+    "sans_sante": "Pas de bonus d'activité : Apple Santé n'envoie pas encore ton énergie active (Moi → Apple Santé). "
+                  "Ton objectif reste {objectif} kcal.",
+    "pas_de_donnees": "Pas encore d'énergie active reçue d'Apple Santé pour ce jour : pas de bonus pour l'instant. "
+                      "Ton objectif reste {objectif} kcal.",
+    "perimees": "Rien reçu d'Apple Santé depuis le {derniere} : pas de bonus tant que les données ne sont pas à jour. "
+                "Ton objectif reste {objectif} kcal.",
+    "historique_court": "Merlin apprend ton activité habituelle : encore {manque} jour{s} de données Apple Santé avant "
+                        "le premier bonus. Ton objectif reste {objectif} kcal.",
+    "futur": "Le bonus d'activité se calcule le jour venu, avec ton énergie active du jour.",
+    "recalage_titre_plus": "Tu bouges plus que ton réglage",
+    "recalage_titre_moins": "Tu bouges moins que ton réglage",
+    "recalage_texte": "Sur tes {jours} derniers jours avec Apple Santé, ton énergie active est en moyenne de {moyenne} kcal : "
+                      "plus proche de « {libelle_vers} » (≈ {implicite_vers}) que de « {libelle_de} » (≈ {implicite_de}).",
+    "recalage_effet": "Ton objectif passerait de {objectif_de} à {objectif_vers} kcal à partir d'aujourd'hui ; les jours "
+                      "passés gardent le leur.",
+    "accepter": "Passer à « {libelle_vers} »",
+    "refuser": "Garder « {libelle_de} »",
+    "accepte": "Coefficient passé à « {libelle_vers} ». Ton objectif est de {objectif_vers} kcal.",
+    "refuse": "C'est noté : réglage inchangé.",
+    "annule": "Recalage annulé : réglage revenu à « {libelle_de} ».",
+}
+
+
+def _mesure(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0
+
+
+def bonus_activite(active, historique, *, jour: date, aujourd_hui: date, derniere_donnee: Optional[date],
+                   sante_reliee: bool = True) -> dict:
+    """Bonus d'activité d'un jour (crédit seulement). Fonction pure.
+
+    active          : énergie active du jour (kcal, Apple Santé), ou None.
+    historique      : énergie active des jours d'avant, du plus ancien au plus récent (None : pas de donnée) ; seuls
+                      les REFERENCE_JOURS derniers comptent, et seulement les jours avec une donnée.
+    derniere_donnee : dernier jour, jusqu'à ce jour-là, où une énergie active est arrivée (None : jamais).
+    Rend {kcal (entier, ≥ 0), cause, active_kcal, reference_kcal, jours_reference, ecart_kcal, plafonne}. Causes :
+    « bonus », « plafonne », « sous_la_reference », « historique_court », « pas_de_donnees », « perimees »,
+    « sans_sante », « futur ».
+    """
+    out = {"kcal": 0, "cause": None, "active_kcal": active if _mesure(active) else None, "reference_kcal": None,
+           "jours_reference": 0, "ecart_kcal": None, "plafonne": False, "part": BONUS_PART, "plafond": BONUS_PLAFOND,
+           "derniere_donnee": derniere_donnee.isoformat() if derniere_donnee else None, "sante_reliee": sante_reliee}
+    if jour > aujourd_hui:
+        return {**out, "cause": "futur"}
+    if not _mesure(active):
+        if derniere_donnee is None:
+            return {**out, "cause": "sans_sante"}
+        if (jour - derniere_donnee).days > SANTE_PERIMEE_JOURS:
+            return {**out, "cause": "perimees"}
+        return {**out, "cause": "pas_de_donnees"}
+    valeurs = [float(v) for v in list(historique)[-REFERENCE_JOURS:] if _mesure(v)]
+    out["jours_reference"] = len(valeurs)
+    if len(valeurs) < REFERENCE_MIN_JOURS:
+        return {**out, "cause": "historique_court"}
+    reference = sum(valeurs) / len(valeurs)
+    ecart = float(active) - reference
+    out.update(reference_kcal=reference, ecart_kcal=ecart)
+    brut = BONUS_PART * ecart
+    kcal = min(BONUS_PLAFOND, round(brut)) if brut > 0 else 0
+    if kcal <= 0:
+        return {**out, "cause": "sous_la_reference"}
+    plafonne = brut > BONUS_PLAFOND
+    return {**out, "kcal": kcal, "plafonne": plafonne, "cause": "plafonne" if plafonne else "bonus"}
+
+
+def budget_jour(objectif_base, retrait, bonus, depense, poids) -> dict:
+    """Budget du jour = objectif de base − rattrapage (v6, pris sur l'objectif de base) + bonus d'activité. Fonction
+    pure. ``depense`` (MB × coefficient du jour) et ``poids`` servent aux garde-fous de la règle de Fable."""
+    objectif = objectif_base - (retrait or 0)
+    return {"objectif_kcal": objectif, "bonus_kcal": bonus, "budget_kcal": objectif + bonus, "garde_fou": None}
+
+
+def activite_implicite(mb: float, activite: str) -> float:
+    """Énergie active par jour que suppose un coefficient : dépense (MB × coefficient) − MB − effet thermique des
+    repas (10 % de la dépense) ; jamais négative."""
+    dej = mb * COEFFICIENTS[activite]
+    return max(0.0, dej * (1 - EFFET_THERMIQUE) - mb)
+
+
+def seuil_recalage(mb: float, de: str, vers: str, *, retour: bool = False) -> float:
+    """Moyenne d'énergie active à partir de laquelle (vers le haut) ou jusqu'à laquelle (vers le bas) le palier
+    voisin ``vers`` est proposé : au-delà du milieu des deux paliers, d'une marge (plus grande pour un retour)."""
+    a, b = activite_implicite(mb, de), activite_implicite(mb, vers)
+    marge = RECALAGE_MARGE_RETOUR if retour else RECALAGE_MARGE
+    return a + (b - a) * (0.5 + marge)
+
+
+def proposition_recalage(actives, mb: float, activite: str, *, lundi: date, dernier_changement: Optional[date],
+                         precedent: Optional[str] = None) -> Optional[dict]:
+    """Recalage hebdomadaire du coefficient d'activité (le lundi). Fonction pure.
+
+    actives            : énergie active des RECALAGE_JOURS jours d'avant le lundi (None : pas de donnée).
+    dernier_changement : dernier jour où le coefficient a changé (recalage accepté ou réglage refait), ou None.
+    precedent          : palier quitté à ce changement (s'il est récent) : y revenir demande un écart plus net.
+    Rend None, ou {de, vers, sens, moyenne_kcal, implicite_de_kcal, implicite_vers_kcal, seuil_kcal, jours, …}.
+    """
+    if lundi.weekday() != 0:
+        raise ValueError("recalage : le lundi seulement")
+    if activite not in COEFFICIENTS:
+        return None
+    if dernier_changement is not None and (lundi - dernier_changement).days < RECALAGE_DELAI_JOURS:
+        return None
+    valeurs = [float(v) for v in list(actives)[-RECALAGE_JOURS:] if _mesure(v)]
+    if len(valeurs) < RECALAGE_MIN_JOURS:
+        return None
+    moyenne = sum(valeurs) / len(valeurs)
+    i = PALIERS.index(activite)
+    choix = None
+    if i + 1 < len(PALIERS):
+        haut = PALIERS[i + 1]
+        seuil = seuil_recalage(mb, activite, haut, retour=haut == precedent)
+        if moyenne >= seuil:
+            choix = (haut, "plus", seuil)
+    if choix is None and i > 0:
+        bas = PALIERS[i - 1]
+        seuil = seuil_recalage(mb, activite, bas, retour=bas == precedent)
+        if moyenne <= seuil:
+            choix = (bas, "moins", seuil)
+    if choix is None:
+        return None
+    vers, sens, seuil = choix
+    return {"lundi": lundi.isoformat(), "de": activite, "vers": vers, "sens": sens, "moyenne_kcal": moyenne,
+            "implicite_de_kcal": activite_implicite(mb, activite), "implicite_vers_kcal": activite_implicite(mb, vers),
+            "seuil_kcal": seuil, "jours": len(valeurs), "libelle_de": LIBELLES_ACTIVITE[activite],
+            "libelle_vers": LIBELLES_ACTIVITE[vers], "coefficient_de": COEFFICIENTS[activite],
+            "coefficient_vers": COEFFICIENTS[vers]}
+
+
+def _entier_fr(v) -> str:
+    return f"{round(v):,}".replace(",", "\u202f")
+
+
+def texte_bonus(b: dict, objectif_kcal: Optional[float], budget_kcal: Optional[float]) -> str:
+    """La phrase de « Comment Merlin calcule » pour le bonus d'un jour (libellés regroupés dans LIBELLES_V7)."""
+    if objectif_kcal is None:
+        return ""
+    cause = b.get("cause")
+    v = {"n": b.get("kcal", 0), "objectif": _entier_fr(objectif_kcal), "budget": _entier_fr(budget_kcal or objectif_kcal),
+         "plafond": BONUS_PLAFOND, "jours": b.get("jours_reference") or REFERENCE_JOURS,
+         "active": _entier_fr(b["active_kcal"]) if b.get("active_kcal") is not None else "—",
+         "reference": _entier_fr(b["reference_kcal"]) if b.get("reference_kcal") is not None else "—",
+         "manque": max(1, REFERENCE_MIN_JOURS - (b.get("jours_reference") or 0)),
+         "derniere": date.fromisoformat(b["derniere_donnee"]).strftime("%d/%m") if b.get("derniere_donnee") else "—"}
+    v["s"] = "s" if v["manque"] > 1 else ""
+    if cause in ("bonus", "plafonne"):
+        t = LIBELLES_V7["infobulle"].format(**v)
+        return t + (LIBELLES_V7["plafonne"].format(**v) if cause == "plafonne" else "")
+    return LIBELLES_V7.get(cause or "", "").format(**v)
 
 
 def completer_a_7(objectifs):
