@@ -152,6 +152,11 @@
     `POST /api/recalage/annuler {lundi, defaire?}` ; `PUT /api/bonus {actif}`. Export des jours : « Objectif de base
     (kcal) », « Rattrapage (kcal) », « Bonus activité (kcal) », « Coefficient d'activité ».
   - Coquille hors ligne `merlin-coquille-v11`. Aucune dépendance ajoutée.
+  - Vérifié sur l'export `git archive` de `a0fcd00` (`ccfdb26` ne change que l'en-tête de `calcul.py`) : unitaires
+    647 tests OK, venv merlin `-I` 647 OK, catalogue 31 OK, Playwright `MERLIN_GIS_REEL=1` 647 OK sans aucun saut ;
+    20 planches maquette/appli (430 × 932 et 375 × 812) ; preuves et rouges dans `preuves/lot-web-v7/LISEZMOI.md`.
+    Non vérifié : Safari iOS, un vrai envoi de Health Auto Export. Relecture en aveugle pas encore demandée : elle
+    attend le nouvel arbitrage de Fable (critère de Meddy du 03/12, 22 h : la réalisation de l'objectif 87 → 77 kg).
 - 2026-12-01 — **Lot web v6** (demandes de Meddy du 01/12 sur Telegram, carte `t_c85a5502`, branche `lot-web-v6`
   partie de `5dd215a`). Tests d'abord (`web/tests/test_v6_calcul.py`, `test_v6_serveur.py`, parcours navigateur
   `test_parcours_v6.py` à 430 × 932 et 375 × 812), rouges sur `5dd215a` (preuves `preuves/lot-web-v6/`) :
