@@ -462,6 +462,7 @@ class RecalageLundi(AvecSante):
         L = self.lundi()
         self.bilan(L - timedelta(days=28))
         r = self.get(L)
+        self.assertEqual(r["seuil_palier_kcal"], 215)  # « au moins {215} kcal » de l'infobulle (Fable)
         p = r["proposition"]
         self.assertEqual((p["lundi"], p["de"], p["vers"], p["sens"]), (L.isoformat(), "leger", "modere", 1))
         self.assertEqual((p["bilan"]["mange_moyen"], p["bilan"]["perte_kg"]), (2000, 2.9))
@@ -568,10 +569,11 @@ class RecalageLundi(AvecSante):
     def test_8_sans_profil_ni_donnees(self):
         r = self.get(self.lundi())
         self.assertIsNone(r["proposition"])
+        self.assertEqual(r["seuil_palier_kcal"], 215)
         with self.db.reserve.connexion() as cx, cx:
             cx.execute("DELETE FROM profil WHERE 1 = 1")
         r = self.get(self.lundi())
-        self.assertEqual((r["proposition"], r["bilan"]), (None, None))
+        self.assertEqual((r["proposition"], r["bilan"], r["seuil_palier_kcal"]), (None, None, None))
 
     def test_9_bilan_de_la_semaine_et_ses_textes(self):
         L = self.lundi()
