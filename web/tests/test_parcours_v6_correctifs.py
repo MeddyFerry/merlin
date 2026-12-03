@@ -282,11 +282,13 @@ class RattrapageFable(v6.V6):
                                "Sous 300 kcal, rien n'est proposé : c'est la marge d'erreur du comptage.",
                                "Après 3 excès en 14 jours, Merlin ne propose plus de rattraper : il suggère de revoir "
                                "l'objectif.",
-                               "L'activité physique n'entre pas dans le calcul : la dépense reste métabolisme de base × "
-                               "coefficient d'activité.",
+                               # lot web v7 : ligne remplacée par Fable (carte t_a6f5023b, commentaire 2/4)
+                               "L'excès se mesure bonus d'activité compris. Merlin ne te proposera jamais de bouger pour "
+                               "rattraper.",
                                "Westenhoefer", "Polivy", "NICE NG246", "Urban"):
                     self.assertIn(phrase, t)
                 self.assertNotIn("jamais sous ton métabolisme de base", t)  # la règle provisoire est partie
+                self.assertNotIn("L'activité physique n'entre pas dans le calcul", t)  # remplacée en v7 (Fable)
                 info.get_by_role("button", name=re.compile("^Annuler le rattrapage")).tap()
                 q = info.locator("#rattrapage-question")
                 expect(q).to_be_visible()

@@ -111,6 +111,47 @@
   `entrees`), `coupe_au`, `remplace`, `note`, `note_le` (base du lot v6 : colonnes ajoutées à l'ouverture).
 
 ### Ajouté
+- 2026-12-03 — **Lot web v7 : la dépense réelle dans l'objectif** (demande de Meddy sur Telegram du 03/12 : « on ne
+  peut pas imaginer un double mécanisme journalier et hebdo ? », puis « oui lance-le » ; carte `t_69142737`, branche
+  `lot-web-v7` partie de `d71c341`). Règle, paramètres, libellés, infobulle et cas de test tranchés par Fable (carte
+  `t_a6f5023b`) : sa fonction de référence `depense_ref.py` (sha256 `b7d124d9…8328bd`) reprise mot pour mot dans
+  `calcul.py`. Tests d'abord (`e31b56d`, puis `fe77507` sur la règle de Fable ; parcours `f7fae1e`), rouges sur le
+  code d'avant (preuves `preuves/lot-web-v7/`) :
+  - **Chaque jour, le bonus d'activité** (`calcul.bonus_du_jour`, crédit seulement) : la moitié de l'énergie active
+    d'Apple Santé au-dessus de la référence (moyenne des 28 jours d'avant, sans les 10 % les plus hauts ni les plus
+    bas, jamais sous l'activité que le coefficient paie déjà : 437 kcal à « Légèrement actif »), de 50 à 300 kcal,
+    arrondi à la dizaine inférieure ; rien un jour calme, ni avant 14 jours d'historique, ni sans réception depuis
+    48 h, ni sur une valeur aberrante (> 6 000 kcal) ; les pas ne comptent pas à part. Budget du jour = objectif du
+    jour (de base ou réduit par un rattrapage) + bonus ; le bonus va aux glucides, les protéines ne bougent pas.
+    À l'écran : la puce « +110 activité » sous l'anneau (« +300 activité (max) »), le budget dans l'anneau,
+    l'objectif de base au niveau « objectif » de l'anneau (« 2 530 + 110 activité »), le détail dans « Comment Merlin
+    calcule » ; une ligne grise pour « en attente de ta montre », « Merlin apprend ton rythme, encore 6 jours », « Pas
+    de données Santé depuis 2 jours » ; un jour de plan, une seule puce (« … jour 1 sur 2 · +110 activité »).
+  - **Rattrapage (v6) bonus compris** (`calcul.exces_du_jour`) : l'excès se mesure sur l'objectif de base + le bonus
+    du jour ; une journée exceptionnelle (bonus plafonné, activité qui couvre l'écart) ne propose rien et le dit ; la
+    garde des 3 excès compte les mêmes excès ; un bonus arrivé après coup recalcule le plan (« jour J modifié ») ; le
+    plan reste sur les objectifs de base. Carte : « … : 340 kcal au-dessus de l'objectif (bonus d'activité compris) ».
+  - **Chaque lundi, le niveau d'activité** (`calcul.bilan_observe`, `proposition_hebdo`) : le bilan observé des 28
+    jours d'avant (calories saisies + pente du poids × 7 700), pas la montre ; le palier voisin est proposé si l'écart
+    à la dépense comptée (métabolisme × coefficient + bonus moyen) atteint 2/3 du pas entre paliers (215 kcal pour
+    Meddy) et 2 erreurs types ; 8 pesées sur 21 jours au moins, 24 journées saisies, 14 jours d'amorce ; un
+    changement par 28 jours, un refus gèle ce sens 28 jours. Carte non bloquante sur le jour (jamais avec celle du
+    rattrapage) : « Passer à « Modérément actif » » · « Garder « Légèrement actif » », « Sans réponse, rien ne
+    change. », « Annuler » 5 s ; « Revenir à … » pendant 4 semaines (Semaine, Moi → Objectif), qui vaut un refus.
+  - **Coefficient par jour** (table `activite_jour`, schéma 8) : un changement de niveau (réglage refait, lundi
+    accepté) vaut à partir de son jour ; un jour passé garde son objectif de base. Un seul calcul
+    (`Donnees.objectifs_jours`) pour le jour, la Semaine, le journal (`service.journal`, API, export, futur MCP).
+  - **Interrupteur « Bonus d'activité »** (Moi → Objectif, allumé par défaut ; table `bonus_jour`) : coupé, plus de
+    bonus à partir d'aujourd'hui, les jours passés gardent le leur.
+  - **Semaine** : « Bonus d'activité cette semaine : +420 kcal sur 3 jours » et le bilan des 4 semaines (palier
+    adapté, écart incertain, pesées ou journées qui manquent, date de disponibilité).
+  - **API** : `GET /api/jour`, `/api/semaine`, `/api/journal` rendent `objectif_kcal`, `bonus_kcal`, `bonus`
+    (cause, référence, énergie active), `budget_kcal` (= `cible_kcal`), `coefficient`, `activite_textes`,
+    `journee_exceptionnelle` ; `GET /api/recalage?lundi=` (proposition, bilan, décision, `annulable`, bonus de la
+    semaine, `seuil_palier_kcal`) ; `POST /api/recalage {lundi, decision: accepte|refuse}` ;
+    `POST /api/recalage/annuler {lundi, defaire?}` ; `PUT /api/bonus {actif}`. Export des jours : « Objectif de base
+    (kcal) », « Rattrapage (kcal) », « Bonus activité (kcal) », « Coefficient d'activité ».
+  - Coquille hors ligne `merlin-coquille-v11`. Aucune dépendance ajoutée.
 - 2026-12-01 — **Lot web v6** (demandes de Meddy du 01/12 sur Telegram, carte `t_c85a5502`, branche `lot-web-v6`
   partie de `5dd215a`). Tests d'abord (`web/tests/test_v6_calcul.py`, `test_v6_serveur.py`, parcours navigateur
   `test_parcours_v6.py` à 430 × 932 et 375 × 812), rouges sur `5dd215a` (preuves `preuves/lot-web-v6/`) :
