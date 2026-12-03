@@ -75,7 +75,7 @@ class V7(v6.V6):
 
     def mange_kcal(self, jour, kcal, repas="soir"):
         """Un repas de ``kcal`` kcal tout rond (1 000 g d'un saumon à kcal/10 pour 100 g)."""
-        self.note(jour, repas, (SAUMON, 1000), valeurs={SAUMON: {"energie_kcal_100g": kcal / 10}})
+        self.note(jour, repas, (SAUMON, 1000), valeurs={SAUMON: {"energie_kcal": kcal / 10}})
 
     def page_jour(self, fmt):
         ctx, page, erreurs = self.ouvrir_v4(fmt)
@@ -280,7 +280,8 @@ class PropositionDuLundi(V7):
         self.remise()
         self.bilan()
         self.historique(500, auj)
-        self.sante({auj: 720})
+        # « Modérément actif » accepté : la référence monte à l'activité qu'il paie déjà (727 kcal) ; 1 450 : +300
+        self.sante({auj: 1450})
         self.db.decider_recalage(1, lundi_de(auj), "accepte", auj)
         ctx, page, erreurs = self.ouvrir_v4(fmt)
         page.goto(self.base + "/")
@@ -290,6 +291,7 @@ class PropositionDuLundi(V7):
         z = s.locator("#semaine-activite")
         expect(z).to_be_visible()
         bonus = sum(self.db.jour(1, lundi_de(auj) + timedelta(days=k), auj)["bonus_kcal"] for k in range(7))
+        self.assertGreater(bonus, 0)
         expect(z.locator("#semaine-bonus")).to_contain_text(f"Bonus d'activité cette semaine : +{bonus} kcal sur")
         revenir = z.get_by_role("button", name="Revenir à « Légèrement actif »")
         expect(revenir).to_be_visible()
