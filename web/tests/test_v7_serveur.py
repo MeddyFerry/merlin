@@ -205,7 +205,7 @@ class AvecSante(Base):
             cx.execute("UPDATE sante_reception SET le = ? WHERE user_id = 1", (quand,))
             cx.execute("UPDATE sante_jour SET maj = ? WHERE user_id = 1", (quand,))
 
-    def base(self):
+    def objectif_base(self):
         return round(self.db.lire_profil(1)["cible_kcal"])
 
     def mange(self, jour, kcal, repas="soir"):
@@ -364,7 +364,7 @@ class RattrapageBonusCompris(AvecSante):
 
     def test_R1_bonus_mange_pas_de_proposition(self):
         a, hier = self.hier_actif(1100)  # bonus 300
-        self.mange(hier, self.base() + 300)
+        self.mange(hier, self.objectif_base() + 300)
         self.assertIsNone(self.db.proposition_rattrapage(1, a))
         with self.db.reserve.connexion() as cx, cx:
             cx.execute("DELETE FROM sante_jour WHERE 1 = 1")
@@ -372,19 +372,19 @@ class RattrapageBonusCompris(AvecSante):
 
     def test_R2_exces_au_dela_du_bonus(self):
         a, hier = self.hier_actif(720)  # bonus 110
-        self.mange(hier, self.base() + 110 + 340)
+        self.mange(hier, self.objectif_base() + 110 + 340)
         p = self.db.proposition_rattrapage(1, a)
         self.assertEqual((p["type"], p["exces_kcal"], p["bonus_kcal"]), ("plan", 340, 110))
-        self.assertTrue(all(x["objectif_base"] == self.base() for x in p["jours"]))  # le plan, sur l'objectif de base
+        self.assertTrue(all(x["objectif_base"] == self.objectif_base() for x in p["jours"]))  # le plan, sur l'objectif de base
 
     def test_R2b_sous_le_seuil(self):
         a, hier = self.hier_actif(720)
-        self.mange(hier, self.base() + 110 + 290)
+        self.mange(hier, self.objectif_base() + 110 + 290)
         self.assertIsNone(self.db.proposition_rattrapage(1, a))
 
     def test_R4_marathon(self):
         a, hier = self.hier_actif(3300)  # bonus 300, crédit plein 1 400
-        self.mange(hier, self.base() + 1600)
+        self.mange(hier, self.objectif_base() + 1600)
         self.assertIsNone(self.db.proposition_rattrapage(1, a))
         j = self.db.jour(1, hier, a)
         self.assertTrue(j["journee_exceptionnelle"])
@@ -392,7 +392,7 @@ class RattrapageBonusCompris(AvecSante):
 
     def test_R3_jour_de_plan_avec_bonus(self):
         a, hier = self.hier_actif(500)
-        self.mange(hier, self.base() + 545)
+        self.mange(hier, self.objectif_base() + 545)
         self.db.decider_rattrapage(1, hier, "accepte", a)
         self.sante({a: 720})
         j = self.db.jour(1, a, a)
@@ -405,7 +405,7 @@ class RattrapageBonusCompris(AvecSante):
     def test_R6_bonus_arrive_apres_coup_jour_j_modifie(self):
         """Un bonus qui change pour le jour J se traite comme un « jour J modifié » (v6) : le plan est recalculé."""
         a, hier = self.hier_actif(500)
-        self.mange(hier, self.base() + 545)
+        self.mange(hier, self.objectif_base() + 545)
         self.db.decider_rattrapage(1, hier, "accepte", a)
         self.assertEqual(self.db.rattrapages_actifs(1, a)[0]["rattrape"], 545)
         self.sante({hier: 900})  # la montre envoie la fin de journée : bonus 200, excès 345 au lieu de 545
@@ -418,9 +418,9 @@ class RattrapageBonusCompris(AvecSante):
         for k, actif in ((10, 1100), (6, 1100)):  # deux jours à bonus 300, mangés : pas des excès
             d = a - timedelta(days=k)
             self.sante({d: actif})
-            self.mange(d, self.base() + 300)
+            self.mange(d, self.objectif_base() + 300)
         hier = a - timedelta(days=1)
-        self.mange(hier, self.base() + 545)
+        self.mange(hier, self.objectif_base() + 545)
         p = self.db.proposition_rattrapage(1, a)
         self.assertEqual(p["type"], "plan")  # pas « garde » : les deux jours à bonus ne comptent pas
 
@@ -626,12 +626,12 @@ class InvariantsParJour(AvecSante):
         du = a - timedelta(days=41)
         valeurs = [None if k % 9 == 4 else 250 + (k * 137) % 1300 for k in range(70)]
         self.sante({du - timedelta(days=28) + timedelta(days=k): v for k, v in enumerate(valeurs)})
-        for k in range(0, 42, 3):
-            self.mange(du + timedelta(days=k), 1500 + (k * 53) % 900, "midi")
+        for k in range(0, 42, 3):  # sous l'objectif : aucun excès, sauf hier
+            self.mange(du + timedelta(days=k), 1300 + (k * 53) % 500, "midi")
         hier = a - timedelta(days=1)
-        self.mange(hier, self.base() + 1300, "soir")
-        if self.db.proposition_rattrapage(1, a):
-            self.db.decider_rattrapage(1, hier, "accepte", a)
+        self.mange(hier, self.objectif_base() + 1300, "soir")
+        self.assertEqual(self.db.proposition_rattrapage(1, a)["type"], "plan")
+        self.db.decider_rattrapage(1, hier, "accepte", a)
         avant = self.etat(du, a + timedelta(days=6), a)
         self.refait("modere", a - timedelta(days=10))
         apres = self.etat(du, a + timedelta(days=6), a)
@@ -666,6 +666,7 @@ class InvariantsParJour(AvecSante):
                 for cle in ("cible_kcal", "budget_kcal", "objectif_kcal", "bonus_kcal", "cible_base_kcal"):
                     self.assertEqual(j[cle], x[cle], cle)
         self.assertGreater(sum(x["bonus_kcal"] for x in apres.values()), 0)
+        self.assertTrue(any(x["ajustement_kcal"] for x in apres.values()))
 
 
 if __name__ == "__main__":

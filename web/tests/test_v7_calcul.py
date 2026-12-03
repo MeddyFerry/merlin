@@ -210,29 +210,30 @@ class Libelles(unittest.TestCase):
 
     def test_2_textes_du_jour(self):
         b = bonus_du_jour(720, H500, MB, COEF)
-        t = calcul.textes_activite(b, 1800, 1910)
+        t = calcul.textes_activite(b, 1800, 1910, actif=720)
         self.assertEqual(t["puce"], "+110 activité")
         self.assertEqual(t["ligne"], "Objectif 1\u202f800 + 110 activité = 1\u202f910 kcal")
         self.assertEqual(t["detail"], "Aujourd'hui : 720 kcal d'activité. Ta référence : 500. Merlin ajoute la moitié de "
                                       "l'écart : +110 kcal.")
         self.assertIsNone(t["etat"])
-        m = calcul.textes_activite(bonus_du_jour(1450, H500, MB, COEF), 1800, 2100)
+        m = calcul.textes_activite(bonus_du_jour(1450, H500, MB, COEF), 1800, 2100, actif=1450)
         self.assertEqual(m["puce"], "+300 activité (max)")
         self.assertTrue(m["detail"].startswith("Grosse journée : 1\u202f450 kcal d'activité pour une référence de 500."))
-        o = calcul.textes_activite(bonus_du_jour(380, H500, MB, COEF), 1800, 1800)
+        o = calcul.textes_activite(bonus_du_jour(380, H500, MB, COEF), 1800, 1800, actif=380)
         self.assertEqual((o["puce"], o["ligne"], o["etat"]), (None, None, None))  # rien sur l'écran
         self.assertEqual(o["detail"], "Activité du jour : 380 kcal, dans tes habitudes.")
-        c = calcul.textes_activite(bonus_du_jour(900, [None] * 22 + [500] * 6, MB, COEF), 1800, 1800)
+        c = calcul.textes_activite(bonus_du_jour(900, [None] * 22 + [500] * 6, MB, COEF), 1800, 1800, actif=900)
         self.assertEqual(c["etat"], "Bonus d'activité : Merlin apprend ton rythme, encore 8 jours.")
-        un = calcul.textes_activite(bonus_du_jour(900, [None] * 15 + [500] * 13, MB, COEF), 1800, 1800)
+        un = calcul.textes_activite(bonus_du_jour(900, [None] * 15 + [500] * 13, MB, COEF), 1800, 1800,
+                                    actif=900)
         self.assertEqual(un["etat"], "Bonus d'activité : Merlin apprend ton rythme, encore 1 jour.")
         a = calcul.textes_activite(bonus_du_jour(None, H500, MB, COEF, 5), 1800, 1800)
         self.assertEqual(a["etat"], "Activité : en attente de ta montre.")
-        p = calcul.textes_activite(bonus_du_jour(None, H500, MB, COEF, 75), 1800, 1800)
+        p = calcul.textes_activite(bonus_du_jour(None, H500, MB, COEF, 75), 1800, 1800, heures=75)
         self.assertEqual(p["etat"], "Pas de données Santé depuis 3 jours : bonus d'activité en pause.")
-        x = calcul.textes_activite(bonus_du_jour(7000, H500, MB, COEF), 1800, 1800)
+        x = calcul.textes_activite(bonus_du_jour(7000, H500, MB, COEF), 1800, 1800, actif=7000)
         self.assertEqual(x["etat"], "Donnée d'activité illisible aujourd'hui : pas de bonus.")
-        d = calcul.textes_activite(bonus_du_jour(1450, H500, MB, COEF, actif=False), 1800, 1800)
+        d = calcul.textes_activite(bonus_du_jour(1450, H500, MB, COEF, actif=False), 1800, 1800, actif=1450)
         self.assertEqual((d["puce"], d["ligne"], d["etat"]), (None, None, None))
 
 
