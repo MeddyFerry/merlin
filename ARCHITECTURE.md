@@ -554,9 +554,15 @@ sa référence sur 20 000 cas tirés au hasard.
   est appelé avec `objectif_j` = objectif de base + bonus de J ; la garde des 3 excès en 14 jours compte les mêmes
   excès ; un bonus qui change pour J (donnée arrivée après coup) se traite comme un « jour J modifié » (entrées du
   plan : `bonus`, `objectif_j`) ; le plan et la marge de 1 % sur 7 jours restent sur les objectifs de base.
+  Correctifs de la relecture `t_8494e6fb` : une journée J devenue « très active » (bonus plafonné avant comme après,
+  l'activité couvre l'écart) est aussi un jour J modifié (entrée `exceptionnelle`) : le plan est retiré, la note
+  « retiré » le dit (m4) ; un plan écrit par la v6 (entrées sans `bonus`) garde ses chiffres à la première lecture en
+  v7 et ne se recalcule que si ses propres entrées (mangé, objectif de base, dépense, poids) changent (m5).
 - **Lundi** (`fenetre_max`, `bilan_observe`, `pente_poids`, `proposition_hebdo`, révision du 04/12) : jours de suivi
-  = du premier jour suivi (premier repas ou première pesée) au dimanche de la veille, compris ; fenêtre permise =
-  7 × ⌊(suivi − 14) ÷ 7⌋, bornée à 56 (`FENETRE_BILAN_MAX`), rien sous 28 (`FENETRE_BILAN`, amorce : `JOURS_AMORCE`) ;
+  = du premier jour suivi, **le premier repas saisi** (relecture `t_8494e6fb`, I2 : une pesée plus ancienne, qu'Apple
+  Santé envoie d'avant Merlin, ne raccourcit pas l'amorce de 14 jours), au dimanche de la veille, compris ; fenêtre
+  permise = 7 × ⌊(suivi − 14) ÷ 7⌋, bornée à 56 (`FENETRE_BILAN_MAX`), rien sous 28 (`FENETRE_BILAN`, amorce :
+  `JOURS_AMORCE`) ;
   le serveur lit les 56 jours d'avant le lundi et `bilan_observe` prend la plus longue fenêtre complète (56, 49, 42,
   35 puis 28 jours), sinon rend le motif des 28 jours. Une fenêtre de f jours est complète avec round(6/7 × f) jours
   complets (≥ 0,5 × MB saisis, `PART_JOURS_REPAS`), 2 × f ÷ 7 pesées (`PESEES_PAR_SEMAINE_MIN`, une par jour : la
@@ -566,9 +572,16 @@ sa référence sur 20 000 cas tirés au hasard.
   2 erreurs types), part = 2/3 vers le haut (`PART_SEUIL_HAUSSE`, 215 kcal pour Meddy) et 0,55 vers le bas
   (`PART_SEUIL_BAISSE`, 177 kcal) ; « écart incertain » au seuil du sens ; gels : 28 jours après un changement de
   niveau (`activite_jour`), 28 jours après un refus ou un « Revenir à … » dans ce sens. Table `recalage` (une ligne
-  par lundi décidé : de, vers, sens, décision `accepte`, `refuse` ou `annule`, jour, `annule_le`, bilan) ; sans
-  réponse, rien n'est écrit et rien ne change. `GET /api/recalage` rend `seuil_hausse_kcal` et `seuil_baisse_kcal`
-  (infobulle) ; la ligne de l'écran Semaine vient de `calcul.texte_bilan` (gels et dernier niveau compris).
+  par lundi décidé : de, vers, sens, décision `accepte`, `refuse` ou `annule`, jour, `annule_le`, `entrees`) ; sans
+  réponse, rien n'est écrit et rien ne change. `entrees` garde le bilan et, depuis les correctifs `t_8494e6fb`, les
+  plans de rattrapage acceptés tels qu'ils étaient avant le changement de niveau (`rattrapage_avant` à l'acceptation,
+  `rattrapage_avant_retour` au « Revenir à … ») : « Annuler » juste après les rend tels quels, sans recalcul (m1) ;
+  « Revenir à … » a son « Annuler » le jour même (`POST /api/recalage/annuler {defaire: true}` sur une ligne
+  `annule` du jour) : niveau accepté, décision, gel et plan reviennent (m3). Une ligne écrite avant ces correctifs
+  ne garde que le bilan (lue comme `{bilan}`). Un plan en cours vidé par le nouveau niveau (objectif au plancher, plus
+  de marge) le dit dans le bandeau : « Ton rattrapage du {jour} s'arrête : tes objectifs sont déjà au plus bas
+  raisonnable. » (m6, texte du codeur avec la raison de Fable). `GET /api/recalage` rend `seuil_hausse_kcal` et
+  `seuil_baisse_kcal` (infobulle) ; la ligne de l'écran Semaine vient de `calcul.texte_bilan` (gels et dernier niveau compris).
 - **Coefficient par jour** (table `activite_jour`, schéma 8) : « à partir de tel jour, tel niveau » ; au premier
   changement, le niveau d'avant est noté depuis le début des temps ; un nouveau profil vide la table. Accepter un
   lundi réécrit le profil au niveau proposé (`ecrire_profil(..., origine="recalage")`) : objectif de base, plancher et
@@ -584,10 +597,22 @@ sa référence sur 20 000 cas tirés au hasard.
   (`textes_activite`, `_textes_recalage`) ; les niveaux s'écrivent par leur nom dans Merlin (« Modérément actif »)
   au lieu de « × 1,55 », comme Fable le demandait. Mots écartés : mériter, gagner, débloquer, récompense, brûler,
   compenser, il te manque, paresseux, seulement ; ni vert de victoire ni rouge d'alerte sur la puce (lavande).
+  Trois textes du codeur, après la relecture `t_8494e6fb` (pas de Fable) : `pesees_groupees` (« Bilan des 4
+  semaines : tes pesées doivent s'étaler sur au moins 3 semaines. », quand les pesées sont assez nombreuses mais
+  groupées ; le texte de Fable disait « il manque des pesées (10 sur 8 …) », m7), `rattrapage_arrete` (m6) et
+  `revenir_annule` (« Niveau « {libelle_vers} » gardé. Objectif : {objectif_vers} kcal. », m3).
 - **Écrans** : puce `#puce-activite` et ligne `#etat-activite` (jour) ; carte `#recalage` (jour, aujourd'hui, jamais
   avec `#rattrapage`) ; `#semaine-activite` (Semaine) ; `#bonus-reglage` avec l'interrupteur `role="switch"` (Moi →
   Objectif) ; section « Activité du jour et niveau d'activité » de « Comment Merlin calcule » (texte de Fable,
   référence et seuil calculés). Coquille hors ligne `merlin-coquille-v11`.
+- **Double toucher** (relecture `t_8494e6fb`, I1 et m2) : deux cartes de décision ne se remplacent jamais sous le
+  doigt. Après un geste sur la carte de rattrapage, la carte du lundi attend le prochain affichage du jour
+  (`etat.recalageApres`, remis à faux par `ENTREES.jour`) ; quand elle arrive, ses boutons sont inertes
+  `GARDE_TOUCHER` ms (600) ; une carte de décision qui part rend `#jour-contenu` inerte autant (ce qui remonte sous le
+  doigt ne répond pas ; le bandeau, posé sous la date, reste touchable). Dans Moi → Objectif, le bandeau de « Revenir
+  à … » se pose à la place du bouton (`montreToast(…, place)`), sous l'interrupteur « Bonus d'activité », qui ne
+  bouge donc pas. Un seul envoi à la fois pour « Passer à … », « Garder … » et « Revenir à … ». Coquille hors ligne
+  `merlin-coquille-v12`.
 - **Sources** (Fable, commentaire 3/4) : Choe et Kang 2025, *Physiol Meas*, méta-analyse de 56 études
   (https://pubmed.ncbi.nlm.nih.gov/40199339) ; Shcherbina et al. 2017, *J Pers Med* (https://www.mdpi.com/2075-4426/7/2/3) ;
   O'Driscoll et al. 2020, *Br J Sports Med* (https://bjsm.bmj.com/content/54/6/332) ; Fuller et al. 2020, *JMIR
