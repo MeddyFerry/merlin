@@ -23,7 +23,8 @@ import hashlib
 import re
 import unittest
 import urllib.request
-from datetime import timedelta
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from .test_parcours_qa import COMPTE_PRINCIPAUX, PRINCIPAUX, QA
 from . import test_parcours_v2 as v2  # module : sa classe ConnexionGoogle ne doit pas être rejouée ici
@@ -596,6 +597,10 @@ class ApresCestNote(Retour):
                 self.remise()
                 self.mange("ciqual:19024", 100, repas="midi")
                 ctx, page, erreurs = self.ouvrir_f(fmt)
+                # relecture t_8494e6fb, m8 : un ajout depuis le jour va au repas de l'heure (« midi » de 10 h 30 à
+                # 15 h, app.js `repasParDefaut`) ; ce test compte les lignes de midi, il rougissait à ces heures-là.
+                # L'horloge du navigateur est fixée à 9 h 50 du jour, heure de Paris (le comportement ne change pas)
+                page.clock.set_fixed_time(datetime.combine(aujourdhui(), time(9, 50), ZoneInfo("Europe/Paris")))
                 page.goto(self.base + "/")
                 for maniere in ("‹", "balayage", "history.back", "go_back"):
                     with self.subTest(depuis="jour", maniere=maniere):
