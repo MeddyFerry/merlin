@@ -899,21 +899,30 @@ class Donnees:
             except (TypeError, ValueError):
                 avant = {}
             # lot web v7 (Fable) : l'excès de J se mesure sur son objectif de base + son bonus d'activité ; un bonus
-            # qui change (donnée Santé arrivée après coup) se traite comme un « jour J modifié ». Un plan d'avant le
-            # lot (sans ces entrées) vaut bonus 0 sur l'objectif de base : il ne se recalcule pas pour autant.
+            # qui change (donnée Santé arrivée après coup) se traite comme un « jour J modifié ».
             cj = self._jours_calcul(cx, user_id, profil, date.fromisoformat(r["jour_exces"]),
                                     date.fromisoformat(r["jour_exces"]), aujourdhui)[r["jour_exces"]] if profil else None
             bj = cj["bonus"] if cj else dict(BONUS_RIEN)
             entrees = {"consomme": self._mange(cx, user_id, r["jour_exces"]), **base, "bonus": bj["bonus"],
                        "objectif_j": round(cj["base"]) if cj else base["base"]}
-            avant = {"bonus": 0, "objectif_j": avant.get("base"), **avant} if avant else avant
-            if avant == entrees:
+            # relecture t_8494e6fb, m4 : une journée devenue « très active » (bonus plafonné avant comme après,
+            # l'activité couvre maintenant l'écart : Fable, pas de rattrapage) compte aussi comme un jour J modifié
+            exces_j, proposer_j = calcul_mod.exces_du_jour(entrees["consomme"], entrees["objectif_j"], bj)
+            if exces_j >= SEUIL_EXCES and not proposer_j:
+                entrees["exceptionnelle"] = True
+            # relecture t_8494e6fb, m5 : un plan écrit par la v6 (entrées : consommé, base, dépense, poids ; sans bonus)
+            # garde ses chiffres en v7 tant que ses propres entrées ne changent pas : le bonus, que la v6 ne comptait
+            # pas, ne le recalcule pas à lui seul
+            v6 = bool(avant) and "bonus" not in avant
+            if v6 and all(entrees.get(k) == v for k, v in avant.items()):
+                continue
+            if not v6 and avant == entrees:
                 continue
             plan = self._plan_de(r)
             passes = [j for j in plan if j["date"] < auj]
             depart = max(aujourdhui, date.fromisoformat(r["debut"]))
             jours_max = (date.fromisoformat(fin) - depart).days + 1
-            if calcul_mod.exces_du_jour(entrees["consomme"], entrees["objectif_j"], bj)[1]:
+            if proposer_j:
                 p = plan_rattrapage(entrees["consomme"], entrees["objectif_j"] + bj["bonus"], [base["base"]],
                                     base["depense"], base["poids"], deja_rattrape=sum(j["reduction"] for j in passes),
                                     jours_max=jours_max)
@@ -922,7 +931,10 @@ class Donnees:
             nouveau = passes + [{"date": (depart + timedelta(days=j["jour"] - 1)).isoformat(),
                                  "reduction": j["reduction"], "objectif_base": j["objectif_base"]} for j in p["jours"]]
             note, note_le = r["note"], r["note_le"]
-            if avant.get("consomme") != entrees["consomme"] or avant.get("bonus") != entrees["bonus"]:
+            # le bandeau dit « corrigé » quand c'est J qui a changé (mangé, bonus, journée très active), pas le réglage
+            change_j = any(avant.get(k) != entrees.get(k) for k in (("consomme",) if v6 else
+                                                                     ("consomme", "bonus", "exceptionnelle")))
+            if change_j:
                 note, note_le = ("mis_a_jour" if p["jours"] else "retire"), auj
             cx.execute("UPDATE rattrapage SET plan = ?, entrees = ?, note = ?, note_le = ? WHERE user_id = ? AND "
                        "jour_exces = ?", (json.dumps(nouveau), json.dumps(entrees), note, note_le, user_id,
@@ -1178,8 +1190,9 @@ class Donnees:
             for x in cx.execute("SELECT jour, poids_kg FROM pesee WHERE user_id = ? AND jour BETWEEN ? AND ? ORDER BY "
                                 "jour, cree_le, id", (user_id, debut.isoformat(), fin.isoformat())):
                 premieres.setdefault(x["jour"], x["poids_kg"])  # une pesée par jour : la première
-            premier = cx.execute("SELECT MIN(d) FROM (SELECT MIN(jour) AS d FROM journal WHERE user_id = ? UNION ALL "
-                                 "SELECT MIN(jour) FROM pesee WHERE user_id = ?)", (user_id, user_id)).fetchone()[0]
+            # relecture t_8494e6fb, I2 : le suivi commence au premier repas saisi ; une pesée plus ancienne (Apple Santé
+            # en envoie d'avant Merlin) ne raccourcit pas l'amorce de 14 jours
+            premier = cx.execute("SELECT MIN(jour) FROM journal WHERE user_id = ?", (user_id,)).fetchone()[0]
             changements = [j for j, _ in self._activites(cx, user_id) if j != DEBUT_DES_TEMPS]
             refus = {1: None, -1: None}
             for x in cx.execute("SELECT sens, decision, jour, annule_le FROM recalage WHERE user_id = ? AND decision IN "
@@ -1191,7 +1204,7 @@ class Donnees:
         n_max = calcul_mod.FENETRE_BILAN_MAX
         repas = [manges.get((debut + timedelta(days=t)).isoformat()) for t in range(n_max)]
         pesees = [((date.fromisoformat(j) - debut).days, kg) for j, kg in sorted(premieres.items())]
-        # du premier jour suivi au dimanche de la veille, compris (Fable, `fenetre_max`)
+        # du premier jour suivi (premier repas saisi, I2) au dimanche de la veille, compris (Fable, `fenetre_max`)
         suivi = (lundi - date.fromisoformat(premier)).days if premier else 0
         bil = calcul_mod.bilan_observe(repas, pesees, mb, suivi)
         # bonus moyen sur les jours mêmes du bilan (Fable : « sur les b["fenetre"] jours du bilan »)
@@ -1308,12 +1321,47 @@ class Donnees:
         return self.ecrire_profil(user_id, r, calcul_mod.calculer(r, aujourdhui), jour=aujourdhui,
                                   garder_brouillon=True, origine="recalage", noter_pesee=False)
 
-    def _mention_rattrapage(self, user_id: int, aujourdhui: date) -> str:
+    def _mention_rattrapage(self, user_id: int, aujourdhui: date, avant: Optional[dict] = None) -> str:
+        """Ce que le bandeau dit du plan en cours après un changement de niveau : « recalculé » s'il court encore ;
+        « s'arrête » (relecture t_8494e6fb, m6) si le plan en cours ``avant`` le changement n'a plus de jour devant."""
         actifs = self.rattrapages_actifs(user_id, aujourdhui)
-        if not actifs:
-            return ""
-        j = date.fromisoformat(actifs[0]["jour_exces"]).strftime("%d/%m")
-        return calcul_mod.LIBELLES_V7["rattrapage_recalcule"].format(jour=j)
+        if actifs:
+            j = date.fromisoformat(actifs[0]["jour_exces"]).strftime("%d/%m")
+            return calcul_mod.LIBELLES_V7["rattrapage_recalcule"].format(jour=j)
+        if avant:
+            j = date.fromisoformat(avant["jour_exces"]).strftime("%d/%m")
+            return calcul_mod.LIBELLES_V7["rattrapage_arrete"].format(jour=j)
+        return ""
+
+    def _plans_gardes(self, user_id: int, aujourdhui: date) -> tuple[list[dict], Optional[dict]]:
+        """Avant un changement de niveau (accepté, ou « Revenir à … ») : les plans acceptés tels qu'ils sont, actualisés
+        sur le niveau d'avant (« Annuler » juste après les rend tels quels, relecture t_8494e6fb, m1 et m3), et le plan
+        en cours (m6)."""
+        _, rangs = self._rangs_rattrapage(user_id, aujourdhui)
+        gardes = [{k: r[k] for k in ("jour_exces", "plan", "entrees", "note", "note_le")} for r in rangs
+                  if r["decision"] == "accepte"]
+        return gardes, self._actif(rangs, aujourdhui)
+
+    @staticmethod
+    def _rendre_plans(cx: sqlite3.Connection, user_id: int, gardes) -> None:
+        """Les plans gardés par ``_plans_gardes`` reprennent leurs jours et leurs entrées : le niveau d'avant étant
+        revenu, leurs entrées sont de nouveau celles du jour et ils ne se recalculent pas."""
+        for g in gardes or []:
+            cx.execute("UPDATE rattrapage SET plan = ?, entrees = ?, note = ?, note_le = ? WHERE user_id = ? AND "
+                       "jour_exces = ? AND decision = 'accepte'",
+                       (g["plan"], g["entrees"], g["note"], g["note_le"], user_id, g["jour_exces"]))
+
+    def _entrees_recalage(self, user_id: int, lundi: date) -> dict:
+        """Ce que la ligne d'un lundi garde : {bilan, rattrapage_avant (acceptation), rattrapage_avant_retour
+        (« Revenir à … »)} ; une ligne écrite avant ces correctifs ne gardait que le bilan."""
+        with self.reserve.connexion() as cx:
+            r = cx.execute("SELECT entrees FROM recalage WHERE user_id = ? AND lundi = ?",
+                           (user_id, lundi.isoformat())).fetchone()
+        try:
+            e = json.loads(r["entrees"]) if r and r["entrees"] else {}
+        except (TypeError, ValueError):
+            e = {}
+        return e if isinstance(e, dict) and "bilan" in e else {"bilan": e}
 
     def decider_recalage(self, user_id: int, lundi: date, decision: str, aujourdhui: date) -> dict:
         """Accepter (le coefficient du profil passe au palier proposé, à partir d'aujourd'hui ; un plan de rattrapage en
@@ -1326,50 +1374,70 @@ class Donnees:
         p = self.proposition_recalage(user_id, aujourdhui)
         if p is None:
             raise RecalageImpossible("pas de proposition pour cette semaine")
+        # m1 : le plan de rattrapage tel qu'il est avant le nouveau niveau, pour « Annuler »
+        gardes, actif = self._plans_gardes(user_id, aujourdhui) if decision == "accepte" else ([], None)
         with self.reserve.connexion() as cx, cx:
             self._utilisateur(cx, user_id)
             n = cx.execute("INSERT OR IGNORE INTO recalage(user_id, lundi, de, vers, sens, decision, jour, le, entrees) "
                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            (user_id, lundi.isoformat(), p["de"], p["vers"], p["sens"], decision, aujourdhui.isoformat(),
-                            _maintenant(), json.dumps(p["bilan"]))).rowcount
+                            _maintenant(), json.dumps({"bilan": p["bilan"], "rattrapage_avant": gardes}))).rowcount
         if not n:
             raise RecalageImpossible("déjà décidé")
         profil = self.lire_profil(user_id)
         texte = p["textes"]["refuse"]
         if decision == "accepte" and profil:
             profil = self._profil_avec_activite(user_id, profil, p["vers"], aujourdhui)
-            texte = p["textes"]["accepte"] + self._mention_rattrapage(user_id, aujourdhui)
+            texte = p["textes"]["accepte"] + self._mention_rattrapage(user_id, aujourdhui, actif)
         return {"recalage": p, "decision": decision, "profil": profil, "texte": texte}
 
     def annuler_recalage(self, user_id: int, lundi: date, aujourdhui: date, *, defaire: bool = False) -> Optional[dict]:
         """``defaire`` (« Annuler » juste après la décision) : la décision s'efface, comme si rien n'avait été touché ;
-        acceptée, le coefficient d'avant revient. Sinon, « Revenir à … » (4 semaines après une acceptation) : le palier
-        d'avant revient à partir d'aujourd'hui, les jours passés gardent le leur, et cela vaut un refus dans ce sens.
-        None : rien à annuler."""
+        acceptée, le coefficient d'avant revient, et le plan de rattrapage en cours redevient tel qu'il était (relecture
+        t_8494e6fb, m1). Sinon, « Revenir à … » (4 semaines après une acceptation) : le palier d'avant revient à partir
+        d'aujourd'hui, les jours passés gardent le leur, et cela vaut un refus dans ce sens ; ``defaire`` le jour même
+        le défait (m3 : « Annuler » du bandeau, comme partout) : niveau accepté, décision, gel et plan de rattrapage
+        reviennent. None : rien à annuler."""
         d = self.decision_recalage(user_id, lundi)
         if d is None:
             return None
         profil = self.lire_profil(user_id)
         libelle_de = calcul_mod.LIBELLES_ACTIVITE.get(d["de"], d["de"])
-        if defaire:
-            if d["decision"] == "annule":
+        entrees = self._entrees_recalage(user_id, lundi)
+        if defaire and d["decision"] == "annule":
+            if d["annule_le"] != aujourdhui.isoformat():
                 return None
+            if profil and profil["reglage"].get("activite") == d["de"]:
+                profil = self._profil_avec_activite(user_id, profil, d["vers"], aujourdhui)
+            with self.reserve.connexion() as cx, cx:
+                cx.execute("UPDATE recalage SET decision = 'accepte', annule_le = NULL WHERE user_id = ? AND lundi = ?",
+                           (user_id, lundi.isoformat()))
+                self._rendre_plans(cx, user_id, entrees.get("rattrapage_avant_retour"))
+            texte = calcul_mod.LIBELLES_V7["revenir_annule"].format(
+                libelle_vers=calcul_mod.LIBELLES_ACTIVITE.get(d["vers"], d["vers"]),
+                objectif_vers=calcul_mod._entier_fr(profil["cible_kcal"]) if profil else "—")
+            return {**d, "decision": "accepte", "annule_le": None, "profil": profil, "texte": texte}
+        if defaire:
             if d["decision"] == "accepte" and profil and profil["reglage"].get("activite") == d["vers"]:
                 profil = self._profil_avec_activite(user_id, profil, d["de"], aujourdhui)
             with self.reserve.connexion() as cx, cx:
                 cx.execute("DELETE FROM recalage WHERE user_id = ? AND lundi = ?", (user_id, lundi.isoformat()))
+                if d["decision"] == "accepte":
+                    self._rendre_plans(cx, user_id, entrees.get("rattrapage_avant"))
             return {**d, "profil": profil, "texte": None}
         a = self.recalage_annulable(user_id, aujourdhui, profil)
         if d["decision"] != "accepte" or a is None or a["lundi"] != d["lundi"]:
             return None
+        gardes, actif = self._plans_gardes(user_id, aujourdhui)  # m3 : pour « Annuler » ; m6 : le plan en cours
         profil = self._profil_avec_activite(user_id, profil, d["de"], aujourdhui)  # type: ignore[arg-type]
         with self.reserve.connexion() as cx, cx:
-            cx.execute("UPDATE recalage SET decision = 'annule', annule_le = ? WHERE user_id = ? AND lundi = ?",
-                       (aujourdhui.isoformat(), user_id, lundi.isoformat()))
+            cx.execute("UPDATE recalage SET decision = 'annule', annule_le = ?, entrees = ? WHERE user_id = ? AND "
+                       "lundi = ?", (aujourdhui.isoformat(), json.dumps({**entrees, "rattrapage_avant_retour": gardes}),
+                                     user_id, lundi.isoformat()))
         texte = calcul_mod.LIBELLES_V7["annule"].format(libelle_de=libelle_de,
                                                         objectif_de=calcul_mod._entier_fr(profil["cible_kcal"]))
         return {**d, "decision": "annule", "profil": profil,
-                "texte": texte + self._mention_rattrapage(user_id, aujourdhui)}
+                "texte": texte + self._mention_rattrapage(user_id, aujourdhui, actif)}
 
     def _plan_propose(self, user_id: int, jour_exces: date, aujourdhui: date, base: Optional[dict], rangs) -> Optional[dict]:
         """Proposition pour un jour J passé (J+1 à J+3) encore sans décision, au moins 300 kcal au-dessus de

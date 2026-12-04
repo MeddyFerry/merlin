@@ -3,6 +3,45 @@
 ## [Non publié]
 
 ### Corrigé
+- 2026-12-04 — **Correctifs du lot web v7** (ordre de Meddy du 04/12 midi, « Livre Merlin » ; carte `t_9244313a`,
+  branche `lot-web-v7`) : relecture en aveugle `t_8494e6fb` (refusée : I1, I2, m1 à m8). Les sondes du relecteur
+  reprises comme tests, écrits avant le code (`93fe167` : `web/tests/test_v7_correctifs.py`,
+  `test_parcours_v7_correctifs.py`, horloge de `test_parcours_retour.ApresCestNote.test_1`), rouges sur le code de
+  `aa2d6ba` : 7 échecs et 4 erreurs sur 18 tests serveur, 51 échecs et 4 erreurs aux parcours (preuves
+  `preuves/lot-web-v7/correctifs_t_9244313a/`) :
+  - **I1, un double toucher décidait le lundi** : après un geste sur la carte de rattrapage, la carte du lundi ne
+    prend plus sa place sous le doigt ; elle revient au prochain affichage du jour, et ses boutons ne répondent à
+    rien pendant 600 ms à son arrivée. Une carte de décision qui part rend le contenu du jour inerte 600 ms (le
+    bandeau et son « Annuler » restent touchables). Dans Moi → Objectif, le bandeau de « Revenir à … » se pose à la
+    place du bouton, sous l'interrupteur « Bonus d'activité », qui ne bouge plus : un second toucher ne le coupe plus.
+    Les 32 doubles touchers de la sonde (2 formats, 2 boutons, 150 à 800 ms, latence 0 et 150 ms) : aucune décision
+    du lundi.
+  - **I2, l'amorce de 14 jours** se compte depuis le premier repas saisi : des pesées d'Apple Santé plus anciennes ne
+    la raccourcissent plus (cas P6 : « disponible à partir du 21/12 »). Préparation des anciens tests du lundi
+    (`RecalageLundi`, `PropositionDuLundi`) : un premier repas 200 jours avant, à côté de la pesée du réglage ;
+    `test_10` fait l'amorce en retirant ce repas et garde la vieille pesée.
+  - **m1** : « Annuler » juste après un niveau accepté rend le plan de rattrapage entamé tel qu'il était (objectifs et
+    jours identiques), sans recalcul. **m2** : un seul envoi pour « Passer à … » ou « Garder … » sur un réseau lent
+    (plus de « pas de proposition » sous « C'est fait »), de même pour « Revenir à … ». **m3** : « Revenir à … » a son
+    « Annuler » (5 s) : niveau accepté, décision, gel et plan reviennent ; « Niveau « Modérément actif » gardé.
+    Objectif : … kcal. ». **m4** : une journée devenue « très active » après coup retire le plan (note « retiré »).
+    **m5** : un plan écrit par la v6 garde ses chiffres à la première lecture en v7 ; il ne se recalcule que si ses
+    propres entrées changent (le commentaire dit maintenant ce que fait le code). **m6** : un plan vidé par le nouveau
+    niveau le dit : « Ton rattrapage du 06/12 s'arrête : tes objectifs sont déjà au plus bas raisonnable. » **m7** :
+    des pesées assez nombreuses mais groupées disent « Bilan des 4 semaines : tes pesées doivent s'étaler sur au moins
+    3 semaines. » (le texte de Fable disait « il manque des pesées (10 sur 8 …) »). Textes de m3, m6 et m7 : du
+    codeur, pas de Fable.
+  - **m8, hors lot** : `ApresCestNote.test_1` fixe l'horloge du navigateur à 9 h 50 (heure de Paris) ; il comptait
+    les lignes de midi et rougissait de 10 h 30 à 15 h, quand l'appli propose « midi ». Comportement inchangé.
+  - Coquille hors ligne `merlin-coquille-v12`. Aucune dépendance ajoutée.
+  - Vérifié sur l'export `git archive` de `c939998`, horloge réelle du serveur entre 12 h 53 et 14 h 02, heure de
+    Paris (le créneau où m8 rougissait) : unitaires venv merlin `-I` 694 OK, `/usr/bin/python3` 694 OK, catalogue
+    31 OK ; Playwright `MERLIN_GIS_REEL=1`, passe 1 : 694 tests, 1 échec sur `test_navigateur.Parcours.
+    test_1_parcours_complet` ligne 149 (focus après Échap ; instable d'avant le lot : seul, 1 sur 8 sur le code de
+    `aa2d6ba`, 3 sur 8 sur `c939998`), passe 2 entière : 694 OK, aucun saut. Sonde 5 du relecteur rejouée sans
+    modification : B1, 0 décision du lundi sur 32 doubles touchers ; B2, un seul POST sur 36 ; B4, bonus allumé 12
+    fois sur 12. 10 planches maquette/appli (430 × 932 et 375 × 812). Preuves :
+    `preuves/lot-web-v7/correctifs_t_9244313a/LISEZMOI.md`. Non vérifié : Safari iOS, un vrai iPhone.
 - 2026-12-02 — **Correctifs v6, second tour** (ordre de Meddy du 02/12, « Déploie la v6 » ; carte `t_a5591a2e`,
   branche `lot-web-v6`) : relecture en aveugle `t_c8ab9189` (refusée : I4, n1 à n6). Tests d'abord (`a60cdf0` :
   `web/tests/test_v6_correctifs2.py`, `test_parcours_v6_correctifs2.py`, `noms_photo.py` ; `3a10960` pour n1), rouges

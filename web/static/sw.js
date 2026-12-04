@@ -1,6 +1,7 @@
 /* Service worker de Merlin : garde la coquille de l'appli pour l'écran hors ligne.
    Les données (/api/) ne sont jamais mises en cache : toujours le réseau. */
 "use strict";
+// v12 : correctifs de la relecture du lot web v7 (t_8494e6fb : double toucher, « Revenir à … » qui se défait) ;
 // v11 : lot web v7 (dépense réelle : bonus d'activité du jour, proposition du lundi, interrupteur) ;
 // v10 : lot web v6 (gestes sur les aliments, anneau en trois niveaux, photo d'un plat, rattrapage d'un excès) ;
 // v9 : correctifs de la relecture du lot web v5 (t_465fa83e : balayage, jeton, tête du jour, macros, pannes) ;
@@ -8,7 +9,7 @@
 // v7 : report de retour-v3 (borne de l'historique) dans le lot web v4, n1 à n3 de la relecture t_1a4091cb ;
 // au-dessus des deux branches réunies : v6 (lot-web-v4, correctifs de la relecture v4) et v5 (main, borne de
 // l'historique ; lot-web-v4 avait aussi pris v5 pour son premier état) ; v4 : retour partout, Merlin a faim (27/11)
-const VERSION = "merlin-coquille-v11";
+const VERSION = "merlin-coquille-v12";
 const COQUILLE = [
   "/",
   "/app.css",

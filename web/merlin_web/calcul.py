@@ -618,6 +618,9 @@ LIBELLES_V7 = {
     "dernier_palier_haut": "Il n'y a pas de niveau plus haut.",
     "pesees_insuffisantes": "Bilan des 4 semaines : il manque des pesées ({pesees} sur {requises}, étalées sur 3 "
                             "semaines).",
+    # relecture t_8494e6fb, m7 (texte du codeur, pas de Fable) : assez de pesées, mais groupées ; c'est l'étalement
+    # qui manque (« 10 sur 8 » disait le contraire)
+    "pesees_groupees": "Bilan des 4 semaines : tes pesées doivent s'étaler sur au moins 3 semaines.",
     "repas_incomplets": "Bilan des 4 semaines : il manque des journées saisies ({jours} sur {requis}).",
     "amorce": "Bilan des 4 semaines : disponible à partir du {date}.",
     # proposition du lundi ; « puce_bilan » : l'en-tête de la carte suit la fenêtre, comme son texte (« Sur {n}
@@ -641,6 +644,10 @@ LIBELLES_V7 = {
     "revenir": "Revenir à « {libelle_de} »",
     "annule": "Revenu à « {libelle_de} ». Objectif : {objectif_de} kcal.",
     "rattrapage_recalcule": " Ton rattrapage du {jour} a été recalculé.",
+    # relecture t_8494e6fb, textes du codeur (pas de Fable) : m6, un plan vidé par le nouveau niveau (objectif au
+    # plancher) le dit, avec la raison de Fable pour « pas de marge » (lot v6) ; m3, « Annuler » après « Revenir à … »
+    "rattrapage_arrete": " Ton rattrapage du {jour} s'arrête : tes objectifs sont déjà au plus bas raisonnable.",
+    "revenir_annule": "Niveau « {libelle_vers} » gardé. Objectif : {objectif_vers} kcal.",
     # réglages
     "interrupteur": "Bonus d'activité",
     "interrupteur_aide": "Ajoute à l'objectif la moitié de l'activité au-dessus de ton habitude, jusqu'à 300 kcal.",
@@ -675,6 +682,8 @@ def texte_bilan(h: dict, bilan: dict, libelle: str, dispo: Optional[str] = None)
             t += " " + L["dernier_palier_bas" if h["ecart"] < 0 else "dernier_palier_haut"]
         return t
     if motif == "pesees_insuffisantes":
+        if bilan["pesees"] >= bilan["pesees_requises"]:  # assez de pesées : c'est l'étalement qui manque (m7)
+            return L["pesees_groupees"]
         return L[motif].format(pesees=bilan["pesees"], requises=bilan["pesees_requises"])
     if motif == "repas_incomplets":
         return L[motif].format(jours=bilan["jours_complets"], requis=bilan["jours_requis"])

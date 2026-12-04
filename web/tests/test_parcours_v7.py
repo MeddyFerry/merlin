@@ -244,6 +244,8 @@ class PropositionDuLundi(V7):
         motif = [1, -1, 0.5, -0.5]
         with self.db.reserve.connexion() as cx, cx:  # la pesée du réglage, loin avant la fenêtre (amorce faite)
             cx.execute("UPDATE pesee SET jour = ? WHERE user_id = 1", ((auj - timedelta(days=200)).isoformat(),))
+        # et un premier repas le même jour : le suivi part du premier repas saisi (relecture t_8494e6fb, I2)
+        self.mange_kcal(auj - timedelta(days=200), 2000, "midi")
         for t in range(jours):
             self.mange_kcal(debut + timedelta(days=t), 2000, "midi")
             self.db.ajouter_pesee(1, round(87.0 - 2.9 * t / 28 + 0.3 * motif[t % 4], 4), debut + timedelta(days=t))

@@ -968,6 +968,7 @@
   // doigt tout de suite (< 100 ms) ; les données suivent, et seule la réponse de la dernière lecture partie s'affiche.
   let lectureJour = 0, lectureSemainier = 0;
   ENTREES.jour = async () => {
+    etat.recalageApres = false; // relecture t_8494e6fb, I1 : la carte du lundi peut revenir (prochain affichage du jour)
     if (!etat.date) poseDate(aujourdhui());
     suitLeJour();
     majTeteJour(etat.date);
@@ -2394,13 +2395,17 @@
   // haut, garde la hauteur du bandeau qu'il remplace ; bandeau et place partent au changement d'écran (relecture
   // t_1a4091cb, n3)
   let minuteToast = null;
-  // ids : lignes d'une copie, retirées par « Annuler » ; defaire : autre geste à défaire (« Oui » d'un repas prévu)
-  function montreToast(texte, ids, ecran, defaire, duree) {
+  // ids : lignes d'une copie, retirées par « Annuler » ; defaire : autre geste à défaire (« Oui » d'un repas prévu) ;
+  // place : le bandeau se pose juste avant cet élément au lieu du haut de l'écran (relecture t_8494e6fb, I1 : à la
+  // place du bouton touché, il ne pousse pas sous le doigt ce qui est au-dessus)
+  function montreToast(texte, ids, ecran, defaire, duree, place) {
     const t = $("#toast");
     const memePlace = !t.hidden && t.dataset.ecran === ecran;
     const haut = memePlace ? t.offsetHeight : 0; // hauteur de mise en page (sans la transformation de l'arrivée)
     const s = $(`.screen[data-id="${ecran}"]`), h = s && $("h1", s);
-    if (h) {
+    if (place) {
+      if (place.previousElementSibling !== t) place.before(t);
+    } else if (h) {
       let ancre = h;
       while (ancre.parentElement && ancre.parentElement !== s) ancre = ancre.parentElement;
       if (ancre.nextElementSibling !== t) ancre.after(t);
@@ -3586,6 +3591,11 @@
     } finally {
       b.disabled = false;
     }
+    // relecture t_8494e6fb, I1 : la carte du lundi ne prend pas la place de celle-ci, boutons sous le doigt (un double
+    // toucher la décidait) ; elle attend le prochain affichage du jour. Ce qui remonte à la place de la carte ne
+    // répond pas tout de suite (gardeJour)
+    etat.recalageApres = true;
+    gardeJour();
     rendRattrapage(null);
     if (geste === "revoir") { montre("calculdetail"); return; } // Moi → Objectif
     if (etat.ecran === "jour" && etat.date === r.jour.date) { etat.jour = r.jour; rendJour(r.jour); }
@@ -3704,9 +3714,30 @@
     etat.recalage = r.proposition;
     rendRecalage(r.proposition);
   }
+  // Relecture t_8494e6fb, I1 : deux cartes de décision ne se remplacent jamais sous le doigt. Après un geste sur la
+  // carte de rattrapage, celle du lundi attend le prochain affichage du jour (etat.recalageApres) ; et quand elle
+  // arrive (lecture, retour par « Annuler »), ses boutons ne répondent à rien pendant GARDE_TOUCHER ms.
+  let minuteGardeRecalage = null, minuteGardeJour = null;
+  function gardeRecalage(carte) {
+    const z = $(".rattrapage-actions", carte);
+    z.inert = true;
+    clearTimeout(minuteGardeRecalage);
+    minuteGardeRecalage = setTimeout(() => { z.inert = false; }, GARDE_TOUCHER);
+  }
+  // une carte de décision part : ce qui remonte sous le doigt (anneau, pastilles du jour) ne répond à rien pendant
+  // GARDE_TOUCHER ms ; le bandeau et son « Annuler », posés sous la date, hors de cette zone, restent touchables
+  function gardeJour() {
+    const c = $("#jour-contenu");
+    c.inert = true;
+    clearTimeout(minuteGardeJour);
+    minuteGardeJour = setTimeout(() => { c.inert = false; }, GARDE_TOUCHER);
+  }
   function rendRecalage(p) {
     const carte = $("#recalage");
-    if (!p || etat.ecran !== "jour" || etat.date !== aujourdhui() || !$("#rattrapage").hidden) { carte.hidden = true; return; }
+    if (!p || etat.ecran !== "jour" || etat.date !== aujourdhui() || !$("#rattrapage").hidden || etat.recalageApres) {
+      carte.hidden = true;
+      return;
+    }
     $("#recalage-puce").textContent = p.textes.puce || "Bilan des 4 semaines"; // la fenêtre du bilan, 4 à 8 semaines
     $("#t-recalage").textContent = p.textes.titre;
     $("#recalage-texte").textContent = p.textes.texte;
@@ -3716,17 +3747,28 @@
     const etaitCache = carte.hidden;
     carte.hidden = false;
     carte.classList.toggle("arrive", etaitCache && !reduit());
+    if (etaitCache) gardeRecalage(carte);
   }
   function suisLeJour(x) {
     if (x.profil) etat.profil = x.profil;
     if (x.jour && etat.ecran === "jour" && etat.date === x.jour.date) { etat.jour = x.jour; rendJour(x.jour); }
   }
+  // relecture t_8494e6fb, m2 : une décision à la fois ; un second toucher pendant l'envoi (réseau lent) n'en envoie
+  // pas une autre (le serveur la refusait, « pas de proposition » s'affichait sous « C'est fait »)
+  let recalageEnRoute = false;
   for (const b of $$("[data-recalage]")) b.addEventListener("click", action(async () => {
     const p = etat.recalage;
-    if (!p) return;
+    if (!p || recalageEnRoute) return;
     const decision = b.dataset.recalage;
-    const r = await api("POST", "/api/recalage", { lundi: p.lundi, decision });
+    let r;
+    recalageEnRoute = true;
+    try {
+      r = await api("POST", "/api/recalage", { lundi: p.lundi, decision });
+    } finally {
+      recalageEnRoute = false;
+    }
     etat.recalage = null;
+    gardeJour();
     rendRecalage(null);
     suisLeJour(r);
     $("#t-jour").focus({ preventScroll: true });
@@ -3767,17 +3809,38 @@
     b.textContent = a ? a.texte : "";
     b.hidden = !a;
   }
+  // Relecture t_8494e6fb : un envoi à la fois (m2) ; « Annuler » pendant 5 s, comme partout (m3 : le niveau accepté, la
+  // décision et le plan de rattrapage reviennent) ; dans Moi → Objectif, le bandeau se pose à la place du bouton, sous
+  // l'interrupteur « Bonus d'activité », qui ne bouge donc pas sous le doigt (I1)
+  let revenirEnRoute = false;
   for (const [b, zone] of [[$("#semaine-revenir"), "semaine"], [$("#reglage-revenir"), "calculdetail"]]) b.addEventListener("click", action(async () => {
     const a = annulable;
-    if (!a) return;
-    const ecran = etat.ecran;
-    const x = await api("POST", "/api/recalage/annuler", { lundi: a.lundi });
+    if (!a || revenirEnRoute) return;
+    const ecran = etat.ecran, place = ecran === "calculdetail" ? b : null;
+    const relis = async () => {
+      if (etat.ecran !== ecran) return;
+      if (ecran === "semaine") await ENTREES.semaine();
+      else if (ecran === "calculdetail") ENTREES.calculdetail();
+    };
+    let x;
+    revenirEnRoute = true;
+    try {
+      x = await api("POST", "/api/recalage/annuler", { lundi: a.lundi });
+    } finally {
+      revenirEnRoute = false;
+    }
     if (x.profil) etat.profil = x.profil;
     rendRevenir(b, x.annulable);
     $("#annonce").textContent = x.texte;
-    montreToast(x.texte, null, ecran);
-    if (ecran === "semaine") await ENTREES.semaine();
-    else if (ecran === "calculdetail") ENTREES.calculdetail();
+    montreToast(x.texte, null, ecran, async () => {
+      const y = await api("POST", "/api/recalage/annuler", { lundi: a.lundi, defaire: true });
+      if (y.profil) etat.profil = y.profil;
+      if (etat.ecran === ecran) rendRevenir(b, y.annulable);
+      $("#annonce").textContent = y.texte;
+      montreToast(y.texte, null, ecran, null, null, place);
+      await relis();
+    }, 5000, place);
+    await relis();
   }, zone));
   // Moi → Objectif : l'interrupteur « Bonus d'activité » (allumé par défaut) ; il bascule tout de suite, l'écriture
   // suit (en cas d'échec, il revient et l'erreur se dit) ; coupé, plus de bonus à partir d'aujourd'hui
