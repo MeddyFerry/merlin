@@ -569,7 +569,7 @@ class Rattrapage(Base):
 class Schema(Base):
     def test_1_version_7(self):
         cx = sqlite3.connect(Path(self.tmp.name) / "merlin.db")
-        self.assertEqual(cx.execute("PRAGMA user_version").fetchone()[0], 7)
+        self.assertEqual(cx.execute("PRAGMA user_version").fetchone()[0], 8)  # 8 : lot web v7
         tables = {r[0] for r in cx.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         self.assertTrue({"journal_corbeille", "rattrapage"} <= tables)
         cx.close()
@@ -590,7 +590,7 @@ class Schema(Base):
             self.assertEqual(len(db.journal_periode(1, None, None)), 1)
             db.fermer()
             cx = sqlite3.connect(chemin)
-            self.assertEqual(cx.execute("PRAGMA user_version").fetchone()[0], 7)
+            self.assertEqual(cx.execute("PRAGMA user_version").fetchone()[0], 8)  # 8 : lot web v7, migré aussi
             cx.close()
 
 

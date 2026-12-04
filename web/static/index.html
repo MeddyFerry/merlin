@@ -181,6 +181,13 @@
       <button class="info" data-info aria-haspopup="dialog" aria-label="Comment Merlin calcule">i</button></div>
     <div class="detail-calcul carte" id="detail-calcul"></div>
     <p class="doux petit">Recalculé quand tu refais le réglage (onglet Moi).</p>
+    <!-- lot web v7 (Fable) : interrupteur « Bonus d'activité », allumé par défaut ; « Revenir à … » pendant 4 semaines
+         après un niveau d'activité accepté le lundi -->
+    <div class="carte bonus-reglage" id="bonus-reglage" hidden>
+      <button type="button" class="interrupteur" id="bonus-actif" role="switch" aria-checked="true" aria-describedby="bonus-aide"><span>Bonus d'activité</span><span class="bascule" aria-hidden="true"></span></button>
+      <p class="petit encre-douce" id="bonus-aide">Ajoute à l'objectif la moitié de l'activité au-dessus de ton habitude, jusqu'à 300 kcal.</p>
+      <button type="button" class="bouton-carte" id="reglage-revenir" data-revenir hidden></button>
+    </div>
     <!-- lot web v5 (Q2) : lipides et glucides visés, réglables en grammes ou en % ; les protéines passent d'abord -->
     <div class="macros-bloc" id="macros-bloc" hidden>
       <h2 class="sous-titre" id="l-macros">Lipides et glucides</h2>
@@ -253,6 +260,18 @@
         <button type="button" class="bouton-carte" data-rattrapage="vu" hidden>OK</button>
       </div>
     </article>
+    <!-- lot web v7 (Fable, carte t_a6f5023b, commentaire 2/4) : proposition du lundi, carte non bloquante, une par
+         lundi au plus, jamais en même temps que celle du rattrapage ; sans réponse, rien ne change -->
+    <article class="carte rattrapage recalage" id="recalage" aria-labelledby="t-recalage" hidden>
+      <p class="puce avenir"><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7.5 C 5 6.4, 5.6 5.8, 6.7 5.8 L 17.3 5.8 C 18.4 5.8, 19 6.4, 19 7.5 L 19 18 C 19 19.1, 18.4 19.6, 17.3 19.6 L 6.7 19.6 C 5.6 19.6, 5 19.1, 5 18 Z M5 10 L 19 10 M9 4 L 9 7.4 M15 4 L 15 7.4"/></svg><span id="recalage-puce">Bilan des 4 semaines</span></p>
+      <h2 class="titre-carte" id="t-recalage">&nbsp;</h2>
+      <p class="petit encre-douce" id="recalage-texte"></p>
+      <div class="rattrapage-actions">
+        <button type="button" class="bouton-carte" data-recalage="accepte">&nbsp;</button>
+        <button type="button" class="bouton-carte" data-recalage="refuse">&nbsp;</button>
+      </div>
+      <p class="petit encre-douce recalage-sans" id="recalage-sans">Sans réponse, rien ne change.</p>
+    </article>
     <div class="anneau-cadre">
     <button type="button" class="fleche-jour" id="jour-precedent" aria-label="Jour d'avant">‹</button>
     <!-- lot web v6 : l'anneau se touche ; il dévoile pas à pas l'écart, le mangé, l'objectif, puis l'écart de nouveau -->
@@ -271,8 +290,13 @@
       <p class="puce succes etat-anneau" id="etat-anneau" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 L 10 17 L 19 7"/></svg>Cible atteinte</p>
       <p class="puce avenir" id="puce-prevu" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7.5 C 5 6.4, 5.6 5.8, 6.7 5.8 L 17.3 5.8 C 18.4 5.8, 19 6.4, 19 7.5 L 19 18 C 19 19.1, 18.4 19.6, 17.3 19.6 L 6.7 19.6 C 5.6 19.6, 5 19.1, 5 18 Z M5 10 L 19 10 M9 4 L 9 7.4 M15 4 L 15 7.4"/></svg>Jour à venir : tu prévois</p>
       <button type="button" class="puce ajuste" id="puce-ajuste" data-info aria-haspopup="dialog" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8 C 8 8, 11 9.5, 13.5 12 C 16 14.5, 17.5 16, 20 16 M16.5 19.2 L 20.3 16 L 16.8 12.6"/></svg><span id="puce-ajuste-texte">Objectif ajusté</span></button>
+      <!-- lot web v7 (Fable) : bonus d'activité du jour, « +110 activité » ; ni vert de victoire ni rouge d'alerte ; ouvre
+           « Comment Merlin calcule » sur l'activité -->
+      <button type="button" class="puce activite" id="puce-activite" data-info="activite" aria-haspopup="dialog" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13 L 7.5 13 L 10 7 L 14 18 L 16.5 11 L 21 11"/></svg><span id="puce-activite-texte"></span></button>
       <span class="puce succes" id="badge-proteines" hidden><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 L 10 17 L 19 7"/></svg>Protéines atteintes</span>
     </div>
+    <!-- lot web v7 (Fable) : historique court, donnée en attente ou périmée, valeur illisible ; gris, discret -->
+    <p class="petit etat-activite" id="etat-activite" hidden></p>
     <!-- hub du jour (lot web v4) : protéines, lipides, glucides, dépense active, pas, poids ; posé par app.js -->
     <div class="hub" id="hub" aria-label="Ta journée en un coup d'œil"></div>
     <!-- moment 5 : dépassement, bandeau discret, sans reproche -->
@@ -523,6 +547,12 @@
       <p class="unite" id="moyenne-texte">&nbsp;</p>
       <!-- lot web v6 : le rattrapage en cours (Fable : « Rattrapage du 28/11 : 540 sur 1 080 kcal ») -->
       <p class="petit semaine-rattrapage" id="semaine-rattrapage" hidden></p>
+      <!-- lot web v7 (Fable) : bonus d'activité de la semaine, bilan du lundi (4 à 8 semaines), « Revenir à … » pendant 4 semaines -->
+      <div class="semaine-activite" id="semaine-activite" hidden>
+        <p class="petit" id="semaine-bonus" hidden></p>
+        <p class="petit" id="semaine-bilan" hidden></p>
+        <button type="button" class="bouton-carte" id="semaine-revenir" data-revenir hidden></button>
+      </div>
       <div id="semaine-liste" class="semaine-liste"></div>
     </div>
     <p class="erreur" data-erreur="semaine" role="alert"></p>
@@ -762,9 +792,32 @@
         <li>Ce qui ne tient pas dans ces limites n'est pas rattrapé. Un jour d'excès pèse peu (7&nbsp;700&nbsp;kcal ≈ 1&nbsp;kg) ; se restreindre fort après un écart prépare l'écart suivant.</li>
         <li>Sous 300&nbsp;kcal, rien n'est proposé : c'est la marge d'erreur du comptage.</li>
         <li>Après 3 excès en 14 jours, Merlin ne propose plus de rattraper : il suggère de revoir l'objectif.</li>
-        <li>L'activité physique n'entre pas dans le calcul : la dépense reste métabolisme de base × coefficient d'activité.</li>
+        <li>L'excès se mesure bonus d'activité compris. Merlin ne te proposera jamais de bouger pour rattraper.</li>
       </ul>
       <p class="petit">Sources : Westenhoefer et al. 1999 (contrôle flexible et rigide) ; Polivy et Herman 2020 (restriction et excès) ; AHA/ACC/TOS 2013 et NHLBI 1998 (1&nbsp;500 à 1&nbsp;800&nbsp;kcal/j pour un homme, déficit de 500 à 1&nbsp;000&nbsp;kcal/j) ; NICE NG246 2025 (régimes à moins de 1&nbsp;200&nbsp;kcal réservés au suivi spécialisé) ; HAS 2011 (régimes trop restrictifs, discours non culpabilisant) ; Urban et al. 2010 (précision des calories affichées).</p></li>
+    <!-- lot web v7 : texte de Fable (carte t_a6f5023b, commentaire 2/4), mot pour mot ; {référence} et {seuil} calculés -->
+    <li id="info-activite"><b>Activité du jour et niveau d'activité</b>
+      <div class="infobulle-activite" id="infobulle-activite" hidden></div>
+      <p>Ta dépense reste : métabolisme de base × niveau d'activité. Deux réglages s'y ajoutent, et tu gardes la main sur les deux.</p>
+      <p><b>Chaque jour : le bonus d'activité</b></p>
+      <ul class="puces-info">
+        <li>Merlin compare l'énergie active mesurée par ta montre à ta référence : la moyenne de tes 28 derniers jours, sans les plus hauts ni les plus bas. Elle ne descend jamais sous l'activité déjà comptée dans ton niveau.<span id="info-reference" hidden> Pour toi : <span id="info-reference-kcal"></span>&nbsp;kcal.</span></li>
+        <li>Au-dessus, la moitié de l'écart s'ajoute à ton objectif du jour, de 50 à 300&nbsp;kcal.</li>
+        <li>Pourquoi la moitié : une montre se trompe d'environ 28&nbsp;% sur les calories, et le corps économise ailleurs à peu près 28&nbsp;% de l'activité en plus.</li>
+        <li>Un jour calme ne retire rien. Les pas ne comptent pas à part : l'énergie active les contient déjà.</li>
+        <li>Pas de bonus sans données Santé depuis 2 jours, ni avant 14 jours d'historique.</li>
+        <!-- révision de Fable du 04/12 (t_e3d4d2c9, § 4.4 et 4.5), mot pour mot ; {215} et {177} calculés -->
+        <li>Ce bonus ralentit un peu la perte s'il est mangé à chaque fois : 25 à 55&nbsp;kcal par jour en moyenne, soit 4 à 9 jours de plus pour perdre 10&nbsp;kg. Tu peux le couper dans les réglages.</li>
+      </ul>
+      <p><b>Chaque lundi : le niveau d'activité</b></p>
+      <ul class="puces-info">
+        <li>Merlin calcule ta dépense réelle sur les 4 à 8 dernières semaines : calories mangées en moyenne, plus le poids perdu × 7&nbsp;700&nbsp;kcal par kg, divisé par le nombre de jours. Plus la période est longue, moins l'eau fait bouger le résultat.</li>
+        <li>Si elle dépasse la dépense comptée d'au moins <span id="info-seuil-hausse">deux tiers de l'écart entre deux niveaux</span>, ou si elle est en dessous d'au moins <span id="info-seuil-baisse">un peu plus de la moitié de cet écart</span>, et que l'écart dépasse les variations de la balance, Merlin propose le niveau voisin. Le seuil est plus bas vers le bas : une dépense comptée trop haut retarde ton objectif. Rien ne change sans ton accord, et tu peux revenir en arrière.</li>
+        <li>Un changement au plus toutes les 4 semaines. Après un refus, Merlin n'en reparle pas pendant 4 semaines.</li>
+        <li>Il faut 2 pesées et 6 journées saisies par semaine. Les 2 premières semaines de suivi ne comptent pas : la perte du début est surtout de l'eau.</li>
+        <li>C'est la balance qui tranche, pas la montre.</li>
+      </ul>
+      <p class="petit">Sources : Choe et Kang 2025 (précision de l'Apple Watch, 56 études) ; Shcherbina et al. 2017 (montres et calories) ; Careau et al. 2021 (le corps compense 28&nbsp;% de l'activité) ; Westerterp 2004 (effet thermique des aliments) ; Hall et Chow 2011 (bilan énergétique à partir des pesées) ; Hall 2008 (7&nbsp;700&nbsp;kcal par kg) ; Heymsfield et al. 2011 (perte d'eau des premières semaines) ; Frankenfield et al. 2005 (précision de Mifflin-St Jeor).</p></li>
     <li><b>Une estimation</b> : environ ±10&nbsp;% selon les personnes. Ce n'est pas un avis médical.</li>
   </ol>
   <div class="infobulle-rattrapage" id="infobulle-rattrapage" hidden></div>
@@ -783,6 +836,7 @@
     <li>FAO/OMS/UNU, « Human energy requirements », consultation d'experts de 2001 (niveaux d'activité physique). <a href="https://www.fao.org/4/y5686e/y5686e00.htm" target="_blank" rel="noopener noreferrer">fao.org</a></li>
     <li>Hall KD, « What is the required energy deficit per unit weight loss? », <i>Int J Obes</i> 2008;32:573-576 (limites de la règle des 7&nbsp;700&nbsp;kcal). <a href="https://doi.org/10.1038/sj.ijo.0803720" target="_blank" rel="noopener noreferrer">doi:10.1038/sj.ijo.0803720</a></li>
     <li>Rattraper un excès (règle tranchée le 01/12/2026) : Westenhoefer J, Stunkard AJ, Pudel V, <i>Int J Eat Disord</i> 1999 (<a href="https://pubmed.ncbi.nlm.nih.gov/10349584/" target="_blank" rel="noopener noreferrer">PubMed 10349584</a>) ; Polivy J, Herman CP, <i>Front Nutr</i> 2020 (<a href="https://www.frontiersin.org/journals/nutrition/articles/10.3389/fnut.2020.00030/full" target="_blank" rel="noopener noreferrer">frontiersin.org</a>) ; AHA/ACC/TOS 2013 (<a href="https://www.ahajournals.org/doi/pdf/10.1161/01.cir.0000437739.71477.ee" target="_blank" rel="noopener noreferrer">ahajournals.org</a>) ; NHLBI 1998 (<a href="https://www.nhlbi.nih.gov/files/docs/guidelines/ob_gdlns.pdf" target="_blank" rel="noopener noreferrer">nhlbi.nih.gov</a>) ; NICE NG246 2025 (<a href="https://www.nice.org.uk/guidance/ng246/chapter/physical-activity-and-diet" target="_blank" rel="noopener noreferrer">nice.org.uk</a>) ; HAS 2011 (<a href="https://www.has-sante.fr/jcms/c_964938/fr/surpoids-et-obesite-de-l-adulte-prise-en-charge-medicale-de-premier-recours" target="_blank" rel="noopener noreferrer">has-sante.fr</a>) ; Urban LE et al., <i>J Am Diet Assoc</i> 2010 (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC2838242/" target="_blank" rel="noopener noreferrer">PMC2838242</a>).</li>
+    <li>Dépense réelle (règle tranchée le 03/12/2026) : Choe S, Kang M, <i>Physiol Meas</i> 2025 (<a href="https://pubmed.ncbi.nlm.nih.gov/40199339" target="_blank" rel="noopener noreferrer">PubMed 40199339</a>) ; Shcherbina A et al., <i>J Pers Med</i> 2017 (<a href="https://www.mdpi.com/2075-4426/7/2/3" target="_blank" rel="noopener noreferrer">mdpi.com</a>) ; Careau V et al., <i>Curr Biol</i> 2021 (<a href="https://pubmed.ncbi.nlm.nih.gov/34453886/" target="_blank" rel="noopener noreferrer">PubMed 34453886</a>) ; Westerterp KR, <i>Nutr Metab</i> 2004 (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC524030" target="_blank" rel="noopener noreferrer">PMC524030</a>) ; Hall KD, Chow CC, <i>Am J Clin Nutr</i> 2011 (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3127505" target="_blank" rel="noopener noreferrer">PMC3127505</a>) ; Heymsfield SB et al., <i>Obes Rev</i> 2011 (<a href="https://pubmed.ncbi.nlm.nih.gov/20524998/" target="_blank" rel="noopener noreferrer">PubMed 20524998</a>).</li>
     <li>Données des aliments : <a href="https://www.anses.fr/fr/content/la-table-de-composition-nutritionnelle-des-aliments-ciqual" target="_blank" rel="noopener noreferrer">Anses Ciqual 2025</a>, <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener noreferrer">USDA FoodData Central</a>, <a href="https://fr.openfoodfacts.org/" target="_blank" rel="noopener noreferrer">Open Food Facts</a>.</li>
   </ul>
   <div class="bas"><button class="bouton plein" id="fermer-infobulle">Fermer</button></div>

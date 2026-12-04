@@ -7,7 +7,12 @@
 - Cible = DEJ − déficit (perte) ou + surplus (prise). Déficit borné à 1 % du poids
   par semaine, à 7 700 kcal par kg (approximation).
 - Aucune valeur n'est arrondie ici : l'arrondi se fait seulement à l'affichage.
-- Pas de dépense adaptative tant que Meddy ne l'a pas demandée.
+- Dépense réelle (lot web v7, accord de Meddy du 03/12/2026 ; règle de Fable, carte t_a6f5023b) : un bonus d'activité
+  du jour (`bonus_du_jour`, crédit seulement) s'ajoute à l'objectif du jour (`budget_jour`) ; l'excès d'un jour se
+  mesure bonus compris (`exces_du_jour`) ; chaque lundi, le bilan observé (`bilan_observe`, repas + pente du poids, sur
+  la plus longue fenêtre complète de 28 à 56 jours, révision de Fable du 04/12, carte t_e3d4d2c9) juge le niveau
+  d'activité et le palier voisin est proposé (`proposition_hebdo`, seuil de 2/3 du pas vers le haut, 0,55 vers le bas),
+  appliqué seulement avec l'accord de Meddy ; l'objectif de base reste MB × coefficient − déficit.
 - Rattraper un excès (lot web v6, Meddy, 01/12/2026 ; règle tranchée par Fable, carte t_09b2930e) : `plan_rattrapage`
   reprend une partie de l'excès d'un jour passé (au moins 300 kcal au-dessus de l'objectif de base) sur 2 à 4 jours,
   au plus 300 kcal de moins par jour, jamais sous max(1 500, dépense − 1 000), et le déficit des 7 jours qui
@@ -375,6 +380,343 @@ def plan_rattrapage(consomme_j, objectif_j, objectifs_suivants, depense, poids,
         "plancher": plancher,
         "marge_hebdo": marge_hebdo,
     }
+
+
+# --- dépense réelle (lot web v7, Meddy, Telegram du 03/12/2026 : « un double mécanisme journalier et hebdo »). Règle
+# tranchée par Fable (carte t_a6f5023b, 03/12/2026), reprise de sa fonction de référence `depense_ref.py` (sha256
+# b7d124d9…8328bd), mot pour mot pour les quatre fonctions et leurs paramètres. Sources de Fable : Choe et Kang 2025,
+# Shcherbina et al. 2017, O'Driscoll et al. 2020, Fuller et al. 2020, Careau et al. 2021, Westerterp 2004, Hall et Chow
+# 2011, Hall 2008, Heymsfield et al. 2011, Frankenfield et al. 2005 (liens : README, ARCHITECTURE, infobulle).
+# 1. Chaque jour, un bonus d'activité (crédit seulement) : la moitié de l'énergie active au-dessus de la référence (moyenne
+#    rognée des 28 jours d'avant, jamais sous l'activité que le coefficient paie déjà), de 50 à 300 kcal.
+# 2. L'excès d'un jour, pour le rattrapage (v6), se mesure bonus compris ; le plan reste sur les objectifs de base.
+# 3. Chaque lundi, le palier se juge sur le bilan observé (repas saisis + pente du poids), pas sur la montre ; le palier
+#    voisin est proposé, rien ne change sans accord.
+# Révision de Fable du 04/12/2026 (carte t_e3d4d2c9, critère de Meddy : « atteindre l'objectif », pas la santé), reprise
+# de `depense_ref_v2.py` (sha256 8ce864fc…5d) : le bilan se fait sur la plus longue fenêtre complète, de 28 à 56 jours
+# (au lieu de 28 fixes ; avec des pesées bruitées, 28 jours changeaient de niveau à tort dans 61 à 69 % des cas simulés,
+# 12 à 18 % après révision) ; le seuil dépend du sens : 2/3 du pas pour une hausse (215 kcal pour Meddy, inchangé),
+# 0,55 du pas pour une baisse (177 kcal : une dépense comptée trop haut retarde l'objectif). Le bonus du jour ne change
+# pas. Sources ajoutées : Hall et Chow 2011 (précision du bilan par les pesées), Burrows et al. 2019 (journaux
+# alimentaires sous-estimés de 11 à 41 %), Johns et al. 2014 (l'activité ajoutée au régime n'apporte pas de perte en
+# plus à 3 à 6 mois).
+COEFS = list(COEFFICIENTS.values())  # [1.2, 1.375, 1.55, 1.725, 1.9]
+PAS_COEF = 0.175            # écart entre deux paliers
+
+# journalier
+FENETRE_REF = 28            # jours avant aujourd'hui (aujourd'hui exclu)
+JOURS_VALIDES_MIN = 14      # en dessous : pas de bonus
+ROGNAGE = 0.10              # part des jours écartés en haut ET en bas de la référence
+PART_TEF = 0.10             # effet thermique des aliments, part de la dépense
+TAUX_CREDIT = 0.50
+BONUS_MIN = 50              # kcal ; en dessous, pas de bonus
+BONUS_MAX = 300             # kcal
+ARRONDI = 10                # kcal, vers le bas
+ACTIF_MAX_PLAUSIBLE = 6000  # kcal/j ; au-delà : valeur écartée
+PERIME_H = 48               # heures sans réception : « pas de données Santé »
+
+# hebdomadaire (révision de Fable du 04/12 : fenêtre de 28 à 56 jours, minimums proportionnels, seuil par sens)
+FENETRE_BILAN = 28          # jours : fenêtre minimale, du lundi au dimanche
+FENETRE_BILAN_MAX = 56      # jours : fenêtre maximale
+JOURS_AMORCE = 14           # premiers jours de suivi exclus (la perte du début est surtout de l'eau)
+PART_JOURS_REPAS = 6 / 7    # jours complets requis : 24 sur 28, 48 sur 56
+PART_JOUR_COMPLET = 0.5     # jour complet si kcal saisies >= 0.5 x MB
+PESEES_PAR_SEMAINE_MIN = 2  # pesées requises : 8 sur 28 jours, 16 sur 56
+MARGE_ETENDUE_PESEES = 7    # de la première à la dernière pesée : au moins la fenêtre moins 7 jours
+PART_SEUIL_HAUSSE = 2 / 3   # écart >= 2/3 du pas entre paliers pour proposer le niveau au-dessus (215 kcal pour Meddy)
+PART_SEUIL_BAISSE = 0.55    # écart >= 0,55 du pas pour proposer le niveau en dessous (177 kcal pour Meddy)
+NB_ERREURS_TYPES = 2        # et écart >= 2 erreurs types
+GEL_JOURS = 28              # après acceptation, annulation ou refus
+
+
+def activite_implicite(mb, coef):
+    """Énergie active que le coefficient paie déjà : dépense - MB - effet thermique."""
+    return (1 - PART_TEF) * mb * coef - mb
+
+
+def reference_activite(actifs_28j, mb, coef):
+    """actifs_28j : énergie active des 28 jours précédents (None = pas de donnée).
+    Rend (référence, nb_jours_valides) ; référence None si l'historique est trop court."""
+    valides = sorted(a for a in actifs_28j[-FENETRE_REF:]
+                     if a is not None and 0 < a <= ACTIF_MAX_PLAUSIBLE)
+    n = len(valides)
+    if n < JOURS_VALIDES_MIN:
+        return None, n
+    k = int(n * ROGNAGE)
+    coeur = valides[k:n - k]
+    moyenne = sum(coeur) / len(coeur)
+    return max(moyenne, activite_implicite(mb, coef)), n
+
+
+def bonus_du_jour(actif_jour, actifs_28j, mb, coef, heures_depuis_reception=0.0, actif=True):
+    """Rend {"bonus", "cause", "reference", "excedent", "credit_plein", ...}. Fonction de référence de Fable."""
+    r = {"bonus": 0, "cause": None, "reference": None, "excedent": 0, "credit_plein": 0.0}
+    if not actif:
+        r["cause"] = "desactive"; return r  # noqa: E702
+    if heures_depuis_reception is None or heures_depuis_reception > PERIME_H:
+        r["cause"] = "donnees_perimees"; return r  # noqa: E702
+    if actif_jour is None:
+        r["cause"] = "pas_de_donnee_du_jour"; return r  # noqa: E702
+    if not (0 <= actif_jour <= ACTIF_MAX_PLAUSIBLE):
+        r["cause"] = "valeur_aberrante"; return r  # noqa: E702
+    ref, n = reference_activite(actifs_28j, mb, coef)
+    if ref is None:
+        r["cause"] = "historique_court"; r["jours_manquants"] = JOURS_VALIDES_MIN - n; return r  # noqa: E702
+    r["reference"] = round(ref)
+    excedent = actif_jour - ref
+    if excedent <= 0:
+        r["cause"] = "jour_ordinaire"; return r  # noqa: E702
+    plein = TAUX_CREDIT * excedent
+    r["excedent"] = round(excedent); r["credit_plein"] = plein  # noqa: E702
+    if plein < BONUS_MIN:
+        r["cause"] = "jour_ordinaire"; return r  # noqa: E702
+    if plein >= BONUS_MAX:
+        r["bonus"] = BONUS_MAX; r["cause"] = "bonus_plafonne"; return r  # noqa: E702
+    r["bonus"] = int(plein // ARRONDI) * ARRONDI
+    r["cause"] = "bonus"
+    return r
+
+
+def exces_du_jour(consomme, objectif_base, b):
+    """Excès à donner à plan_rattrapage (v6) à la place de consomme - objectif_base.
+    b = résultat de bonus_du_jour pour ce jour. Rend (excès, proposer)."""
+    exces = consomme - (objectif_base + b["bonus"])
+    if exces < SEUIL_EXCES:
+        return max(0, exces), False
+    if b["cause"] == "bonus_plafonne" and consomme - objectif_base - b["credit_plein"] < SEUIL_EXCES:
+        return exces, False          # journée exceptionnelle : l'activité couvre l'écart
+    return exces, True
+
+
+def pente_poids(pesees):
+    """pesees : [(jour 0..f-1, kg)]. Moindres carrés. Rend (pente kg/j, erreur type kg/j)."""
+    n = len(pesees)
+    mt = sum(t for t, _ in pesees) / n
+    mp = sum(p for _, p in pesees) / n
+    sxx = sum((t - mt) ** 2 for t, _ in pesees)
+    pente = sum((t - mt) * (p - mp) for t, p in pesees) / sxx
+    residus = sum((p - (mp + pente * (t - mt))) ** 2 for t, p in pesees)
+    return pente, math.sqrt(residus / (n - 2) / sxx)
+
+
+def fenetre_max(jours_de_suivi):
+    """jours_de_suivi : nombre de jours du premier jour suivi au dimanche de la veille, compris. Rend la plus longue
+    fenêtre permise (multiple de 7, de 28 à 56), ou 0 pendant l'amorce (révision de Fable du 04/12)."""
+    f = min(FENETRE_BILAN_MAX, 7 * ((jours_de_suivi - JOURS_AMORCE) // 7))
+    return f if f >= FENETRE_BILAN else 0
+
+
+def _bilan_sur(repas_f, pesees_f, mb, f):
+    """Bilan sur une fenêtre de f jours. pesees_f : [(jour 0..f-1, kg)], jour 0 = lundi de la fenêtre."""
+    complets = [k for k in repas_f if k is not None and k >= PART_JOUR_COMPLET * mb]
+    mini_repas = round(PART_JOURS_REPAS * f)
+    if len(complets) < mini_repas:
+        return {"motif": "repas_incomplets", "jours_complets": len(complets), "jours_requis": mini_repas,
+                "fenetre": f}
+    mini_pesees = PESEES_PAR_SEMAINE_MIN * f // 7
+    jours = [t for t, _ in pesees_f]
+    if len(pesees_f) < mini_pesees or max(jours) - min(jours) < f - MARGE_ETENDUE_PESEES:
+        return {"motif": "pesees_insuffisantes", "pesees": len(pesees_f), "pesees_requises": mini_pesees,
+                "fenetre": f}
+    pente, et = pente_poids(pesees_f)
+    mange = sum(complets) / len(complets)
+    return {"motif": None, "fenetre": f, "mange_moyen": round(mange), "perte_kg": round(-pente * f, 1),
+            "depense_observee": round(mange - KCAL_PAR_KG * pente),
+            "erreur_type": round(KCAL_PAR_KG * et)}
+
+
+def bilan_observe(repas, pesees, mb, jours_de_suivi):
+    """repas : kcal saisies des derniers jours, du plus ancien au plus récent, dernier = dimanche (None = rien).
+    pesees : [(indice dans `repas`, kg)], une par jour au plus. jours_de_suivi : du premier jour suivi au dimanche,
+    compris. Rend le bilan de la plus longue fenêtre complète (56, 49, 42, 35 puis 28 jours), sinon le motif des 28
+    jours, ou {"motif": "amorce"} (Fable, `depense_ref_v2.bilan_observe`)."""
+    fmax = min(fenetre_max(jours_de_suivi), 7 * (len(repas) // 7))
+    if fmax < FENETRE_BILAN:
+        return {"motif": "amorce"}
+    n = len(repas)
+    b = None
+    for f in range(fmax, FENETRE_BILAN - 1, -7):
+        pes = [(t - (n - f), p) for t, p in pesees if t >= n - f]
+        b = _bilan_sur(repas[-f:], pes, mb, f)
+        if b["motif"] is None:
+            return b
+    return b
+
+
+def proposition_hebdo(bilan, mb, coef, bonus_moyen=0.0,
+                      jours_depuis_changement=None, jours_depuis_refus_hausse=None,
+                      jours_depuis_refus_baisse=None):
+    """Rend {"sens": +1|-1|0, "coef_propose", "motif", "ecart", "seuil", ...}. Seuil propre à chaque sens (révision de
+    Fable du 04/12). bonus_moyen : moyenne des bonus sur les ``bilan["fenetre"]`` jours du bilan."""
+    if bilan["motif"]:
+        return {"sens": 0, "motif": bilan["motif"]}
+    comptee = mb * coef + bonus_moyen
+    ecart = bilan["depense_observee"] - comptee
+    part = PART_SEUIL_HAUSSE if ecart > 0 else PART_SEUIL_BAISSE
+    seuil_palier = part * PAS_COEF * mb
+    seuil = max(seuil_palier, NB_ERREURS_TYPES * bilan["erreur_type"])
+    r = {"sens": 0, "motif": "palier_adapte", "ecart": round(ecart), "seuil": round(seuil),
+         "depense_comptee": round(comptee), "coef_propose": coef}
+    if abs(ecart) < seuil:
+        if abs(ecart) >= seuil_palier:
+            r["motif"] = "ecart_incertain"
+        return r
+    sens = 1 if ecart > 0 else -1
+    i = COEFS.index(coef) + sens
+    if not (0 <= i < len(COEFS)):
+        r["motif"] = "dernier_palier"; return r  # noqa: E702
+    if jours_depuis_changement is not None and jours_depuis_changement < GEL_JOURS:
+        r["motif"] = "gel_apres_changement"; return r  # noqa: E702
+    refus = jours_depuis_refus_hausse if sens > 0 else jours_depuis_refus_baisse
+    if refus is not None and refus < GEL_JOURS:
+        r["motif"] = "gel_apres_refus"; return r  # noqa: E702
+    r.update(sens=sens, motif="proposition", coef_propose=COEFS[i])
+    return r
+
+
+def budget_jour(objectif_base, retrait, bonus, depense, poids) -> dict:
+    """Budget du jour = objectif du jour (de base, ou réduit par un plan de rattrapage, plancher déjà appliqué) + bonus
+    (Fable). Le plafond de 1 % et le plancher ne rognent jamais le bonus : ils bornent le déficit, et le bonus ne fait
+    que le réduire. ``depense`` et ``poids`` sont rendus pour les contrôles (déficit du jour)."""
+    objectif = objectif_base - (retrait or 0)
+    budget = objectif + bonus
+    return {"objectif_kcal": objectif, "bonus_kcal": bonus, "budget_kcal": budget,
+            "deficit_kcal": None if depense is None else depense - budget}
+
+
+# libellés du lot v7, regroupés : ceux de Fable (carte t_a6f5023b, commentaire 2/4), mot pour mot, les niveaux
+# d'activité nommés par leur libellé dans Merlin (« × 1,55 » → « Modérément actif », comme Fable le demande)
+LIBELLES_V7 = {
+    # écran du jour
+    "puce": "+{bonus} activité",
+    "puce_max": "+{bonus} activité (max)",
+    "ligne_objectif": "Objectif {objectif} + {bonus} activité = {budget} kcal",
+    "detail_bonus": "{quand} : {actif} kcal d'activité. Ta référence : {reference}. Merlin ajoute la moitié de "
+                    "l'écart : +{bonus} kcal.",
+    # révision du 04/12 (t_e3d4d2c9, § 4.1) : « Si tu as faim, mange. » retiré (phrase de précaution qui invitait à
+    # dépasser le budget le jour où la mesure est la moins sûre)
+    "detail_plafonne": "Grosse journée : {actif} kcal d'activité pour une référence de {reference}. Le bonus "
+                       "s'arrête à 300 kcal, parce que la montre peut se tromper.",
+    "detail_ordinaire": "Activité du jour : {actif} kcal, dans tes habitudes.",
+    "historique_court": "Bonus d'activité : Merlin apprend ton rythme, encore {jours_manquants} jour{s}.",
+    "pas_de_donnee_du_jour": "Activité : en attente de ta montre.",
+    "donnees_perimees": "Pas de données Santé depuis {jours} jours : bonus d'activité en pause.",
+    "valeur_aberrante": "Donnée d'activité illisible aujourd'hui : pas de bonus.",
+    "plan_bonus": " · {puce}",
+    "journee_exceptionnelle": "Journée très active : pas de rattrapage proposé.",
+    "exces_bonus": " (bonus d'activité compris)",
+    # écran Semaine ; révision du 04/12 (§ 4.2) : « Sur {n} semaines » (n = fenêtre ÷ 7, de 4 à 8) pour un bilan
+    # réussi et les deux propositions ; l'amorce et les données qui manquent gardent « 4 semaines » (fenêtre minimale)
+    "semaine_bonus": "Bonus d'activité cette semaine : +{kcal} kcal sur {jours} jour{s}",
+    "palier_adapte": "Sur {n} semaines : dépense réelle d'environ {depense} kcal par jour. Ton niveau « {libelle} » "
+                     "colle.",
+    "ecart_incertain": "Sur {n} semaines : dépense réelle d'environ {depense} kcal par jour, mais tes pesées varient "
+                       "trop pour trancher. Merlin attend.",
+    # révision du 04/12 (§ 4.3) : le dernier niveau et les deux gels disent la dépense, au lieu de rien
+    "bilan_compte": "Sur {n} semaines : dépense réelle d'environ {depense} kcal par jour. Merlin compte {comptee}.",
+    "dernier_palier_bas": "Il n'y a pas de niveau plus bas.",
+    "dernier_palier_haut": "Il n'y a pas de niveau plus haut.",
+    "pesees_insuffisantes": "Bilan des 4 semaines : il manque des pesées ({pesees} sur {requises}, étalées sur 3 "
+                            "semaines).",
+    "repas_incomplets": "Bilan des 4 semaines : il manque des journées saisies ({jours} sur {requis}).",
+    "amorce": "Bilan des 4 semaines : disponible à partir du {date}.",
+    # proposition du lundi ; « puce_bilan » : l'en-tête de la carte suit la fenêtre, comme son texte (« Sur {n}
+    # semaines ») — ajout du codeur pour que la carte ne dise pas « 4 semaines » au-dessus de « Sur 8 semaines »
+    "puce_bilan": "Bilan des {n} semaines",
+    "titre_hausse": "Tu dépenses plus que prévu",
+    "titre_baisse": "Tu dépenses moins que prévu",
+    "texte_hausse": "Sur {n} semaines, tu as mangé {mange} kcal par jour en moyenne et {perdu} {perte} kg. Ça "
+                    "correspond à une dépense d'environ {observee} kcal par jour. Merlin comptait {comptee}. Avec le "
+                    "niveau « {libelle_vers} », ton objectif passerait de {objectif_de} à {objectif_vers} kcal.",
+    "texte_baisse": "Sur {n} semaines, tu as mangé {mange} kcal par jour en moyenne et {perdu} {perte} kg. Ça "
+                    "correspond à une dépense d'environ {observee} kcal par jour. Merlin comptait {comptee}. La formule "
+                    "de départ est une estimation, la balance la corrige : rien à voir avec tes efforts. Avec le "
+                    "niveau « {libelle_vers} », ton objectif passerait de {objectif_de} à {objectif_vers} kcal.",
+    "accepter": "Passer à « {libelle_vers} »",
+    "refuser": "Garder « {libelle_de} »",
+    "sans_reponse": "Sans réponse, rien ne change.",
+    "accepte": "C'est fait : niveau « {libelle_vers} », objectif {objectif_vers} kcal. Tu peux revenir en arrière "
+               "pendant 4 semaines.",
+    "refuse": "C'est noté : on garde « {libelle_de} ». Merlin n'en reparle pas avant 4 semaines.",
+    "revenir": "Revenir à « {libelle_de} »",
+    "annule": "Revenu à « {libelle_de} ». Objectif : {objectif_de} kcal.",
+    "rattrapage_recalcule": " Ton rattrapage du {jour} a été recalculé.",
+    # réglages
+    "interrupteur": "Bonus d'activité",
+    "interrupteur_aide": "Ajoute à l'objectif la moitié de l'activité au-dessus de ton habitude, jusqu'à 300 kcal.",
+}
+
+
+def _entier_fr(v) -> str:
+    """1812.25 → « 1 812 » (espace fine insécable, comme l'appli)."""
+    return f"{round(v):,}".replace(",", "\u202f")
+
+
+def _decimal_fr(v) -> str:
+    return f"{v:.1f}".replace(".", ",")
+
+
+def semaines_du_bilan(bilan: dict) -> int:
+    """« Sur {n} semaines » : la fenêtre du bilan en semaines (4 à 8) ; 4 sans fenêtre (amorce)."""
+    return (bilan.get("fenetre") or FENETRE_BILAN) // 7
+
+
+def texte_bilan(h: dict, bilan: dict, libelle: str, dispo: Optional[str] = None) -> Optional[str]:
+    """La ligne du bilan du lundi sur l'écran Semaine (libellés de Fable). ``h`` : rendu de ``proposition_hebdo`` ;
+    ``bilan`` : rendu de ``bilan_observe`` ; ``libelle`` : le niveau d'activité en vigueur ; ``dispo`` : « JJ/MM » du
+    premier bilan possible (amorce). Une proposition : rien (la carte du jour la dit)."""
+    L, e, motif = LIBELLES_V7, _entier_fr, h.get("motif")
+    n = semaines_du_bilan(bilan)
+    if motif in ("palier_adapte", "ecart_incertain"):
+        return L[motif].format(n=n, depense=e(bilan["depense_observee"]), libelle=libelle)
+    if motif in ("dernier_palier", "gel_apres_changement", "gel_apres_refus"):
+        t = L["bilan_compte"].format(n=n, depense=e(bilan["depense_observee"]), comptee=e(h["depense_comptee"]))
+        if motif == "dernier_palier":
+            t += " " + L["dernier_palier_bas" if h["ecart"] < 0 else "dernier_palier_haut"]
+        return t
+    if motif == "pesees_insuffisantes":
+        return L[motif].format(pesees=bilan["pesees"], requises=bilan["pesees_requises"])
+    if motif == "repas_incomplets":
+        return L[motif].format(jours=bilan["jours_complets"], requis=bilan["jours_requis"])
+    if motif == "amorce" and dispo:
+        return L[motif].format(date=dispo)
+    return None
+
+
+def textes_activite(b: dict, objectif_kcal, budget_kcal, *, actif=None, heures=None, ce_jour: bool = True) -> dict:
+    """Ce que l'écran du jour dit du bonus (libellés de Fable) : ``puce`` (« +110 activité »), ``ligne`` (« Objectif
+    1 800 + 110 activité = 1 910 kcal »), ``etat`` (ligne grise discrète sous l'anneau, le jour même seulement) et
+    ``detail`` (« Comment Merlin calcule »). Un jour calme, coupé ou sans Apple Santé : rien sur l'écran. ``actif`` :
+    l'énergie active du jour ; ``heures`` : depuis la dernière réception d'Apple Santé."""
+    L = LIBELLES_V7
+    out = {"puce": None, "ligne": None, "etat": None, "detail": None}
+    cause = b.get("cause")
+    if objectif_kcal is None or cause is None:
+        return out
+    v = {"bonus": b.get("bonus", 0), "objectif": _entier_fr(objectif_kcal),
+         "budget": _entier_fr(budget_kcal if budget_kcal is not None else objectif_kcal),
+         "actif": _entier_fr(actif) if isinstance(actif, (int, float)) else "—",
+         "reference": _entier_fr(b["reference"]) if b.get("reference") is not None else "—",
+         "quand": "Aujourd'hui" if ce_jour else "Ce jour-là"}
+    if cause in ("bonus", "bonus_plafonne"):
+        out["puce"] = (L["puce_max"] if cause == "bonus_plafonne" else L["puce"]).format(**v)
+        out["ligne"] = L["ligne_objectif"].format(**v)
+        out["detail"] = (L["detail_plafonne"] if cause == "bonus_plafonne" else L["detail_bonus"]).format(**v)
+    elif cause == "jour_ordinaire" and isinstance(actif, (int, float)):
+        out["detail"] = L["detail_ordinaire"].format(**v)
+    elif cause == "historique_court":
+        n = b.get("jours_manquants") or 1
+        out["detail"] = L["historique_court"].format(jours_manquants=n, s="s" if n > 1 else "")
+    elif cause == "pas_de_donnee_du_jour" and ce_jour:
+        out["detail"] = L["pas_de_donnee_du_jour"]
+    elif cause == "donnees_perimees":
+        h = heures
+        out["detail"] = L["donnees_perimees"].format(jours=max(2, int(h // 24)) if isinstance(h, (int, float)) else 2)
+    elif cause == "valeur_aberrante":
+        out["detail"] = L["valeur_aberrante"]
+    if ce_jour and cause in ("historique_court", "pas_de_donnee_du_jour", "donnees_perimees", "valeur_aberrante"):
+        out["etat"] = out["detail"]
+    return out
 
 
 def completer_a_7(objectifs):

@@ -516,9 +516,105 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
   mot pour mot (commentaire 2/3), sauf la phrase du plan quand les réductions diffèrent d'un jour à l'autre
   (« 272 à 273 kcal de moins par jour… ») : sa phrase suppose une réduction égale. Sources de Fable : Westenhoefer et
   al. 1999, Polivy et Herman 2020, AHA/ACC/TOS 2013, NHLBI 1998, NICE NG246 2025, HAS 2011, Urban et al. 2010 (liens
-  dans « Comment Merlin calcule »). Aucune dépense adaptative (consigne du 26/11).
+  dans « Comment Merlin calcule »). Aucune dépense adaptative (consigne du 26/11 ; levée par Meddy le 03/12 pour le
+  lot web v7, ci-dessous).
 - Schéma 7 (`journal_corbeille`, `rattrapage`) ; écrans ajoutés : `aliment` (fiche), `photo` (vérification) ;
   feuilles : `#menu-aliment`, `#photo-cherche`. Coquille hors ligne `merlin-coquille-v10`.
+
+### Lot web v7 (Meddy, 03/12) : la dépense réelle dans l'objectif
+
+Demande de Meddy (Telegram, 03/12/2026) : « Est-ce que sur Merlin le calcul des objectifs de kcal prend en compte la
+dépense journalière (pas, effort sportif) ? », puis « on ne peut pas imaginer un double mécanisme journalier et
+hebdo ? », puis « oui lance-le ». Règle tranchée par Fable (carte `t_a6f5023b`, 03/12/2026) : sa fonction de
+référence `depense_ref.py` (sha256 `b7d124d957c590866ed46232d8ed6eeacd7bd51693d5eca5b26b8848688328bd`) est reprise mot
+pour mot dans `calcul.py`, avec ses paramètres en constantes nommées (bloc « dépense réelle ») ; ses cas J1 à J14b,
+R1 à R5, P1, H1 à H10b sont dans `tests/test_v7_calcul.py`, ses cas d'état de l'appli dans `tests/test_v7_serveur.py`.
+Meddy (03/12, 22 h) : ces paramètres s'arbitrent selon la réalisation de l'objectif (87 → 77 kg), pas la santé. Fable a
+révisé sa décision sous ce critère le 04/12 (carte `t_e3d4d2c9`, référence `depense_ref_v2.py`, sha256
+`8ce864fcc42cb9b996aee1fc42fc40057751d5bc6e0b06472f53a74cbea49b5d`) : le bonus du jour est confirmé tel quel ; le
+recalage du lundi change sur deux points (fenêtre de 28 à 56 jours, seuil de baisse à 0,55 du pas), une vingtaine de
+lignes dans `bilan_observe` et `proposition_hebdo`, plus cinq libellés. Ses cas F0 à F8 et B1 à B5 sont dans
+`tests/test_v7_calcul.py` ; `preuves/lot-web-v7/fable_v2/equivalence_v2.py` vérifie que `calcul.py` rend exactement
+sa référence sur 20 000 cas tirés au hasard.
+
+- **Bonus du jour** (`bonus_du_jour(actif_jour, actifs_28j, mb, coef, heures_depuis_reception, actif)`) : référence =
+  moyenne des 28 jours d'avant (`FENETRE_REF`), rognée de 10 % en haut et en bas (`ROGNAGE`), jamais sous
+  l'activité implicite du coefficient (`(1 − PART_TEF) × MB × coef − MB`) ; moins de 14 jours valides : rien ; bonus =
+  50 % (`TAUX_CREDIT`) de l'écart, rien sous 50 (`BONUS_MIN`), 300 au plus (`BONUS_MAX`), dizaine inférieure ;
+  causes : `desactive`, `donnees_perimees` (> 48 h sans réception, `PERIME_H`), `pas_de_donnee_du_jour`,
+  `valeur_aberrante` (> 6 000), `historique_court`, `jour_ordinaire`, `bonus`, `bonus_plafonne` ; s'y ajoutent dans
+  l'état de l'appli `futur` (un jour à venir) et `sans_sante` (rien jamais reçu). Un jour passé se calcule avec 0 h
+  depuis la réception (sa donnée arrive après coup). L'énergie active vient de `sante_jour` (`POST /api/sante`, déjà
+  en place depuis le lot v4) ; la réception, de `sante_reception`.
+- **Budget du jour** (`budget_jour`) : objectif du jour (de base, ou réduit par un plan de rattrapage, plancher déjà
+  appliqué) + bonus. Le plafond de 1 % et le plancher ne rognent jamais le bonus : ils bornent le déficit, et le
+  bonus ne fait que le réduire (cas P1). Le bonus va aux glucides (`macros_du_profil` sur le budget), les protéines
+  ne bougent pas.
+- **Rattrapage v6** : `exces_du_jour(consomme, objectif_base, b)` remplace `consomme − objectif_base` ; `plan_rattrapage`
+  est appelé avec `objectif_j` = objectif de base + bonus de J ; la garde des 3 excès en 14 jours compte les mêmes
+  excès ; un bonus qui change pour J (donnée arrivée après coup) se traite comme un « jour J modifié » (entrées du
+  plan : `bonus`, `objectif_j`) ; le plan et la marge de 1 % sur 7 jours restent sur les objectifs de base.
+- **Lundi** (`fenetre_max`, `bilan_observe`, `pente_poids`, `proposition_hebdo`, révision du 04/12) : jours de suivi
+  = du premier jour suivi (premier repas ou première pesée) au dimanche de la veille, compris ; fenêtre permise =
+  7 × ⌊(suivi − 14) ÷ 7⌋, bornée à 56 (`FENETRE_BILAN_MAX`), rien sous 28 (`FENETRE_BILAN`, amorce : `JOURS_AMORCE`) ;
+  le serveur lit les 56 jours d'avant le lundi et `bilan_observe` prend la plus longue fenêtre complète (56, 49, 42,
+  35 puis 28 jours), sinon rend le motif des 28 jours. Une fenêtre de f jours est complète avec round(6/7 × f) jours
+  complets (≥ 0,5 × MB saisis, `PART_JOURS_REPAS`), 2 × f ÷ 7 pesées (`PESEES_PAR_SEMAINE_MIN`, une par jour : la
+  première) étalées sur f − 7 jours au moins (`MARGE_ETENDUE_PESEES`). La fenêtre n'est jamais remise à zéro par un
+  changement de niveau : la dépense observée ne dépend pas du niveau. Dépense observée = mangé moyen − 7 700 × pente ;
+  dépense comptée = MB × coef en vigueur + bonus moyen sur les jours mêmes du bilan ; seuil = max(part × 0,175 × MB,
+  2 erreurs types), part = 2/3 vers le haut (`PART_SEUIL_HAUSSE`, 215 kcal pour Meddy) et 0,55 vers le bas
+  (`PART_SEUIL_BAISSE`, 177 kcal) ; « écart incertain » au seuil du sens ; gels : 28 jours après un changement de
+  niveau (`activite_jour`), 28 jours après un refus ou un « Revenir à … » dans ce sens. Table `recalage` (une ligne
+  par lundi décidé : de, vers, sens, décision `accepte`, `refuse` ou `annule`, jour, `annule_le`, bilan) ; sans
+  réponse, rien n'est écrit et rien ne change. `GET /api/recalage` rend `seuil_hausse_kcal` et `seuil_baisse_kcal`
+  (infobulle) ; la ligne de l'écran Semaine vient de `calcul.texte_bilan` (gels et dernier niveau compris).
+- **Coefficient par jour** (table `activite_jour`, schéma 8) : « à partir de tel jour, tel niveau » ; au premier
+  changement, le niveau d'avant est noté depuis le début des temps ; un nouveau profil vide la table. Accepter un
+  lundi réécrit le profil au niveau proposé (`ecrire_profil(..., origine="recalage")`) : objectif de base, plancher et
+  plan de rattrapage en cours suivent (recalcul v6).
+- **Interrupteur** (table `bonus_jour`, « à partir de tel jour, coupé ou allumé ») ; `lire_profil` rend
+  `bonus_actif` ; `PUT /api/bonus {actif}`.
+- **Un seul calcul** : `Donnees.objectifs_jours(user_id, du, au, aujourdhui, profil)` sert `jour()`, `semaine()`,
+  `service.journal()` (API `/api/journal`, export, futur MCP) ; champs `OBJECTIF_JOUR` (`cible_kcal` = budget,
+  `cible_base_kcal`, `ajustement_kcal`, `objectif_kcal`, `bonus_kcal`, `bonus`, `budget_kcal`, `coefficient`,
+  `activite`, `depense_kcal`, `journee_exceptionnelle`, `activite_textes`). Invariants vérifiés jour par jour sur six
+  semaines (`InvariantsParJour`).
+- **Libellés** : ceux de Fable (commentaire 2/4), regroupés dans `calcul.LIBELLES_V7`, faits par le serveur
+  (`textes_activite`, `_textes_recalage`) ; les niveaux s'écrivent par leur nom dans Merlin (« Modérément actif »)
+  au lieu de « × 1,55 », comme Fable le demandait. Mots écartés : mériter, gagner, débloquer, récompense, brûler,
+  compenser, il te manque, paresseux, seulement ; ni vert de victoire ni rouge d'alerte sur la puce (lavande).
+- **Écrans** : puce `#puce-activite` et ligne `#etat-activite` (jour) ; carte `#recalage` (jour, aujourd'hui, jamais
+  avec `#rattrapage`) ; `#semaine-activite` (Semaine) ; `#bonus-reglage` avec l'interrupteur `role="switch"` (Moi →
+  Objectif) ; section « Activité du jour et niveau d'activité » de « Comment Merlin calcule » (texte de Fable,
+  référence et seuil calculés). Coquille hors ligne `merlin-coquille-v11`.
+- **Sources** (Fable, commentaire 3/4) : Choe et Kang 2025, *Physiol Meas*, méta-analyse de 56 études
+  (https://pubmed.ncbi.nlm.nih.gov/40199339) ; Shcherbina et al. 2017, *J Pers Med* (https://www.mdpi.com/2075-4426/7/2/3) ;
+  O'Driscoll et al. 2020, *Br J Sports Med* (https://bjsm.bmj.com/content/54/6/332) ; Fuller et al. 2020, *JMIR
+  mHealth* (https://pubmed.ncbi.nlm.nih.gov/32897239/) ; Careau et al. 2021, *Curr Biol*
+  (https://pubmed.ncbi.nlm.nih.gov/34453886/) ; Westerterp 2004, *Nutr Metab* (https://pmc.ncbi.nlm.nih.gov/articles/PMC524030) ;
+  FAO/OMS/UNU 2001 (https://fao.org/4/y5686e/y5686e07.htm) ; Frankenfield et al. 2005 (https://pubmed.ncbi.nlm.nih.gov/15883556) ;
+  Hall et Chow 2011, *Am J Clin Nutr* (https://pmc.ncbi.nlm.nih.gov/articles/PMC3127505) ; Hall 2008, *Int J Obes*
+  (https://pmc.ncbi.nlm.nih.gov/articles/PMC2376744/) ; Heymsfield et al. 2011, *Obes Rev*
+  (https://pubmed.ncbi.nlm.nih.gov/20524998/) ; Turicchi et al. 2020, *PLOS One*
+  (https://pmc.ncbi.nlm.nih.gov/articles/PMC7192384/) ; documentation HealthKit d'Apple, énergie active
+  (https://developer.apple.com/documentation/healthkit/hkquantitytypeidentifier/activeenergyburned). Confiance de
+  Fable : haute sur « la montre seule ne suffit pas » et « la balance juge le palier » ; moyenne sur le taux de 50 %,
+  la référence de 28 jours et le seuil ; basse à moyenne sur le plafond de 300 et le minimum de 50.
+- **Sources de la révision du 04/12** (`t_e3d4d2c9`) : Hall et Chow 2011 (28 jours de pesées donnent la dépense à 75
+  à 150 kcal près, lu dans un extrait) ; Burrows et al. 2019, *Nutrients* (journaux alimentaires sous-estimés de 11 à
+  41 %, https://pmc.ncbi.nlm.nih.gov/articles/PMC6928130) ; Johns et al. 2014, 8 essais (l'activité ajoutée au régime
+  n'apporte pas de perte en plus à 3 à 6 mois, https://pubmed.ncbi.nlm.nih.gov/25257365/) ; simulation de Fable sur
+  26 semaines, 400 tirages par case, pesées bruitées : changement de niveau proposé à tort 61 à 69 % → 12 à 18 %,
+  allers-retours 53 à 58 % → 17 à 20 %, kilos perdus en 15 semaines 9,27 → 9,39 (plan : 9,95), une vraie baisse de
+  dépense de 300 kcal vue en 35 jours au lieu de 21. Confiance de Fable : haute sur le sens des deux changements,
+  moyenne sur leurs valeurs (maximum de 56 jours, 0,55).
+- **Limites** (Fable, commentaire 4/4, et révision du 04/12) : aucun essai ne teste une règle « 50 % au-dessus de
+  l'habitude » ; 7 700 kcal/kg surestime un peu la dépense observée pendant la perte ; le bilan est en calories
+  saisies ; le bonus coûte 25 à 55 kcal/j au déficit s'il est mangé à chaque fois (4 à 9 jours de plus pour 10 kg,
+  affiché dans l'infobulle, coupable par l'interrupteur). Le bruit de balance et l'a priori de la simulation sont des
+  hypothèses de Fable, pas les données de Meddy ; avec une balance très bruitée, encore 49 % de faux changements en 26
+  semaines. Non vérifié ici : un vrai export Health Auto Export (unité, cumul du jour, heure de réception).
 
 ## Sécurité
 
@@ -533,7 +629,7 @@ facultatif (lot web v2 : seule dépendance, PyJWT + cryptography, pour vérifier
 | Lot | Contenu | État |
 |---|---|---|
 | 1 | Catalogue : connecteurs Ciqual, USDA, OFF, contrôles, base locale, recherche | en cours |
-| 2 | Moteur de calcul : Mifflin-St Jeor × coefficient d'activité, consigne de Meddy du 26/11 ; dépense adaptative abandonnée sauf demande | première version dans le lot web (`web/merlin_web/calcul.py`) |
+| 2 | Moteur de calcul : Mifflin-St Jeor × coefficient d'activité, consigne de Meddy du 26/11 ; dépense réelle (bonus d'activité du jour, niveau d'activité recalé le lundi sur le bilan observé) demandée par Meddy le 03/12, règle de Fable | première version dans le lot web (`web/merlin_web/calcul.py`) ; dépense réelle : lot web v7 (branche `lot-web-v7`, 03/12) |
 | 3 | API + PostgreSQL + authentification | à faire |
 | 4 | Serveur MCP + OAuth 2.1 | à faire |
 | web | Web app installable (PWA) sur l'iPhone, en attendant le lot 5 : voir « Web app » ci-dessous | fait le 26/11 ; v2 (retour, sauvegarde, compte Google, export, effets) fusionnée ; correctifs de sa relecture (N1 à N3, m1 à m12, Q4) approuvés ; v3 en service (b0c2286) ; correctifs de sa relecture (branche `correctifs-v3`) puis retour partout, « C'est noté » qui invite et « Merlin a faim » (branche `retour-v3`, 27/11) approuvés et fusionnés dans `main` (52ca668) ; v4 (reprendre un repas, hub du jour, Poids, pont Apple Santé ; branche `lot-web-v4`, 27/11) relu (`t_578495a7`, changements demandés), correctifs approuvés (`t_1a4091cb`, f85ad6a) ; report de `retour-v3` et mineurs n1 à n3 (branche `lot-web-v4-report`) en relecture |

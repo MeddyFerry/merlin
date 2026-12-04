@@ -31,7 +31,7 @@ from zoneinfo import ZoneInfo
 from . import RACINE_DEPOT, calcul, export, moments, poids, reconnaissance, sante, service
 from .comptes import ConnexionRefusee, Nonces
 from .donnees import (DUREE_SESSION, LOT_MAX, UTILISATEUR_DEFAUT, CleDejaPrise, Donnees, EntreeInvalide,
-                      RattrapageImpossible)
+                      RattrapageImpossible, RecalageImpossible)
 from .portions import Portions
 from .rapprochement import Rapprocheur
 from .recherche import Catalogue
@@ -559,6 +559,53 @@ class Gestionnaire(BaseHTTPRequestHandler):
             if not srv.donnees.annuler_rattrapage(uid, _jour(corps.get("jour_exces"), srv.fuseau), auj, defaire=defaire):
                 raise ErreurHttp(404, "pas de rattrapage à annuler pour ce jour")
             return self._json(200, {"jour": srv.donnees.jour(uid, auj, auj), **self._etat_rattrapage(uid, auj)})
+        if chemin == "/api/recalage" and m == "GET":
+            # lot web v7 (règle de Fable, t_a6f5023b) : proposition du lundi, bilan de la semaine, retour en arrière
+            auj = srv.aujourdhui()
+            lundi = None
+            if q.get("lundi"):
+                lundi = _jour(q.get("lundi"), srv.fuseau)
+                if lundi.weekday() != 0:
+                    raise ErreurHttp(400, "lundi : la date doit être un lundi")
+            return self._json(200, srv.donnees.etat_recalage(uid, auj, lundi))
+        if chemin == "/api/recalage" and m == "POST":
+            corps, auj = self._corps(), srv.aujourdhui()
+            if corps.get("lundi") in (None, "") or corps.get("decision") in (None, ""):
+                raise ErreurHttp(400, "lundi et decision attendus")
+            lundi = _jour(corps.get("lundi"), srv.fuseau)
+            if lundi.weekday() != 0:
+                raise ErreurHttp(400, "lundi : la date doit être un lundi")
+            try:
+                r = srv.donnees.decider_recalage(uid, lundi, str(corps.get("decision")), auj)
+            except EntreeInvalide as e:
+                raise ErreurHttp(400, str(e)) from None
+            except RecalageImpossible as e:
+                raise ErreurHttp(409, str(e)) from None
+            return self._json(200, {**r, "jour": srv.donnees.jour(uid, auj, auj)})
+        if chemin == "/api/recalage/annuler" and m == "POST":
+            # « Annuler » juste après la décision (defaire) ; sinon « Revenir à … », pendant 4 semaines
+            corps, auj = self._corps(), srv.aujourdhui()
+            if corps.get("lundi") in (None, ""):
+                raise ErreurHttp(400, "lundi attendu")
+            defaire = corps.get("defaire", False)
+            if not isinstance(defaire, bool):
+                raise ErreurHttp(400, "defaire : true ou false")
+            r = srv.donnees.annuler_recalage(uid, _jour(corps.get("lundi"), srv.fuseau), auj, defaire=defaire)
+            if r is None:
+                raise ErreurHttp(404, "pas de recalage à annuler pour cette semaine")
+            return self._json(200, {"annule": {k: r[k] for k in ("lundi", "de", "vers", "decision")},
+                                    "texte": r["texte"], "profil": r["profil"], "jour": srv.donnees.jour(uid, auj, auj),
+                                    **srv.donnees.etat_recalage(uid, auj)})
+        if chemin == "/api/bonus" and m == "PUT":
+            # lot web v7 : interrupteur « Bonus d'activité » (Fable : allumé par défaut), à partir d'aujourd'hui
+            actif = self._corps().get("actif")
+            if not isinstance(actif, bool):
+                raise ErreurHttp(400, "actif : true ou false")
+            auj = srv.aujourdhui()
+            profil = srv.donnees.ecrire_bonus(uid, actif, auj)
+            if profil is None:
+                raise ErreurHttp(409, "pas encore de réglage")
+            return self._json(200, {"profil": profil, "jour": srv.donnees.jour(uid, auj, auj)})
         md = _DUPLIQUER.match(chemin)
         if md and m == "POST":
             id_client = self._corps().get("id_client")

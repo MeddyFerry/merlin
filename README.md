@@ -289,6 +289,29 @@ Ce que Merlin fait de ce qu'il reçoit (`merlin_web/sante.py`, `donnees.ecrire_s
 - un réglage refait le jour d'une pesée reçue de Santé, avec un autre poids : la pesée du réglage remplace celle
   de Santé (une seule pesée ce jour-là, la manuelle).
 
+### Ce que Merlin fait de ta dépense réelle (lot web v7)
+
+Depuis le 03/12/2026 (demande de Meddy, règle de Fable, carte `t_a6f5023b`), l'énergie active reçue d'Apple Santé
+entre dans l'objectif, de deux façons, et tu gardes la main sur les deux :
+
+- **Chaque jour, un bonus d'activité** : quand ta journée dépasse ton habitude (moyenne de tes 28 derniers jours,
+  sans les plus hauts ni les plus bas, jamais sous l'activité déjà comptée dans ton niveau), la moitié de l'écart
+  s'ajoute à l'objectif du jour, de 50 à 300 kcal. La puce « +110 activité » s'affiche sous l'anneau, l'anneau
+  compte le budget (objectif + bonus) ; touche-la pour le détail. Un jour calme ne retire rien. Pas de bonus avant
+  14 jours d'historique, ni sans données Santé depuis 2 jours (une ligne grise le dit). Le bonus va aux glucides.
+  Moi → Objectif → « Bonus d'activité » le coupe (à partir d'aujourd'hui ; les jours passés gardent le leur).
+- **Chaque lundi, ton niveau d'activité** : Merlin compare ta dépense réelle sur les 4 à 8 dernières semaines
+  (calories saisies + poids perdu × 7 700 ; la plus longue période complète, pour que l'eau fasse moins bouger le
+  résultat) à celle qu'il compte. Si l'écart est net (215 kcal vers le haut, 177 vers le bas pour Meddy : révision de
+  Fable du 04/12, carte `t_e3d4d2c9`, critère « atteindre l'objectif »), une carte propose le niveau voisin : « Passer
+  à … » ou « Garder … » ; sans réponse, rien ne change ; « Revenir à … » reste possible 4 semaines (Semaine, Moi →
+  Objectif). Il faut 2 pesées et 6 journées saisies par semaine, et 2 semaines de suivi avant ; l'écran Semaine dit
+  le bilan, même quand Merlin attend (après un changement ou un refus) ou qu'il n'y a pas de niveau plus bas.
+- Un excès de la veille se mesure bonus compris ; une journée très active ne propose pas de rattrapage.
+- Un jour passé garde son objectif : changer de niveau vaut à partir du jour du changement.
+
+Paramètres, libellés et sources : `ARCHITECTURE.md`, « Lot web v7 ».
+
 Tests :
 
 ```bash

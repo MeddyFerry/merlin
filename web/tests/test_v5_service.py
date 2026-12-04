@@ -187,7 +187,7 @@ class Planifier(Base):
             self.assertEqual(prevus, {(auj() + timedelta(days=2)).isoformat(): True,
                                       (auj() - timedelta(days=1)).isoformat(): False})
             cx = sqlite3.connect(chemin)
-            self.assertEqual(cx.execute("PRAGMA user_version").fetchone()[0], 7)  # 7 : lot web v6, migré aussi
+            self.assertEqual(cx.execute("PRAGMA user_version").fetchone()[0], 8)  # 7 : lot web v6, 8 : lot web v7, migrés aussi
             cx.close()
 
 

@@ -42,7 +42,9 @@ COLONNES = ("Date", "Heure", "Repas", "Aliment", "Marque", "Grammes", "kcal", "P
 COLONNES_PESEES = ("Date", "Heure", "Poids (kg)")
 COLONNES_JOURS = ("Date", "Prévu", "kcal", "Protéines (g)", "Glucides (g)", "Lipides (g)", "Cible kcal",
                   "Cible protéines (g)", "Cible glucides (g)", "Cible lipides (g)", "Poids (kg)", "Énergie active (kcal)",
-                  "Énergie au repos (kcal)", "Pas")
+                  "Énergie au repos (kcal)", "Pas",
+                  # lot web v7 : ce qui fait la cible du jour (« Cible kcal » = budget du jour)
+                  "Objectif de base (kcal)", "Rattrapage (kcal)", "Bonus activité (kcal)", "Coefficient d'activité")
 CIBLES = ("cible_kcal", "cible_proteines_g", "cible_glucides_g", "cible_lipides_g")
 SANTE = ("energie_active_kcal", "energie_repos_kcal", "pas")
 OUI = "oui"
@@ -216,17 +218,26 @@ def _valeurs_jour(j: dict) -> list:
     """Une ligne de la feuille « Jours » (valeurs brutes, None = cellule vide, jamais 0)."""
     note = j.get("nb_lignes", 0) > 0
     sante = j.get("sante") or {}
+    ajustement = j.get("ajustement_kcal")
     return [date.fromisoformat(j["date"]), OUI if j.get("prevu") else "",
             *((j[n] if note else None) for n in NUTRIMENTS), *(j.get(c) for c in CIBLES), j.get("poids_kg"),
-            *(sante.get(c) for c in SANTE)]
+            *(sante.get(c) for c in SANTE),
+            # lot web v7 : objectif de base, kcal retirées par un rattrapage, bonus d'activité, coefficient du jour
+            j.get("cible_base_kcal"), (-ajustement if ajustement else 0.0) if j.get("cible_kcal") is not None else None,
+            j.get("bonus_kcal") if j.get("cible_kcal") is not None else None, j.get("coefficient")]
+
+
+def _coefficient_fr(v) -> str:
+    """Coefficient d'activité tel quel (« 1,375 »), jamais arrondi à une décimale."""
+    return "" if v is None else format(Decimal(str(v)).normalize(), "f").replace(".", ",")
 
 
 def jours_csv(jours: list[dict]) -> bytes:
     """CSV des jours (lot web v5) : une ligne par jour, toutes les métriques."""
     rangs = []
     for j in jours:
-        d, prevu, *nombres = _valeurs_jour(j)
-        rangs.append([d.strftime("%d/%m/%Y"), prevu, *(_fr(arrondi(v)) for v in nombres)])
+        d, prevu, *nombres, coef = _valeurs_jour(j)
+        rangs.append([d.strftime("%d/%m/%Y"), prevu, *(_fr(arrondi(v)) for v in nombres), _coefficient_fr(coef)])
     return _csv(COLONNES_JOURS, rangs)
 
 
@@ -342,8 +353,9 @@ def _rangs_journal(lignes: list[dict], f: Filtres, fuseau) -> list[list]:
 def _rangs_jours(jours: list[dict]) -> list[list]:
     rangs = []
     for j in jours:
-        d, prevu, *nombres = _valeurs_jour(j)
-        rangs.append([(_serie(d), S_DATE), (prevu, 0), *((_nombre(v), S_NOMBRE) for v in nombres)])
+        d, prevu, *nombres, coef = _valeurs_jour(j)
+        rangs.append([(_serie(d), S_DATE), (prevu, 0), *((_nombre(v), S_NOMBRE) for v in nombres),
+                      (_nombre(coef), 0)])  # le coefficient au format général : 1,375, pas 1,4
     return rangs
 
 
@@ -357,7 +369,7 @@ def vers_xlsx(lignes: list[dict], pesees: list[dict], f: Filtres, fuseau, jours:
                        (11, 7, 13, 38, 18, 9, 8, 13, 13, 12, 9, 17, 6, 7))
     feuille_pesees = _feuille(COLONNES_PESEES, _rangs_pesees(pesees, fuseau), (11, 7, 11))
     feuille_jours = _feuille(COLONNES_JOURS, _rangs_jours(jours or []), (11, 7, 8, 13, 13, 12, 10, 18, 17, 16, 10, 20,
-                                                                         22, 8))
+                                                                         22, 8, 22, 17, 20, 20))
     nb_j, nb_p, nb_d = journal.count("<row "), feuille_pesees.count("<row "), feuille_jours.count("<row ")
     der_j, der_d = _col(len(COLONNES) - 1), _col(len(COLONNES_JOURS) - 1)
     parties = {
