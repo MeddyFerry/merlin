@@ -171,11 +171,15 @@
     `POST /api/recalage/annuler {lundi, defaire?}` ; `PUT /api/bonus {actif}`. Export des jours : « Objectif de base
     (kcal) », « Rattrapage (kcal) », « Bonus activité (kcal) », « Coefficient d'activité ».
   - Coquille hors ligne `merlin-coquille-v11`. Aucune dépendance ajoutée.
-  - Vérifié sur l'export `git archive` de `a0fcd00` (`ccfdb26` ne change que l'en-tête de `calcul.py`) : unitaires
-    647 tests OK, venv merlin `-I` 647 OK, catalogue 31 OK, Playwright `MERLIN_GIS_REEL=1` 647 OK sans aucun saut ;
-    20 planches maquette/appli (430 × 932 et 375 × 812) ; preuves et rouges dans `preuves/lot-web-v7/LISEZMOI.md`.
-    Non vérifié : Safari iOS, un vrai envoi de Health Auto Export. Relecture en aveugle pas encore demandée : elle
-    attend le nouvel arbitrage de Fable (critère de Meddy du 03/12, 22 h : la réalisation de l'objectif 87 → 77 kg).
+  - Vérifié avant la révision, sur l'export `git archive` de `a0fcd00` : 647 tests aux quatre suites ; 20 planches
+    maquette/appli (430 × 932 et 375 × 812).
+  - Vérifié après la révision de Fable : Playwright `MERLIN_GIS_REEL=1` sur l'export de `8b40805`, 670 tests OK sans
+    aucun saut ; unitaires, venv merlin `-I` et catalogue sur l'export du dernier commit (doc seule depuis
+    `8b40805`) : voir `preuves/lot-web-v7/LISEZMOI.md` ; 8 planches de plus (`captures/revision/` : carte « Bilan des
+    8 semaines », Semaine après « Garder », Semaine au dernier niveau, infobulle du lundi, aux deux formats). La passe
+    Playwright sur `e49cf7c` avait un échec : `BonusDuJour.test_1` lisait l'infobulle avant l'arrivée des deux seuils
+    (`GET /api/recalage`) ; le test les attend maintenant (`8b40805`), assertion inchangée, journal gardé. Non
+    vérifié : Safari iOS, un vrai envoi de Health Auto Export. Relecture en aveugle demandée à `expert`.
 - 2026-12-01 — **Lot web v6** (demandes de Meddy du 01/12 sur Telegram, carte `t_c85a5502`, branche `lot-web-v6`
   partie de `5dd215a`). Tests d'abord (`web/tests/test_v6_calcul.py`, `test_v6_serveur.py`, parcours navigateur
   `test_parcours_v6.py` à 430 × 932 et 375 × 812), rouges sur `5dd215a` (preuves `preuves/lot-web-v6/`) :
