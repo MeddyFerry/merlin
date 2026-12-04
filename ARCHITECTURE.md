@@ -529,8 +529,13 @@ hebdo ? », puis « oui lance-le ». Règle tranchée par Fable (carte `t_a6f502
 référence `depense_ref.py` (sha256 `b7d124d957c590866ed46232d8ed6eeacd7bd51693d5eca5b26b8848688328bd`) est reprise mot
 pour mot dans `calcul.py`, avec ses paramètres en constantes nommées (bloc « dépense réelle ») ; ses cas J1 à J14b,
 R1 à R5, P1, H1 à H10b sont dans `tests/test_v7_calcul.py`, ses cas d'état de l'appli dans `tests/test_v7_serveur.py`.
-Meddy (03/12, 22 h) : ces paramètres s'arbitrent selon la réalisation de l'objectif (87 → 77 kg) ; ils restent isolés
-pour qu'un nouvel arbitrage ne change qu'eux et leurs cas.
+Meddy (03/12, 22 h) : ces paramètres s'arbitrent selon la réalisation de l'objectif (87 → 77 kg), pas la santé. Fable a
+révisé sa décision sous ce critère le 04/12 (carte `t_e3d4d2c9`, référence `depense_ref_v2.py`, sha256
+`8ce864fcc42cb9b996aee1fc42fc40057751d5bc6e0b06472f53a74cbea49b5d`) : le bonus du jour est confirmé tel quel ; le
+recalage du lundi change sur deux points (fenêtre de 28 à 56 jours, seuil de baisse à 0,55 du pas), une vingtaine de
+lignes dans `bilan_observe` et `proposition_hebdo`, plus cinq libellés. Ses cas F0 à F8 et B1 à B5 sont dans
+`tests/test_v7_calcul.py` ; `preuves/lot-web-v7/fable_v2/equivalence_v2.py` vérifie que `calcul.py` rend exactement
+sa référence sur 20 000 cas tirés au hasard.
 
 - **Bonus du jour** (`bonus_du_jour(actif_jour, actifs_28j, mb, coef, heures_depuis_reception, actif)`) : référence =
   moyenne des 28 jours d'avant (`FENETRE_REF`), rognée de 10 % en haut et en bas (`ROGNAGE`), jamais sous
@@ -549,13 +554,21 @@ pour qu'un nouvel arbitrage ne change qu'eux et leurs cas.
   est appelé avec `objectif_j` = objectif de base + bonus de J ; la garde des 3 excès en 14 jours compte les mêmes
   excès ; un bonus qui change pour J (donnée arrivée après coup) se traite comme un « jour J modifié » (entrées du
   plan : `bonus`, `objectif_j`) ; le plan et la marge de 1 % sur 7 jours restent sur les objectifs de base.
-- **Lundi** (`bilan_observe`, `pente_poids`, `proposition_hebdo`) : fenêtre des 28 jours d'avant le lundi
-  (`FENETRE_BILAN`), une pesée par jour (la première), 14 jours de suivi avant la fenêtre (`JOURS_AMORCE`, premier
-  repas ou première pesée), 24 jours complets (≥ 0,5 × MB saisis), 8 pesées étalées sur 21 jours ; dépense observée =
-  mangé moyen − 7 700 × pente ; dépense comptée = MB × coef + bonus moyen des 28 jours ; seuil = max(2/3 × 0,175 × MB,
-  2 erreurs types) ; gels : 28 jours après un changement de niveau (`activite_jour`), 28 jours après un refus ou un
-  « Revenir à … » dans ce sens. Table `recalage` (une ligne par lundi décidé : de, vers, sens, décision `accepte`,
-  `refuse` ou `annule`, jour, `annule_le`, bilan) ; sans réponse, rien n'est écrit et rien ne change.
+- **Lundi** (`fenetre_max`, `bilan_observe`, `pente_poids`, `proposition_hebdo`, révision du 04/12) : jours de suivi
+  = du premier jour suivi (premier repas ou première pesée) au dimanche de la veille, compris ; fenêtre permise =
+  7 × ⌊(suivi − 14) ÷ 7⌋, bornée à 56 (`FENETRE_BILAN_MAX`), rien sous 28 (`FENETRE_BILAN`, amorce : `JOURS_AMORCE`) ;
+  le serveur lit les 56 jours d'avant le lundi et `bilan_observe` prend la plus longue fenêtre complète (56, 49, 42,
+  35 puis 28 jours), sinon rend le motif des 28 jours. Une fenêtre de f jours est complète avec round(6/7 × f) jours
+  complets (≥ 0,5 × MB saisis, `PART_JOURS_REPAS`), 2 × f ÷ 7 pesées (`PESEES_PAR_SEMAINE_MIN`, une par jour : la
+  première) étalées sur f − 7 jours au moins (`MARGE_ETENDUE_PESEES`). La fenêtre n'est jamais remise à zéro par un
+  changement de niveau : la dépense observée ne dépend pas du niveau. Dépense observée = mangé moyen − 7 700 × pente ;
+  dépense comptée = MB × coef en vigueur + bonus moyen sur les jours mêmes du bilan ; seuil = max(part × 0,175 × MB,
+  2 erreurs types), part = 2/3 vers le haut (`PART_SEUIL_HAUSSE`, 215 kcal pour Meddy) et 0,55 vers le bas
+  (`PART_SEUIL_BAISSE`, 177 kcal) ; « écart incertain » au seuil du sens ; gels : 28 jours après un changement de
+  niveau (`activite_jour`), 28 jours après un refus ou un « Revenir à … » dans ce sens. Table `recalage` (une ligne
+  par lundi décidé : de, vers, sens, décision `accepte`, `refuse` ou `annule`, jour, `annule_le`, bilan) ; sans
+  réponse, rien n'est écrit et rien ne change. `GET /api/recalage` rend `seuil_hausse_kcal` et `seuil_baisse_kcal`
+  (infobulle) ; la ligne de l'écran Semaine vient de `calcul.texte_bilan` (gels et dernier niveau compris).
 - **Coefficient par jour** (table `activite_jour`, schéma 8) : « à partir de tel jour, tel niveau » ; au premier
   changement, le niveau d'avant est noté depuis le début des temps ; un nouveau profil vide la table. Accepter un
   lundi réécrit le profil au niveau proposé (`ecrire_profil(..., origine="recalage")`) : objectif de base, plancher et
@@ -588,10 +601,20 @@ pour qu'un nouvel arbitrage ne change qu'eux et leurs cas.
   (https://developer.apple.com/documentation/healthkit/hkquantitytypeidentifier/activeenergyburned). Confiance de
   Fable : haute sur « la montre seule ne suffit pas » et « la balance juge le palier » ; moyenne sur le taux de 50 %,
   la référence de 28 jours et le seuil ; basse à moyenne sur le plafond de 300 et le minimum de 50.
-- **Limites** (Fable, commentaire 4/4) : aucun essai ne teste une règle « 50 % au-dessus de l'habitude » ; 7 700 kcal/kg
-  surestime un peu la dépense observée pendant la perte ; le bilan est en calories saisies ; le bonus coûte 23 à
-  47 kcal/j au déficit en simulation (affiché dans l'infobulle, coupable par l'interrupteur). Non vérifié ici : un vrai
-  export Health Auto Export (unité, cumul du jour, heure de réception).
+- **Sources de la révision du 04/12** (`t_e3d4d2c9`) : Hall et Chow 2011 (28 jours de pesées donnent la dépense à 75
+  à 150 kcal près, lu dans un extrait) ; Burrows et al. 2019, *Nutrients* (journaux alimentaires sous-estimés de 11 à
+  41 %, https://pmc.ncbi.nlm.nih.gov/articles/PMC6928130) ; Johns et al. 2014, 8 essais (l'activité ajoutée au régime
+  n'apporte pas de perte en plus à 3 à 6 mois, https://pubmed.ncbi.nlm.nih.gov/25257365/) ; simulation de Fable sur
+  26 semaines, 400 tirages par case, pesées bruitées : changement de niveau proposé à tort 61 à 69 % → 12 à 18 %,
+  allers-retours 53 à 58 % → 17 à 20 %, kilos perdus en 15 semaines 9,27 → 9,39 (plan : 9,95), une vraie baisse de
+  dépense de 300 kcal vue en 35 jours au lieu de 21. Confiance de Fable : haute sur le sens des deux changements,
+  moyenne sur leurs valeurs (maximum de 56 jours, 0,55).
+- **Limites** (Fable, commentaire 4/4, et révision du 04/12) : aucun essai ne teste une règle « 50 % au-dessus de
+  l'habitude » ; 7 700 kcal/kg surestime un peu la dépense observée pendant la perte ; le bilan est en calories
+  saisies ; le bonus coûte 25 à 55 kcal/j au déficit s'il est mangé à chaque fois (4 à 9 jours de plus pour 10 kg,
+  affiché dans l'infobulle, coupable par l'interrupteur). Le bruit de balance et l'a priori de la simulation sont des
+  hypothèses de Fable, pas les données de Meddy ; avec une balance très bruitée, encore 49 % de faux changements en 26
+  semaines. Non vérifié ici : un vrai export Health Auto Export (unité, cumul du jour, heure de réception).
 
 ## Sécurité
 
