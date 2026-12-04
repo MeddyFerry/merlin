@@ -34,6 +34,14 @@
   - **m8, hors lot** : `ApresCestNote.test_1` fixe l'horloge du navigateur à 9 h 50 (heure de Paris) ; il comptait
     les lignes de midi et rougissait de 10 h 30 à 15 h, quand l'appli propose « midi ». Comportement inchangé.
   - Coquille hors ligne `merlin-coquille-v12`. Aucune dépendance ajoutée.
+  - Vérifié sur l'export `git archive` de `c939998`, horloge réelle du serveur entre 12 h 53 et 14 h 02, heure de
+    Paris (le créneau où m8 rougissait) : unitaires venv merlin `-I` 694 OK, `/usr/bin/python3` 694 OK, catalogue
+    31 OK ; Playwright `MERLIN_GIS_REEL=1`, passe 1 : 694 tests, 1 échec sur `test_navigateur.Parcours.
+    test_1_parcours_complet` ligne 149 (focus après Échap ; instable d'avant le lot : seul, 1 sur 8 sur le code de
+    `aa2d6ba`, 3 sur 8 sur `c939998`), passe 2 entière : 694 OK, aucun saut. Sonde 5 du relecteur rejouée sans
+    modification : B1, 0 décision du lundi sur 32 doubles touchers ; B2, un seul POST sur 36 ; B4, bonus allumé 12
+    fois sur 12. 10 planches maquette/appli (430 × 932 et 375 × 812). Preuves :
+    `preuves/lot-web-v7/correctifs_t_9244313a/LISEZMOI.md`. Non vérifié : Safari iOS, un vrai iPhone.
 - 2026-12-02 — **Correctifs v6, second tour** (ordre de Meddy du 02/12, « Déploie la v6 » ; carte `t_a5591a2e`,
   branche `lot-web-v6`) : relecture en aveugle `t_c8ab9189` (refusée : I4, n1 à n6). Tests d'abord (`a60cdf0` :
   `web/tests/test_v6_correctifs2.py`, `test_parcours_v6_correctifs2.py`, `noms_photo.py` ; `3a10960` pour n1), rouges
