@@ -462,12 +462,16 @@ class RecalageLundi(AvecSante):
         L = self.lundi()
         self.bilan(L - timedelta(days=28))
         r = self.get(L)
-        self.assertEqual(r["seuil_palier_kcal"], 215)  # « au moins {215} kcal » de l'infobulle (Fable)
+        # « d'au moins {215} kcal, ou … en dessous d'au moins {177} kcal » de l'infobulle (révision de Fable du 04/12)
+        self.assertEqual((r["seuil_hausse_kcal"], r["seuil_baisse_kcal"]), (215, 177))
+        self.assertNotIn("seuil_palier_kcal", r)
         p = r["proposition"]
         self.assertEqual((p["lundi"], p["de"], p["vers"], p["sens"]), (L.isoformat(), "leger", "modere", 1))
         self.assertEqual((p["bilan"]["mange_moyen"], p["bilan"]["perte_kg"]), (2000, 2.9))
+        self.assertEqual(p["bilan"]["fenetre"], 28)  # 28 jours de données : la fenêtre de 28 jours
         self.assertEqual(p["depense_comptee"], 2530)
         t = p["textes"]
+        self.assertEqual(t["puce"], "Bilan des 4 semaines")
         self.assertEqual(t["titre"], "Tu dépenses plus que prévu")
         self.assertEqual((t["accepter"], t["refuser"]), ("Passer à « Modérément actif »", "Garder « Légèrement actif »"))
         self.assertEqual(t["sans_reponse"], "Sans réponse, rien ne change.")
@@ -520,6 +524,11 @@ class RecalageLundi(AvecSante):
         r7 = self.get(L + timedelta(days=7))
         self.assertIsNone(r7["proposition"])
         self.assertEqual(r7["bilan"]["motif"], "gel_apres_refus")
+        # Fable (révision du 04/12, § 4.3) : un gel dit la dépense réelle et la dépense comptée, au lieu de rien ;
+        # données de L − 28 à L + 6 : la fenêtre de 35 jours
+        self.assertEqual(r7["bilan"]["fenetre"], 35)
+        self.assertRegex(r7["bilan"]["texte"], r"^Sur 5 semaines : dépense réelle d'environ 2\u202f\d{3} kcal par "
+                                               r"jour\. Merlin compte 2\u202f530\.$")
         code, _ = self.post(L, "/api/recalage/annuler", {"lundi": L.isoformat(), "defaire": True})  # « Annuler » du refus
         self.assertEqual(code, 200)
         self.assertIsNotNone(self.get(L)["proposition"])
@@ -565,15 +574,18 @@ class RecalageLundi(AvecSante):
         r = self.get(L)
         self.assertIsNone(r["proposition"])
         self.assertEqual(r["bilan"]["motif"], "gel_apres_changement")
+        self.assertRegex(r["bilan"]["texte"], r"^Sur 4 semaines : dépense réelle d'environ 2\u202f8\d\d kcal par jour\. "
+                                              r"Merlin compte 2\u202f530\.$")
 
     def test_8_sans_profil_ni_donnees(self):
         r = self.get(self.lundi())
         self.assertIsNone(r["proposition"])
-        self.assertEqual(r["seuil_palier_kcal"], 215)
+        self.assertEqual((r["seuil_hausse_kcal"], r["seuil_baisse_kcal"]), (215, 177))
         with self.db.reserve.connexion() as cx, cx:
             cx.execute("DELETE FROM profil WHERE 1 = 1")
         r = self.get(self.lundi())
-        self.assertEqual((r["proposition"], r["bilan"], r["seuil_palier_kcal"]), (None, None, None))
+        self.assertEqual((r["proposition"], r["bilan"], r["seuil_hausse_kcal"], r["seuil_baisse_kcal"]),
+                         (None, None, None, None))
 
     def test_9_bilan_de_la_semaine_et_ses_textes(self):
         L = self.lundi()
@@ -611,6 +623,97 @@ class RecalageLundi(AvecSante):
         self.assertEqual(r["semaine_bonus"]["kcal"], total)
         self.assertEqual(r["semaine_bonus"]["texte"], f"Bonus d'activité cette semaine : +{total} kcal sur {n} jour"
                                                       + ("s" if n > 1 else ""))
+
+    # --- révision de Fable du 04/12 (t_e3d4d2c9) : la plus longue fenêtre complète, de 28 à 56 jours, selon
+    # l'ancienneté du suivi (du premier jour suivi au dimanche de la veille) ; seuil de baisse à 0,55 du pas (177 kcal)
+    def sans_donnees(self):
+        """Plus aucun repas ni aucune pesée (celle du réglage comprise) : le suivi commencera au premier ajout."""
+        vider_v7(self.db)
+        with self.db.reserve.connexion() as cx, cx:
+            cx.execute("DELETE FROM journal WHERE user_id = 1")
+            cx.execute("DELETE FROM pesee WHERE user_id = 1")
+
+    def test_12_fenetre_de_28_jours_a_6_semaines_de_suivi_56_a_10(self):
+        L = self.lundi()
+        for semaines, fenetre in ((6, 28), (7, 35), (10, 56), (12, 56)):
+            with self.subTest(semaines=semaines):
+                self.sans_donnees()
+                debut = L - timedelta(days=7 * semaines)  # premier jour suivi
+                self.bilan(debut, jours=7 * semaines, perte_28j=2.9)
+                r = self.get(L, L)
+                self.assertEqual(r["bilan"]["fenetre"], fenetre)
+                p = r["proposition"]
+                self.assertEqual((p["sens"], p["vers"]), (1, "modere"))
+                n = fenetre // 7
+                self.assertEqual(p["textes"]["puce"], f"Bilan des {n} semaines")
+                self.assertTrue(p["textes"]["texte"].startswith(f"Sur {n} semaines, tu as mangé 2\u202f000 kcal par jour "
+                                                                f"en moyenne et perdu "), p["textes"]["texte"])
+        # 41 jours de suivi : encore l'amorce
+        self.sans_donnees()
+        self.bilan(L - timedelta(days=41), jours=41)
+        self.assertEqual(self.get(L, L)["bilan"]["motif"], "amorce")
+
+    def test_13_fenetre_non_remise_a_zero_apres_un_changement_de_niveau(self):
+        # 10 semaines de repas à 2 000 et de pesées (−2,9 kg par 28 jours : dépense d'environ 2 811 kcal) ; à 6
+        # semaines, la hausse est proposée et acceptée ; 4 semaines plus tard, le bilan prend toujours 8 semaines
+        L = self.lundi()
+        self.sans_donnees()
+        self.bilan(L - timedelta(days=70), jours=70)
+        avant = L - timedelta(days=28)
+        r = self.get(avant)
+        self.assertEqual((r["bilan"]["fenetre"], r["proposition"]["vers"]), (28, "modere"))
+        code, x = self.post(avant, "/api/recalage", {"lundi": avant.isoformat(), "decision": "accepte"})
+        self.assertEqual(code, 200, x)
+        b = self.get(L, L)["bilan"]
+        self.assertEqual(b["fenetre"], 56)  # la fenêtre court par-dessus le changement de niveau
+        self.assertEqual(b["motif"], "palier_adapte")  # 2 811 observés contre 2 852 comptés à « Modérément actif »
+        mb = self.db.lire_profil(1)["calcul"]["mb"]
+        self.assertEqual(b["depense_comptee"], round(mb * 1.55))
+        self.assertRegex(b["texte"], r"^Sur 8 semaines : dépense réelle d'environ 2\u202f8\d\d kcal par jour\. Ton niveau "
+                                     r"« Modérément actif » colle\.$")
+
+    def test_14_seuil_de_baisse_a_177_kcal(self):
+        # Fable B1 dans l'état de l'appli : 8 semaines, mangé 1 800, dépense réelle 2 340 (écart d'environ −190)
+        L = self.lundi()
+        self.bilan(L - timedelta(days=56), jours=56, mange=1800, perte_28j=(2340 - 1800) * 28 / 7700)
+        r = self.get(L)
+        p = r["proposition"]
+        self.assertIsNotNone(p, r["bilan"])
+        self.assertEqual((p["sens"], p["vers"], p["seuil_kcal"]), (-1, "sedentaire", 177))
+        self.assertTrue(-215 < p["ecart_kcal"] <= -177, p["ecart_kcal"])
+        self.assertEqual(p["textes"]["titre"], "Tu dépenses moins que prévu")
+        self.assertTrue(p["textes"]["texte"].startswith("Sur 8 semaines, tu as mangé 1\u202f800 kcal par jour en "
+                                                        "moyenne et perdu "), p["textes"]["texte"])
+        self.assertEqual(p["textes"]["puce"], "Bilan des 8 semaines")
+
+    def test_15_bonus_moyen_sur_toute_la_fenetre(self):
+        # Fable F7 : 8 semaines à 1 950, dépense observée d'environ 2 764 ; sans bonus, la hausse est proposée ;
+        # 5 jours à +300 au début de la fenêtre (hors des 28 derniers jours) : 1 500 ÷ 56 = 27 kcal par jour comptés,
+        # l'écart passe sous 215 : plus de hausse (moyenné sur les 28 derniers jours seulement : 0, hausse)
+        L = self.lundi()
+        self.bilan(L - timedelta(days=56), jours=56, mange=1950, perte_28j=811 * 28 / 7700)
+        r = self.get(L, L)
+        self.assertEqual((r["bilan"]["fenetre"], r["proposition"]["sens"]), (56, 1))
+        self.sante({L - timedelta(days=k): 500 for k in range(1, 100)})
+        self.sante({L - timedelta(days=k): 1450 for k in (47, 48, 49, 50, 51)})
+        bonus = [self.db.jour(1, L - timedelta(days=k), L)["bonus_kcal"] for k in range(1, 57)]
+        self.assertEqual(sorted(b for b in bonus if b), [300] * 5)
+        r = self.get(L, L)
+        self.assertAlmostEqual(r["bilan"]["bonus_moyen_kcal"], 1500 / 56)
+        self.assertEqual(r["bilan"]["motif"], "palier_adapte")
+        self.assertIsNone(r["proposition"])
+
+    def test_16_dernier_niveau_dit_la_depense(self):
+        # « Sédentaire » depuis 9 semaines, dépense réelle d'environ 2 000 pour 2 208 comptés : rien plus bas
+        L = self.lundi()
+        self.refait("sedentaire", L - timedelta(days=63))
+        self.bilan(L - timedelta(days=56), jours=56, mange=1800, perte_28j=(2000 - 1800) * 28 / 7700)
+        r = self.get(L, L)
+        self.assertIsNone(r["proposition"])
+        b = r["bilan"]
+        self.assertEqual(b["motif"], "dernier_palier")
+        self.assertRegex(b["texte"], r"^Sur 8 semaines : dépense réelle d'environ 2\u202f0\d\d kcal par jour\. Merlin "
+                                     r"compte 2\u202f2\d\d\. Il n'y a pas de niveau plus bas\.$")
 
 
 class InvariantsParJour(AvecSante):

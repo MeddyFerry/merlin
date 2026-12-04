@@ -136,7 +136,12 @@ class BonusDuJour(V7):
                 self.assertIn("Activité du jour et niveau d'activité", tout)
                 self.assertIn("la moyenne de tes 28 derniers jours, sans les plus hauts ni les plus bas. Elle ne "
                               "descend jamais sous l'activité déjà comptée dans ton niveau. Pour toi : 500 kcal.", tout)
-                self.assertIn("Si elle s'écarte d'au moins 215 kcal de la dépense comptée", tout)
+                # révision de Fable du 04/12 (t_e3d4d2c9, § 4.4 et 4.5) : deux seuils, 4 à 8 semaines, coût en jours
+                self.assertIn("Si elle dépasse la dépense comptée d'au moins 215 kcal, ou si elle est en dessous d'au "
+                              "moins 177 kcal, et que l'écart dépasse les variations de la balance", tout)
+                self.assertIn("sur les 4 à 8 dernières semaines", tout)
+                self.assertIn("Il faut 2 pesées et 6 journées saisies par semaine.", tout)
+                self.assertIn("soit 4 à 9 jours de plus pour perdre 10 kg", tout)
                 self.assertIn("C'est la balance qui tranche, pas la montre.", tout)
                 self.assertIn("L'excès se mesure bonus d'activité compris. Merlin ne te proposera jamais de bouger "
                               "pour rattraper.", tout)
@@ -227,14 +232,15 @@ class BonusDuJour(V7):
 
 @unittest.skipIf(sync_playwright is None, SANS_NAVIGATEUR)
 class PropositionDuLundi(V7):
-    def bilan(self):
-        """28 jours de repas à 2 000 kcal et une pesée par jour (−2,9 kg) avant le lundi de la semaine : Fable, H2."""
+    def bilan(self, jours=28):
+        """``jours`` jours de repas à 2 000 kcal et une pesée par jour (−2,9 kg par 28 jours) avant le lundi de la
+        semaine : Fable, H2 (28 jours) ; 56 jours : la fenêtre de 8 semaines (révision du 04/12)."""
         auj = aujourdhui()
-        debut = lundi_de(auj) - timedelta(days=28)
+        debut = lundi_de(auj) - timedelta(days=jours)
         motif = [1, -1, 0.5, -0.5]
         with self.db.reserve.connexion() as cx, cx:  # la pesée du réglage, loin avant la fenêtre (amorce faite)
             cx.execute("UPDATE pesee SET jour = ? WHERE user_id = 1", ((auj - timedelta(days=200)).isoformat(),))
-        for t in range(28):
+        for t in range(jours):
             self.mange_kcal(debut + timedelta(days=t), 2000, "midi")
             self.db.ajouter_pesee(1, round(87.0 - 2.9 * t / 28 + 0.3 * motif[t % 4], 4), debut + timedelta(days=t))
 
@@ -247,6 +253,7 @@ class PropositionDuLundi(V7):
                 carte = page.locator("#recalage")
                 expect(carte).to_be_visible()
                 expect(carte.locator("h2")).to_have_text("Tu dépenses plus que prévu")
+                expect(carte.locator(".puce")).to_have_text("Bilan des 4 semaines")
                 texte = espaces(carte.text_content())
                 self.assertIn("Sur 4 semaines, tu as mangé 2 000 kcal par jour en moyenne et perdu 2,9 kg.", texte)
                 self.assertIn("Avec le niveau « Modérément actif », ton objectif passerait de 1 812 à", texte)
@@ -321,6 +328,38 @@ class PropositionDuLundi(V7):
         expect(s.get_by_role("button", name=re.compile("^Revenir à"))).to_have_count(0)
         self.assertEqual(erreurs, [])
         ctx.close()
+
+    def test_4_bilan_de_8_semaines_puis_garder(self):
+        """Révision de Fable du 04/12 (t_e3d4d2c9) : 8 semaines de données, la carte dit « Bilan des 8 semaines » et
+        « Sur 8 semaines, … » ; après « Garder », l'écran Semaine dit la dépense réelle et la dépense comptée (gel)."""
+        for fmt in FORMATS:
+            with self.subTest(format=fmt):
+                self.remise()
+                self.bilan(jours=56)
+                ctx, page, erreurs = self.page_jour(fmt)
+                carte = page.locator("#recalage")
+                expect(carte).to_be_visible()
+                expect(carte.locator(".puce")).to_have_text("Bilan des 8 semaines")
+                texte = espaces(carte.text_content())
+                self.assertIn("Sur 8 semaines, tu as mangé 2 000 kcal par jour en moyenne et perdu 5,8 kg.", texte)
+                self.assertNotIn("4 semaines", texte)
+                page.wait_for_timeout(600)
+                self.contrastes(page, f"recalage 8 semaines {fmt}")
+                self.cibles(page, "#recalage button", f"recalage 8 semaines {fmt}")
+                carte.get_by_role("button", name="Garder « Légèrement actif »").tap()
+                expect(carte).to_be_hidden()
+                expect(page.locator("#toast-texte")).to_have_text(
+                    "C'est noté : on garde « Légèrement actif ». Merlin n'en reparle pas avant 4 semaines.")
+                page.locator('.screen.on [data-onglet="semaine"]').tap()
+                s = self.ecran(page, "semaine")
+                ligne = s.locator("#semaine-bilan")
+                expect(ligne).to_be_visible()
+                expect(ligne).to_have_text(re.compile(r"^Sur 8 semaines : dépense réelle d'environ 2" + v6.NOMBRE
+                                                      + r"8\d\d kcal par jour\. Merlin compte " + num(2530) + r"\.$"))
+                page.wait_for_timeout(600)
+                self.contrastes(page, f"semaine gel {fmt}")
+                self.assertEqual(erreurs, [])
+                ctx.close()
 
 
 @unittest.skipIf(sync_playwright is None, SANS_NAVIGATEUR)
