@@ -1149,10 +1149,12 @@ class Donnees:
                 cx.execute("DELETE FROM bonus_jour WHERE user_id = ? AND jour = ?", (user_id, j))
         return self.lire_profil(user_id)
 
-    # --- recalage du coefficient, le lundi (lot web v7, règle de Fable) : le bilan observé des 28 jours d'avant (repas
-    # saisis + pente du poids) juge le palier ; le palier voisin est proposé une fois, visible la semaine tant que rien
-    # n'est décidé ; sans réponse, rien ne change ; accepter change le coefficient à partir de ce jour-là (les jours
-    # passés gardent le leur) ; « Annuler » juste après défait ; « Revenir à … » pendant 4 semaines annule (vaut refus)
+    # --- recalage du coefficient, le lundi (lot web v7, règle de Fable) : le bilan observé (repas saisis + pente du
+    # poids) juge le palier, sur la plus longue fenêtre complète de 28 à 56 jours avant le lundi (révision du 04/12,
+    # t_e3d4d2c9 ; la fenêtre court par-dessus un changement de niveau, elle n'est jamais remise à zéro) ; le palier
+    # voisin est proposé une fois, visible la semaine tant que rien n'est décidé ; sans réponse, rien ne change ;
+    # accepter change le coefficient à partir de ce jour-là (les jours passés gardent le leur) ; « Annuler » juste après
+    # défait ; « Revenir à … » pendant 4 semaines annule (vaut refus)
     @staticmethod
     def lundi_de(d: date) -> date:
         return d - timedelta(days=d.weekday())
@@ -1166,7 +1168,7 @@ class Donnees:
         mb = ((profil or {}).get("calcul") or {}).get("mb")
         if not profil or activite not in COEFFICIENTS or not isinstance(mb, (int, float)) or isinstance(mb, bool):
             return None
-        debut = lundi - timedelta(days=calcul_mod.FENETRE_BILAN)
+        debut = lundi - timedelta(days=calcul_mod.FENETRE_BILAN_MAX)  # la plus longue fenêtre possible
         fin = lundi - timedelta(days=1)
         with self.reserve.connexion() as cx:
             manges = {x["jour"]: x["kcal"] for x in cx.execute(
@@ -1186,29 +1188,28 @@ class Donnees:
                 if quand and (refus[x["sens"]] is None or quand > refus[x["sens"]]):
                     refus[x["sens"]] = quand
             calc = self._jours_calcul(cx, user_id, profil, debut, fin, aujourdhui)
-        repas = [manges.get((debut + timedelta(days=t)).isoformat()) for t in range(calcul_mod.FENETRE_BILAN)]
+        n_max = calcul_mod.FENETRE_BILAN_MAX
+        repas = [manges.get((debut + timedelta(days=t)).isoformat()) for t in range(n_max)]
         pesees = [((date.fromisoformat(j) - debut).days, kg) for j, kg in sorted(premieres.items())]
-        suivi = (debut - date.fromisoformat(premier)).days if premier else 0
+        # du premier jour suivi au dimanche de la veille, compris (Fable, `fenetre_max`)
+        suivi = (lundi - date.fromisoformat(premier)).days if premier else 0
         bil = calcul_mod.bilan_observe(repas, pesees, mb, suivi)
-        bonus_moyen = sum(c["bonus"]["bonus"] for c in calc.values()) / calcul_mod.FENETRE_BILAN
+        # bonus moyen sur les jours mêmes du bilan (Fable : « sur les b["fenetre"] jours du bilan »)
+        f = bil.get("fenetre") or calcul_mod.FENETRE_BILAN
+        jours_f = [(lundi - timedelta(days=k)).isoformat() for k in range(1, f + 1)]
+        bonus_moyen = sum(calc[j]["bonus"]["bonus"] for j in jours_f if j in calc) / f
         depuis = lambda j: (lundi - date.fromisoformat(j)).days if j else None  # noqa: E731
         coef = COEFFICIENTS[activite]
         h = calcul_mod.proposition_hebdo(bil, mb, coef, bonus_moyen, depuis(max(changements) if changements else None),
                                          depuis(refus[1]), depuis(refus[-1]))
-        e, L = calcul_mod._entier_fr, calcul_mod.LIBELLES_V7
-        texte = None
         motif = h["motif"]
-        if motif in ("palier_adapte", "ecart_incertain"):
-            texte = L[motif].format(depense=e(bil["depense_observee"]), libelle=calcul_mod.LIBELLES_ACTIVITE[activite])
-        elif motif == "pesees_insuffisantes":
-            texte = L[motif].format(pesees=bil["pesees"])
-        elif motif == "repas_incomplets":
-            texte = L[motif].format(jours=bil["jours_complets"])
-        elif motif == "amorce":
-            dispo = (date.fromisoformat(premier) if premier else lundi) + timedelta(
+        dispo = None
+        if motif == "amorce":
+            d = (date.fromisoformat(premier) if premier else lundi) + timedelta(
                 days=calcul_mod.JOURS_AMORCE + calcul_mod.FENETRE_BILAN)
-            dispo += timedelta(days=(7 - dispo.weekday()) % 7)
-            texte = L[motif].format(date=dispo.strftime("%d/%m"))
+            d += timedelta(days=(7 - d.weekday()) % 7)
+            dispo = d.strftime("%d/%m")
+        texte = calcul_mod.texte_bilan(h, bil, calcul_mod.LIBELLES_ACTIVITE[activite], dispo)
         out = {"lundi": lundi.isoformat(), "bilan": {**bil, **{k: h[k] for k in ("ecart", "seuil", "depense_comptee")
                                                                 if k in h}, "motif": motif, "texte": texte,
                                                     "bonus_moyen_kcal": bonus_moyen},
@@ -1233,12 +1234,13 @@ class Donnees:
         e, L = calcul_mod._entier_fr, calcul_mod.LIBELLES_V7
         b = p["bilan"]
         perte = b.get("perte_kg") or 0.0
-        v = {"mange": e(b["mange_moyen"]), "perdu": "perdu" if perte >= 0 else "pris",
+        v = {"n": calcul_mod.semaines_du_bilan(b), "mange": e(b["mange_moyen"]),
+             "perdu": "perdu" if perte >= 0 else "pris",
              "perte": calcul_mod._decimal_fr(abs(perte)), "observee": e(b["depense_observee"]),
              "comptee": e(p["depense_comptee"]), "libelle_de": p["libelle_de"], "libelle_vers": p["libelle_vers"],
              "objectif_de": e(p["objectif_de_kcal"]), "objectif_vers": e(p["objectif_vers_kcal"])}
         hausse = p["sens"] > 0
-        return {"titre": L["titre_hausse" if hausse else "titre_baisse"],
+        return {"puce": L["puce_bilan"].format(**v), "titre": L["titre_hausse" if hausse else "titre_baisse"],
                 "texte": L["texte_hausse" if hausse else "texte_baisse"].format(**v),
                 "accepter": L["accepter"].format(**v), "refuser": L["refuser"].format(**v),
                 "sans_reponse": L["sans_reponse"], "accepte": L["accepte"].format(**v),
@@ -1266,11 +1268,13 @@ class Donnees:
         semaine = {"kcal": kcal, "jours": len(bonus), "texte": calcul_mod.LIBELLES_V7["semaine_bonus"].format(
             kcal=kcal, jours=len(bonus), s="s" if len(bonus) > 1 else "") if kcal else None}
         mb = ((profil or {}).get("calcul") or {}).get("mb")
-        seuil = round(calcul_mod.PART_SEUIL_PALIER * calcul_mod.PAS_COEF * mb) \
-            if isinstance(mb, (int, float)) and not isinstance(mb, bool) else None  # « au moins {215} kcal » (Fable)
+        a_mb = isinstance(mb, (int, float)) and not isinstance(mb, bool)
+        # « d'au moins {215} kcal, ou … en dessous d'au moins {177} kcal » de l'infobulle (révision de Fable du 04/12)
+        hausse = round(calcul_mod.PART_SEUIL_HAUSSE * calcul_mod.PAS_COEF * mb) if a_mb else None
+        baisse = round(calcul_mod.PART_SEUIL_BAISSE * calcul_mod.PAS_COEF * mb) if a_mb else None
         return {"lundi": lundi.isoformat(), "proposition": proposition, "bilan": calc["bilan"] if calc else None,
                 "decision": decision, "annulable": self.recalage_annulable(user_id, aujourdhui, profil),
-                "semaine_bonus": semaine, "seuil_palier_kcal": seuil}
+                "semaine_bonus": semaine, "seuil_hausse_kcal": hausse, "seuil_baisse_kcal": baisse}
 
     def proposition_recalage(self, user_id: int, aujourdhui: date) -> Optional[dict]:
         lundi = self.lundi_de(aujourdhui)

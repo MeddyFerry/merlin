@@ -263,7 +263,7 @@
     <!-- lot web v7 (Fable, carte t_a6f5023b, commentaire 2/4) : proposition du lundi, carte non bloquante, une par
          lundi au plus, jamais en même temps que celle du rattrapage ; sans réponse, rien ne change -->
     <article class="carte rattrapage recalage" id="recalage" aria-labelledby="t-recalage" hidden>
-      <p class="puce avenir"><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7.5 C 5 6.4, 5.6 5.8, 6.7 5.8 L 17.3 5.8 C 18.4 5.8, 19 6.4, 19 7.5 L 19 18 C 19 19.1, 18.4 19.6, 17.3 19.6 L 6.7 19.6 C 5.6 19.6, 5 19.1, 5 18 Z M5 10 L 19 10 M9 4 L 9 7.4 M15 4 L 15 7.4"/></svg>Bilan des 4 semaines</p>
+      <p class="puce avenir"><svg class="picto" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7.5 C 5 6.4, 5.6 5.8, 6.7 5.8 L 17.3 5.8 C 18.4 5.8, 19 6.4, 19 7.5 L 19 18 C 19 19.1, 18.4 19.6, 17.3 19.6 L 6.7 19.6 C 5.6 19.6, 5 19.1, 5 18 Z M5 10 L 19 10 M9 4 L 9 7.4 M15 4 L 15 7.4"/></svg><span id="recalage-puce">Bilan des 4 semaines</span></p>
       <h2 class="titre-carte" id="t-recalage">&nbsp;</h2>
       <p class="petit encre-douce" id="recalage-texte"></p>
       <div class="rattrapage-actions">
@@ -547,7 +547,7 @@
       <p class="unite" id="moyenne-texte">&nbsp;</p>
       <!-- lot web v6 : le rattrapage en cours (Fable : « Rattrapage du 28/11 : 540 sur 1 080 kcal ») -->
       <p class="petit semaine-rattrapage" id="semaine-rattrapage" hidden></p>
-      <!-- lot web v7 (Fable) : bonus d'activité de la semaine, bilan des 4 semaines, « Revenir à … » pendant 4 semaines -->
+      <!-- lot web v7 (Fable) : bonus d'activité de la semaine, bilan du lundi (4 à 8 semaines), « Revenir à … » pendant 4 semaines -->
       <div class="semaine-activite" id="semaine-activite" hidden>
         <p class="petit" id="semaine-bonus" hidden></p>
         <p class="petit" id="semaine-bilan" hidden></p>
@@ -806,14 +806,15 @@
         <li>Pourquoi la moitié : une montre se trompe d'environ 28&nbsp;% sur les calories, et le corps économise ailleurs à peu près 28&nbsp;% de l'activité en plus.</li>
         <li>Un jour calme ne retire rien. Les pas ne comptent pas à part : l'énergie active les contient déjà.</li>
         <li>Pas de bonus sans données Santé depuis 2 jours, ni avant 14 jours d'historique.</li>
-        <li>Ce bonus ralentit un peu la perte : 25 à 45&nbsp;kcal par jour en moyenne. Tu peux le couper dans les réglages.</li>
+        <!-- révision de Fable du 04/12 (t_e3d4d2c9, § 4.4 et 4.5), mot pour mot ; {215} et {177} calculés -->
+        <li>Ce bonus ralentit un peu la perte s'il est mangé à chaque fois : 25 à 55&nbsp;kcal par jour en moyenne, soit 4 à 9 jours de plus pour perdre 10&nbsp;kg. Tu peux le couper dans les réglages.</li>
       </ul>
       <p><b>Chaque lundi : le niveau d'activité</b></p>
       <ul class="puces-info">
-        <li>Merlin calcule ta dépense réelle sur 4 semaines : calories mangées en moyenne, plus le poids perdu × 7&nbsp;700&nbsp;kcal par kg, divisé par 28 jours.</li>
-        <li>Si elle s'écarte d'au moins <span id="info-seuil">deux tiers de l'écart entre deux niveaux</span> de la dépense comptée, et que l'écart dépasse les variations de la balance, Merlin propose le niveau voisin. Rien ne change sans ton accord, et tu peux revenir en arrière.</li>
+        <li>Merlin calcule ta dépense réelle sur les 4 à 8 dernières semaines : calories mangées en moyenne, plus le poids perdu × 7&nbsp;700&nbsp;kcal par kg, divisé par le nombre de jours. Plus la période est longue, moins l'eau fait bouger le résultat.</li>
+        <li>Si elle dépasse la dépense comptée d'au moins <span id="info-seuil-hausse">deux tiers de l'écart entre deux niveaux</span>, ou si elle est en dessous d'au moins <span id="info-seuil-baisse">un peu plus de la moitié de cet écart</span>, et que l'écart dépasse les variations de la balance, Merlin propose le niveau voisin. Le seuil est plus bas vers le bas : une dépense comptée trop haut retarde ton objectif. Rien ne change sans ton accord, et tu peux revenir en arrière.</li>
         <li>Un changement au plus toutes les 4 semaines. Après un refus, Merlin n'en reparle pas pendant 4 semaines.</li>
-        <li>Il faut 8 pesées et 24 journées saisies sur les 28 jours. Les 2 premières semaines de suivi ne comptent pas : la perte du début est surtout de l'eau.</li>
+        <li>Il faut 2 pesées et 6 journées saisies par semaine. Les 2 premières semaines de suivi ne comptent pas : la perte du début est surtout de l'eau.</li>
         <li>C'est la balance qui tranche, pas la montre.</li>
       </ul>
       <p class="petit">Sources : Choe et Kang 2025 (précision de l'Apple Watch, 56 études) ; Shcherbina et al. 2017 (montres et calories) ; Careau et al. 2021 (le corps compense 28&nbsp;% de l'activité) ; Westerterp 2004 (effet thermique des aliments) ; Hall et Chow 2011 (bilan énergétique à partir des pesées) ; Hall 2008 (7&nbsp;700&nbsp;kcal par kg) ; Heymsfield et al. 2011 (perte d'eau des premières semaines) ; Frankenfield et al. 2005 (précision de Mifflin-St Jeor).</p></li>

@@ -3684,9 +3684,11 @@
       if (e instanceof HorsLigne || e instanceof NonConnecte) throw e;
       return; // le texte générique reste
     }
-    if (r.seuil_palier_kcal != null) $("#info-seuil").textContent = `${ent(r.seuil_palier_kcal)}\u00a0kcal`;
+    // deux seuils depuis la révision de Fable du 04/12 : vers le haut (215 kcal pour Meddy), vers le bas (177)
+    if (r.seuil_hausse_kcal != null) $("#info-seuil-hausse").textContent = `${ent(r.seuil_hausse_kcal)}\u00a0kcal`;
+    if (r.seuil_baisse_kcal != null) $("#info-seuil-baisse").textContent = `${ent(r.seuil_baisse_kcal)}\u00a0kcal`;
   }
-  // Proposition du lundi : le palier voisin, d'après le bilan observé des 4 semaines (repas + pesées) ; une carte non
+  // Proposition du lundi : le palier voisin, d'après le bilan observé de 4 à 8 semaines (repas + pesées) ; une carte non
   // bloquante sur le jour, visible la semaine tant que rien n'est décidé, jamais en même temps que celle du
   // rattrapage ; « Passer à … » · « Garder … », à égalité ; chaque geste se défait (« Annuler », 5 s).
   async function chargeRecalage() {
@@ -3705,6 +3707,7 @@
   function rendRecalage(p) {
     const carte = $("#recalage");
     if (!p || etat.ecran !== "jour" || etat.date !== aujourdhui() || !$("#rattrapage").hidden) { carte.hidden = true; return; }
+    $("#recalage-puce").textContent = p.textes.puce || "Bilan des 4 semaines"; // la fenêtre du bilan, 4 à 8 semaines
     $("#t-recalage").textContent = p.textes.titre;
     $("#recalage-texte").textContent = p.textes.texte;
     $('[data-recalage="accepte"]').textContent = p.textes.accepter;
@@ -3736,8 +3739,9 @@
       montreToast(decision === "accepte" ? p.textes.annule : "La proposition est revenue.", null, "jour");
     }, 5000);
   }, "jour"));
-  // écran Semaine : « Bonus d'activité cette semaine : +420 kcal sur 3 jours », le bilan des 4 semaines (aucun pour
-  // une semaine à venir), et « Revenir à … » pendant 4 semaines après un niveau accepté
+  // écran Semaine : « Bonus d'activité cette semaine : +420 kcal sur 3 jours », le bilan du lundi (4 à 8 semaines ;
+  // aucun pour une semaine à venir ; un gel ou le dernier niveau disent la dépense réelle et la dépense comptée), et
+  // « Revenir à … » pendant 4 semaines après un niveau accepté
   let annulable = null;
   async function majSemaineActivite(lundi) {
     const z = $("#semaine-activite");
