@@ -132,6 +132,10 @@ class BonusDuJour(V7):
                 self.assertIn("Objectif 2 530 + 110 activité = 2 640 kcal", texte)
                 self.assertIn("Aujourd'hui : 720 kcal d'activité. Ta référence : 500. Merlin ajoute la moitié de "
                               "l'écart : +110 kcal.", texte)
+                # les deux seuils arrivent par GET /api/recalage, après l'ouverture (texte de repli d'ici là) : les
+                # attendre avant de lire (la suite entière, chargée, lisait le repli : journal du 04/12 sur e49cf7c)
+                expect(info.locator("#info-seuil-hausse")).to_have_text("215\u00a0kcal")
+                expect(info.locator("#info-seuil-baisse")).to_have_text("177\u00a0kcal")
                 tout = espaces(info.text_content())
                 self.assertIn("Activité du jour et niveau d'activité", tout)
                 self.assertIn("la moyenne de tes 28 derniers jours, sans les plus hauts ni les plus bas. Elle ne "
