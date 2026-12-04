@@ -434,6 +434,8 @@ class RecalageLundi(AvecSante):
         super().setUp()
         with self.db.reserve.connexion() as cx, cx:  # la pesée du réglage, loin avant les fenêtres de bilan
             cx.execute("UPDATE pesee SET jour = ? WHERE user_id = 1", ((auj() - timedelta(days=200)).isoformat(),))
+        # et un premier repas le même jour : le suivi part du premier repas saisi (relecture t_8494e6fb, I2)
+        self.mange(auj() - timedelta(days=200), 2000, "midi")
 
     def lundi(self, semaines_avant=2):
         return lundi_de(auj()) - timedelta(days=7 * semaines_avant)
@@ -605,8 +607,10 @@ class RecalageLundi(AvecSante):
         self.assertEqual(b["motif"], "palier_adapte")
         self.assertRegex(b["texte"], r"^Sur 4 semaines : dépense réelle d'environ 2\u202f5\d\d kcal par jour\. "
                                      r"Ton niveau « Légèrement actif » colle\.$")
-        with self.db.reserve.connexion() as cx, cx:  # le suivi commence au début de la fenêtre : amorce
-            cx.execute("DELETE FROM pesee WHERE jour < ?", ((L - timedelta(days=28)).isoformat(),))
+        # le suivi commence au début de la fenêtre : amorce ; c'est le premier repas qui le dit, la vieille pesée du
+        # réglage reste (relecture t_8494e6fb, I2)
+        with self.db.reserve.connexion() as cx, cx:
+            cx.execute("DELETE FROM journal WHERE jour < ?", ((L - timedelta(days=28)).isoformat(),))
         b = self.get(L, L)["bilan"]
         self.assertEqual(b["motif"], "amorce")
         dispo = L - timedelta(days=28) + timedelta(days=calcul.JOURS_AMORCE + calcul.FENETRE_BILAN)
